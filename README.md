@@ -1,11 +1,14 @@
 # QuantRadar
 
 [![CI](https://github.com/aguspenia7/QuantRadar/actions/workflows/ci.yml/badge.svg)](https://github.com/aguspenia7/QuantRadar/actions/workflows/ci.yml)
+[![Demo en Vivo](https://img.shields.io/badge/Demo%20en%20Vivo-quant--radar--two.vercel.app-10B981?logo=vercel&logoColor=white)](https://quant-radar-two.vercel.app)
 ![Next.js](https://img.shields.io/badge/Next.js-15-black?logo=next.js)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?logo=typescript&logoColor=white)
-![Prisma](https://img.shields.io/badge/Prisma-SQLite-2D3748?logo=prisma)
+![Prisma](https://img.shields.io/badge/Prisma-PostgreSQL%20%2F%20SQLite-2D3748?logo=prisma)
 ![Vitest](https://img.shields.io/badge/Tests-Vitest-6E9F18?logo=vitest&logoColor=white)
 ![Licencia](https://img.shields.io/badge/Licencia-MIT-emerald)
+
+> **Demo en vivo 24/7:** [https://quant-radar-two.vercel.app](https://quant-radar-two.vercel.app)
 
 **QuantRadar** es un radar cuantitativo autónomo **24/7** y cartera demo de futuros perpetuos apalancados que monitorea **60 activos** entre **Empresas Tech / IA / Semiconductores / Espacio**, **Materias Primas** y **Criptomonedas**.
 
