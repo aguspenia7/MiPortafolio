@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { executeRadarScan, radarScanParamsSchema } from "@/lib/radar/scanner";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 export async function POST(req: NextRequest) {
   let body: unknown = {};

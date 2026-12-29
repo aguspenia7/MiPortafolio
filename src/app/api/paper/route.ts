@@ -3,6 +3,7 @@ import { z } from "zod";
 import { syncPaperPortfolio, updatePaperSettings } from "@/lib/paper/portfolio";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 const patchSettingsSchema = z.object({
   autoFollowEnabled: z.boolean().optional(),

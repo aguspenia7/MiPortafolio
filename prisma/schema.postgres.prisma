@@ -1,0 +1,204 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Strategy {
+  id              String        @id @default(cuid())
+  name            String
+  description     String?
+  longLogic       String        @default("AND")
+  longRulesJson   String
+  shortEnabled    Boolean       @default(false)
+  shortLogic      String        @default("AND")
+  shortRulesJson  String
+  stopLossPct     Float         @default(2.0)
+  takeProfitPct   Float         @default(4.0)
+  trailingStop    Boolean       @default(false)
+  trailingPct     Float?
+  positionSizePct Float         @default(100.0)
+  feePct          Float         @default(0.1)
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  runs            BacktestRun[]
+
+  @@index([updatedAt])
+}
+
+model BacktestRun {
+  id                  String          @id @default(cuid())
+  name                String?
+  strategyId          String?
+  strategy            Strategy?       @relation(fields: [strategyId], references: [id], onDelete: SetNull)
+
+  symbol              String
+  market              String
+  timeframe           String
+  fromDate            DateTime
+  toDate              DateTime
+  barsTested          Int
+
+  initialCapital      Float
+  finalCapital        Float
+  positionSizePct     Float
+  feePct              Float
+  configSnapshotJson  String
+
+  netReturnUsd        Float
+  netReturnPct        Float
+  buyAndHoldReturnPct Float
+  buyAndHoldFinalUsd  Float
+  totalTrades         Int
+  winningTrades       Int
+  losingTrades        Int
+  winRatePct          Float
+  profitFactor        Float
+  maxDrawdownPct      Float
+  maxDrawdownUsd      Float
+  avgRiskReward       Float
+  totalFeesUsd        Float
+
+  equityCurveJson     String
+  createdAt           DateTime        @default(now())
+
+  trades              BacktestTrade[]
+
+  @@index([symbol, timeframe])
+  @@index([createdAt])
+  @@index([netReturnPct])
+}
+
+model BacktestTrade {
+  id              String      @id @default(cuid())
+  runId           String
+  run             BacktestRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  tradeIndex      Int
+  side            String
+  entryTime       DateTime
+  exitTime        DateTime
+  entryPrice      Float
+  exitPrice       Float
+  quantity        Float
+  positionUsd     Float
+  stopLossPrice   Float
+  takeProfitPrice Float
+  feeUsd          Float
+  pnlUsd          Float
+  pnlPct          Float
+  equityAfter     Float
+  exitReason      String
+  triggerReasons  String
+
+  @@index([runId, tradeIndex])
+}
+
+model RadarWatchlistItem {
+  id        String   @id @default(cuid())
+  symbol    String
+  market    String
+  enabled   Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  @@unique([symbol, market])
+  @@index([market, enabled])
+}
+
+model RadarSignalLog {
+  id               String   @id @default(cuid())
+  signalKey        String   @unique
+  symbol           String
+  market           String
+  timeframe        String
+  patternId        String
+  patternName      String
+  side             String
+  candleTime       DateTime
+  entryPrice       Float
+  stopLoss         Float
+  takeProfit       Float
+  winRatePct       Float
+  wilsonWinRatePct Float
+  profitFactor     Float
+  totalTrades      Int
+  detectedAt       DateTime @default(now())
+
+  @@index([detectedAt])
+  @@index([symbol, timeframe])
+}
+
+model PaperAccount {
+  id                String                @id @default("default")
+  initialBalance    Float                 @default(10000)
+  cashBalance       Float                 @default(10000)
+  autoFollowEnabled Boolean               @default(true)
+  allocationPct     Float                 @default(10)
+  maxOpenPositions  Int                   @default(5)
+  feePct            Float                 @default(0.1)
+  maxLeverage       Int                   @default(10)
+  autoLeverage      Boolean               @default(true)
+  executionMode     String                @default("PAPER")
+  createdAt         DateTime              @default(now())
+  updatedAt         DateTime              @updatedAt
+
+  positions         PaperPosition[]
+  snapshots         PaperEquitySnapshot[]
+}
+
+model PaperPosition {
+  id               String       @id @default(cuid())
+  accountId        String       @default("default")
+  account          PaperAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  signalKey        String?      @unique
+  symbol           String
+  market           String
+  timeframe        String
+  patternId        String
+  patternName      String
+  side             String
+  status           String       @default("OPEN")
+  entryPrice       Float
+  currentPrice     Float
+  exitPrice        Float?
+  stopLoss         Float
+  takeProfit       Float
+  quantity         Float
+  leverage         Int          @default(2)
+  liquidationPrice Float?
+  priceVenue       String       @default("HYPERLIQUID_24_7")
+  signalScore      Int          @default(0)
+  notionalUsd      Float
+  allocatedUsd     Float
+  entryFeeUsd      Float
+  exitFeeUsd       Float        @default(0)
+  unrealizedPnlUsd Float        @default(0)
+  unrealizedPnlPct Float        @default(0)
+  realizedPnlUsd   Float?
+  realizedPnlPct   Float?
+  closeReason      String?
+  sourceWinRatePct Float        @default(0)
+  sourceWilsonPct  Float        @default(0)
+  openedAt         DateTime     @default(now())
+  closedAt         DateTime?
+  updatedAt        DateTime     @updatedAt
+
+  @@index([accountId, status])
+  @@index([symbol, status])
+}
+
+model PaperEquitySnapshot {
+  id               String       @id @default(cuid())
+  accountId        String       @default("default")
+  account          PaperAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  equityUsd        Float
+  cashUsd          Float
+  unrealizedPnlUsd Float
+  openPositions    Int
+  recordedAt       DateTime     @default(now())
+
+  @@index([accountId, recordedAt])
+}

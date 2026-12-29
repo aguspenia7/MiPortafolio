@@ -1,0 +1,41 @@
+name: Cron 24-7 (Vercel Sync & Radar)
+
+on:
+  schedule:
+    # Cada 10 minutos, 24/7 gratis desde GitHub Actions
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    env:
+      APP_URL: ${{ vars.APP_URL || secrets.APP_URL }}
+      CRON_SECRET: ${{ secrets.CRON_SECRET }}
+
+    steps:
+      - name: Ejecutar sync de cartera y escaneo Radar
+        run: |
+          if [ -z "$APP_URL" ]; then
+            echo "APP_URL no configurada todavía. Seguí DEPLOY_GRATIS.md para activar el cron 24/7."
+            exit 0
+          fi
+
+          MINUTE=$(date -u +%M)
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "$MINUTE" -lt 10 ] || { [ "$MINUTE" -ge 20 ] && [ "$MINUTE" -lt 30 ]; } || { [ "$MINUTE" -ge 40 ] && [ "$MINUTE" -lt 50 ]; }; then
+            BODY='{"scan":true}'
+          else
+            BODY='{"scan":false}'
+          fi
+
+          echo "Llamando a ${APP_URL%/}/api/cron/tick con $BODY"
+          if [ -n "$CRON_SECRET" ]; then
+            curl -sfS -X POST "${APP_URL%/}/api/cron/tick" \
+              -H "Content-Type: application/json" \
+              -H "Authorization: Bearer $CRON_SECRET" \
+              -d "$BODY"
+          else
+            curl -sfS -X POST "${APP_URL%/}/api/cron/tick" \
+              -H "Content-Type: application/json" \
+              -d "$BODY"
+          fi

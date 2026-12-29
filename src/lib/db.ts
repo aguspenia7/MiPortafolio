@@ -16,6 +16,11 @@ if (process.env.NODE_ENV !== "production") {
 }
 
 export async function ensureSqliteWal(): Promise<void> {
+  const url = process.env.DATABASE_URL ?? "";
+  if (!url.startsWith("file:")) {
+    globalForPrisma.sqliteWalInitialized = true;
+    return;
+  }
   if (globalForPrisma.sqliteWalInitialized) return;
   try {
     await prisma.$queryRawUnsafe("PRAGMA journal_mode = WAL;");

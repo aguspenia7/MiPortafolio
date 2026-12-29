@@ -4,6 +4,7 @@ import { fetchHistoricalCandles } from "@/lib/market";
 import { auditPatternBacktest } from "@/lib/radar/evaluator";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 const auditSchema = z.object({
   symbol: z.string().trim().min(1).max(20).transform((v) => v.toUpperCase()),

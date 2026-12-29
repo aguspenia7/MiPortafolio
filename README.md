@@ -123,9 +123,10 @@ npm run build       # Build de producción standalone (Next.js 15)
 
 ---
 
-## Despliegue 24/7 en AWS
+## Despliegue 24/7 en la nube
 
-Consultá [`DEPLOY_AWS.md`](./DEPLOY_AWS.md) para ver la guía completa de despliegue en **AWS Lightsail** o **EC2** con Docker Compose y HTTPS gratis vía Caddy.
+- **Gratis y sin tarjeta (recomendado):** [`DEPLOY_GRATIS.md`](./DEPLOY_GRATIS.md) — **Vercel + Neon PostgreSQL + GitHub Actions Cron 24/7**.
+- **VPS propio con Docker (AWS Lightsail / EC2):** [`DEPLOY_AWS.md`](./DEPLOY_AWS.md).
 
 ---
 
