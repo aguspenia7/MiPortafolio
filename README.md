@@ -5,39 +5,58 @@
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?logo=typescript&logoColor=white)
 ![Prisma](https://img.shields.io/badge/Prisma-SQLite-2D3748?logo=prisma)
 ![Vitest](https://img.shields.io/badge/Tests-Vitest-6E9F18?logo=vitest&logoColor=white)
-![License](https://img.shields.io/badge/License-MIT-emerald)
+![Licencia](https://img.shields.io/badge/Licencia-MIT-emerald)
 
-**QuantRadar** is an autonomous 24/7 quantitative trading signal radar and leveraged futures paper-trading dashboard covering **60 assets** across **Tech/AI/Semis/Space**, **Commodities**, and **Crypto**.
+**QuantRadar** es un radar cuantitativo autónomo **24/7** y cartera demo de futuros perpetuos apalancados que monitorea **60 activos** entre **Empresas Tech / IA / Semiconductores / Espacio**, **Materias Primas** y **Criptomonedas**.
 
-Instead of asking users to manually guess indicator crossovers, QuantRadar continuously evaluates **22 strictly causal institutional trading patterns** over **2 years of historical data** for each asset individually, ranks setups using the **Wilson 90% Lower Bound**, checks **Year-1 vs Year-2 out-of-sample consistency**, assigns safe **dynamic isolated-margin leverage (`x2`, `x3`, `x5`, `x10`)**, and simulates a live **$10,000 demo futures portfolio** 24/7 — ready to plug into **Bybit V5** via a clean `ExecutionBroker` abstraction.
+En lugar de obligarte a elegir cruces o armar reglas a mano, QuantRadar evalúa automáticamente **22 patrones institucionales estrictamente causales** sobre **2 años de datos históricos** en cada activo, los rankea con **Wilson 90% Lower Bound**, verifica la **consistencia Año 1 vs Año 2**, asigna **palanca dinámica segura (`x2`, `x3`, `x5`, `x10`)** y simula en vivo una **cartera demo de \$10.000 USD** las 24 horas — preparada para conectarse a **Bybit V5** mediante la abstracción `ExecutionBroker`.
 
 ---
 
-## Architecture
+## Capturas de la aplicación
+
+### Panel General (`Inicio`)
+Resumen minimalista con los números clave en vivo: Saldo Total, PnL Abierto, Win Rate Demo, Señales Activas, curva de capital y posiciones abiertas.
+
+![Panel General de QuantRadar](./docs/screenshots/panel-general.jpg)
+
+### Radar de Señales Validadas (`Radar`)
+Escaneo automático de **22 patrones × 60 activos** en ~15 segundos, con filtros desplegables, alertas sonoras, plan de entrada/SL/TP adaptativo (ATR), grado de calidad (`A+`/`A`/`B`/`C`), palanca recomendada y auditoría gráfica en modal.
+
+![Radar de Señales de QuantRadar](./docs/screenshots/radar-senales.jpg)
+
+### Cartera Demo Futuros 24/7 (`Cartera`)
+Seguimiento en tiempo real con precios perpetuos 24/7 (**Hyperliquid `xyz` + Binance**), margen aislado, precio de liquidación, barra visual `SL ↔ TP`, ROE `%`, cierre automático, métricas de riesgo (`Profit Factor`, `Max Drawdown`, `Expectancy`) y exportación a CSV.
+
+![Cartera Demo Futuros 24/7 de QuantRadar](./docs/screenshots/cartera-demo.jpg)
+
+---
+
+## Arquitectura
 
 ```mermaid
 flowchart LR
-    subgraph Data["24/7 Market Data Layer"]
+    subgraph Data["Capa de Datos 24/7"]
         B["Binance Public API\n(Crypto 24/7)"]
-        H["Hyperliquid HIP-3 xyz\n(Stocks, Pre-IPO & Commodities 24/7)"]
-        Y["Yahoo Finance\n(2Y Deep History)"]
+        H["Hyperliquid HIP-3 xyz\n(Acciones, Pre-IPO y Commodities 24/7)"]
+        Y["Yahoo Finance\n(Histórico profundo 2 años)"]
     end
 
-    subgraph Engine["Quantitative Engine (Zero Look-Ahead)"]
-        IND["Pure TS Causal Indicators\nEMA / SMA / WMA / RSI / ATR\nMACD / ADX / BB / Keltner / Z-Score"]
-        PAT["22 Professional Patterns\n+ Wilson 90% CI\n+ Y1/Y2 Consistency"]
-        SCORE["Signal Score (0-100)\nDynamic Leverage (x2-x10)\nLiquidation Guardrail"]
+    subgraph Engine["Motor Cuantitativo (Cero Look-Ahead)"]
+        IND["Indicadores Causales en TS puro\nEMA / SMA / WMA / RSI / ATR\nMACD / ADX / BB / Keltner / Z-Score"]
+        PAT["22 Patrones Profesionales\n+ Wilson 90% CI\n+ Consistencia 2 Años"]
+        SCORE["Score de Calidad (0-100)\nPalanca Dinámica (x2-x10)\nTope Anti-Liquidación"]
     end
 
-    subgraph Exec["Execution & Persistence"]
-        DB["SQLite (Prisma)\nWatchlist · Signals · Portfolio"]
-        PB["PaperBroker\n($10,000 Isolated Margin)"]
-        BB["BybitBroker (V5 HMAC-SHA256)\nTestnet / Mainnet Ready"]
+    subgraph Exec["Ejecución y Persistencia"]
+        DB["SQLite (Prisma)\nWatchlist · Señales · Cartera"]
+        PB["PaperBroker\n(\$10.000 Margen Aislado)"]
+        BB["BybitBroker (V5 HMAC-SHA256)\nListo para Testnet / Mainnet"]
     end
 
-    subgraph UI["Minimalist Dark-Mode UI"]
-        OV["Inicio (Overview KPIs)"]
-        RD["Radar (Live Signals + Audit Modal)"]
+    subgraph UI["Interfaz Minimalista Dark Mode"]
+        OV["Inicio (Panel General)"]
+        RD["Radar (Señales + Modal Gráfico)"]
         PF["Cartera Demo (Live Equity + CSV)"]
     end
 
@@ -46,41 +65,41 @@ flowchart LR
     Engine --> PB
     Engine -.-> BB
     DB --> UI
-    Daemon["24/7 Background Daemon\n(60s Sync · 15m Scan)"] --> Data
+    Daemon["Daemon 24/7 en Segundo Plano\n(Sync 60s · Escaneo 15m)"] --> Data
     Daemon --> Exec
 ```
 
 ---
 
-## Key Features
+## Características principales
 
-- **Minimalist 3-View Interface (`Inicio` · `Radar` · `Cartera`):**
-  - High-impact executive KPI cards (Live Equity, Open PnL, Demo Win Rate, Profit Factor, Max Drawdown, Active Signals).
-  - Inline **Methodology & 22-Pattern Catalog modal** (`?` button in the top bar) documenting every strategy and statistical formula.
-  - One-click **2-year historical chart audit modal** (`lightweight-charts` v5) with entry/exit arrows and moving-average/S&R overlays.
-- **22 Strictly Causal Trading Patterns (`src/lib/radar/patterns.ts`):**
-  - **Institutional:** TTM Volatility Squeeze (BB-in-Keltner), SMC Liquidity Sweeps, MACD + ADX Momentum, Z-Score ±2σ Mean Reversion.
-  - **Trend & Momentum:** EMA 20/50 Cross (filtered by EMA 200), Trend RSI Pullbacks, ADX > 25 EMA 20 Kiss.
-  - **Mean Reversion & Structure:** RSI Extremes Exits, Bollinger Band Sweeps, Causal Local-Pivot S/R Bounces, Engulfing in Trend.
-  - **Breakouts:** Causal Donchian(20) + Volume, Inside Bar Breakouts.
-- **60-Asset 24/7 Universe (`src/lib/radar/watchlist.ts`):**
-  - **Commodities (6):** `GOLD`, `SILVER`, `BRENTOIL`, `CL`, `COPPER`, `NATGAS`.
-  - **Tech, AI, Semis, Space & USA (42):** `TSLA`, `NVDA`, `SNDK`, `MU`, `SPCX`, `PLTR`, `AMD`, `INTC`, `AAPL`, `MSFT`, `AMZN`, `META`, `GOOGL`, `AVGO`, `TSM`, `ASML`, `ARM`, `RKLB`, `SPY`, `QQQ`, and more.
+- **Interfaz minimalista de 3 vistas (`Inicio` · `Radar` · `Cartera`):**
+  - KPIs de alto impacto: Saldo Total, PnL Abierto en vivo, Win Rate real, Profit Factor, Max Drawdown y Señales Activas.
+  - Botón discreto **`?`** en la barra superior que abre el **modal de Metodología y Catálogo de los 22 patrones**.
+  - Auditoría visual en modal con `lightweight-charts` v5 (2 años de velas, flechas de entrada/salida, EMAs y niveles de soporte/resistencia).
+- **22 patrones profesionales estrictamente causales (`src/lib/radar/patterns.ts`):**
+  - **Institucionales:** TTM Volatility Squeeze (Bollinger dentro de Keltner), barridos de liquidez SMC (*stop-hunt*), impulso `MACD + ADX`, reversión cuántica `Z-Score ±2σ`.
+  - **Tendencia y Momentum:** Cruce `EMA 20/50` filtrado por `EMA 200`, pullbacks/rebotes de RSI en tendencia, "beso" a `EMA 20` con `ADX > 25`.
+  - **Reversión y Estructura:** Salidas de RSI extremo, reversiones en bandas de Bollinger, rebotes/rechazos en soportes y resistencias pivote causales, envolvente alcista en tendencia.
+  - **Breakouts:** Ruptura causal de `Donchian(20)` + volumen, ruptura de `Inside Bar`.
+- **60 activos 24/7 (`src/lib/radar/watchlist.ts`):**
+  - **Materias Primas (6):** `GOLD`, `SILVER`, `BRENTOIL`, `CL`, `COPPER`, `NATGAS`.
+  - **Tech, IA, Semis, Espacio y USA (42):** `TSLA`, `NVDA`, `SNDK`, `MU`, `SPCX`, `PLTR`, `AMD`, `INTC`, `AAPL`, `MSFT`, `AMZN`, `META`, `GOOGL`, `AVGO`, `TSM`, `ASML`, `ARM`, `RKLB`, `RDDT`, `SPY`, `QQQ` y más.
   - **Crypto (12):** `BTCUSDT`, `ETHUSDT`, `SOLUSDT`, `BNBUSDT`, `XRPUSDT`, `LINKUSDT`, `AVAXUSDT`, `ADAUSDT`, `SUIUSDT`, `DOGEUSDT`, `NEARUSDT`, `AAVEUSDT`.
-- **Quantitative Rigor & Risk Guardrails:**
-  - **Zero look-ahead bias** verified by unit tests (causal pivots, Donchian excludes current bar, conservative SL-before-TP intrabar resolution).
-  - **Wilson 90% Lower Bound** penalizes tiny trade counts (`2/2` never beats `18/20`).
-  - **Year-1 vs Year-2 Consistency (`2A ✓`)** flags patterns profitable in both halves of the 2-year window.
-  - **Dynamic Isolated-Margin Leverage (`x2` / `x3` / `x5` / `x10`)** capped automatically so liquidation price always stays beyond `1.25 × Stop Loss`.
-- **Autonomous 24/7 Demo Portfolio & Bybit V5 Readiness:**
-  - Live equity tracking, automatic SL / TP / Liquidation closures, **Profit Factor**, **Max Drawdown**, **Expectancy**, and **CSV export**.
-  - Decoupled `ExecutionBroker` interface with a tested **HMAC-SHA256 `BybitBroker` V5 adapter** (`src/lib/paper/bybit.ts`). Defaults safely to `PAPER` mode unless explicit API keys are supplied.
-- **Cloud-Ready for AWS:**
-  - Multi-stage `Dockerfile`, `docker-compose.yml` with persistent SQLite volume, `/api/health`, `/api/cron/tick`, and step-by-step guide in [`DEPLOY_AWS.md`](./DEPLOY_AWS.md).
+- **Rigor cuantitativo y gestión de riesgo:**
+  - **Cero *look-ahead bias*** verificado con tests unitarios (pivotes causales, Donchian excluyendo la vela actual y resolución conservadora `SL` antes que `TP`).
+  - **Wilson 90% Lower Bound** para penalizar muestras pequeñas (`2/2` nunca supera a `18/20`).
+  - **Consistencia Año 1 vs Año 2 (`2A ✓`)** para detectar patrones rentables en ambas mitades del período.
+  - **Palanca dinámica aislada (`x2` / `x3` / `x5` / `x10`)** limitada automáticamente para que el precio de liquidación quede siempre lejos del `Stop Loss` (`distLiq > 1.25 × SL`).
+- **Listo para Bybit V5:**
+  - Adaptador [`BybitBroker`](./src/lib/paper/bybit.ts) con firma oficial **HMAC-SHA256**, `set-leverage`, órdenes `Market` con `SL/TP` y cierre `reduceOnly`.
+  - Por defecto corre en modo seguro `PAPER` salvo que se configuren credenciales explícitas.
+- **Preparado para correr 24/7 en AWS:**
+  - `Dockerfile` multi-stage, `docker-compose.yml` con volumen persistente para SQLite, `/api/health`, `/api/cron/tick` y guía paso a paso en [`DEPLOY_AWS.md`](./DEPLOY_AWS.md).
 
 ---
 
-## Local Quickstart
+## Inicio rápido en local
 
 ```bash
 git clone https://github.com/aguspenia7/QuantRadar.git
@@ -92,28 +111,28 @@ npx prisma db push
 npm run dev
 ```
 
-Open `http://localhost:3000`.
+Abrí `http://localhost:3000`.
 
-### Tests & Verification
+### Tests y verificación
 
 ```bash
-npm test            # Vitest unit test suite
-npx tsc --noEmit    # Strict TypeScript check
-npm run build       # Next.js 15 standalone production build
+npm test            # Suite de tests unitarios (Vitest)
+npx tsc --noEmit    # Chequeo estricto de TypeScript
+npm run build       # Build de producción standalone (Next.js 15)
 ```
 
 ---
 
-## AWS 24/7 Deployment
+## Despliegue 24/7 en AWS
 
-See [`DEPLOY_AWS.md`](./DEPLOY_AWS.md) for the complete guide to running QuantRadar 24/7 on **AWS Lightsail** or **EC2** using Docker Compose and Caddy HTTPS.
+Consultá [`DEPLOY_AWS.md`](./DEPLOY_AWS.md) para ver la guía completa de despliegue en **AWS Lightsail** o **EC2** con Docker Compose y HTTPS gratis vía Caddy.
 
 ---
 
-## Disclaimer
+## Aviso
 
-QuantRadar is built for **quantitative research, education, and paper trading**. Historical pattern performance does not guarantee future results. Always validate extensively in Demo / Bybit Testnet before deploying live capital.
+QuantRadar está diseñado para **investigación cuantitativa, educación y simulación (paper trading)**. El rendimiento histórico de un patrón no garantiza resultados futuros. Validá siempre en modo Demo / Bybit Testnet antes de operar capital real.
 
-## License
+## Licencia
 
 MIT © [aguspenia7](https://github.com/aguspenia7)
