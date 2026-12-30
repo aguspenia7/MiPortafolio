@@ -54,6 +54,12 @@ export const DEFAULT_RADAR_WATCHLIST: Array<{ symbol: string; market: MarketType
   { symbol: "SPY", market: "USA" },
   { symbol: "QQQ", market: "USA" },
 
+  // --- Bonos del Tesoro USA (Renta Fija & Refugio Macro) ---
+  { symbol: "TLT", market: "USA" },
+  { symbol: "IEF", market: "USA" },
+  { symbol: "SHY", market: "USA" },
+  { symbol: "BND", market: "USA" },
+
   // --- Crypto 24/7 (Binance) ---
   { symbol: "BTCUSDT", market: "CRYPTO" },
   { symbol: "ETHUSDT", market: "CRYPTO" },
@@ -83,8 +89,8 @@ export async function seedMissingDefaults(): Promise<void> {
 export async function ensureDefaultWatchlist(): Promise<void> {
   await ensureSqliteWal();
   const count = await prisma.radarWatchlistItem.count();
-  // Auto-upgrade legacy 16-item watchlist cleanly to the full 60-asset catalog
-  if (count < 25) {
+  // Auto-upgrade watchlist cleanly whenever new defaults (e.g. Bond ETFs) are added
+  if (count < DEFAULT_RADAR_WATCHLIST.length) {
     await seedMissingDefaults();
   }
 }

@@ -1,4 +1,4 @@
-import { syncPaperPortfolio } from "@/lib/paper/portfolio";
+import { syncAllPortfolios } from "@/lib/paper/portfolio";
 import { executeRadarScan } from "@/lib/radar/scanner";
 
 interface DaemonState {
@@ -53,7 +53,7 @@ export function startBackgroundDaemon(): void {
     if (s.priceBusy) return;
     s.priceBusy = true;
     try {
-      await syncPaperPortfolio({ syncPrices: true });
+      await syncAllPortfolios({ syncPrices: true });
       s.lastPriceSyncAt = new Date().toISOString();
     } catch (err) {
       s.lastError = err instanceof Error ? err.message : "Error sync precios";

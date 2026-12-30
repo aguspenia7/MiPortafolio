@@ -30,7 +30,7 @@ export async function POST(
     const exitPrice = liveMap[pos.symbol.toUpperCase()] ?? pos.currentPrice;
 
     const closed = await closePaperPosition(pos.id, exitPrice, "MANUAL");
-    const portfolio = await syncPaperPortfolio({ syncPrices: false });
+    const portfolio = await syncPaperPortfolio({ accountId: pos.accountId, syncPrices: false });
 
     return NextResponse.json({ position: closed, portfolio });
   } catch (err) {

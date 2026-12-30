@@ -1,10 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { openPaperPosition, syncPaperPortfolio } from "@/lib/paper/portfolio";
+import {
+  DEFAULT_ACCOUNT_ID,
+  openPaperPosition,
+  syncPaperPortfolio,
+} from "@/lib/paper/portfolio";
 
 export const dynamic = "force-dynamic";
 
 const openPositionSchema = z.object({
+  accountId: z.string().trim().min(1).max(60).optional(),
   signalKey: z.string().optional(),
   symbol: z.string().trim().min(1).max(20).transform((v) => v.toUpperCase()),
   market: z.enum(["CRYPTO", "USA", "COMMODITIES"]),
@@ -15,7 +20,7 @@ const openPositionSchema = z.object({
   entryPrice: z.coerce.number().positive(),
   stopLoss: z.coerce.number().positive(),
   takeProfit: z.coerce.number().positive(),
-  leverage: z.coerce.number().int().min(2).max(10).optional(),
+  leverage: z.coerce.number().int().min(1).max(10).optional(),
   signalScore: z.coerce.number().int().min(0).max(100).optional(),
   priceVenue: z.string().optional(),
   sourceWinRatePct: z.coerce.number().min(0).max(100).optional(),
@@ -38,9 +43,12 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  const { accountId, ...payload } = parsed.data;
+  const targetId = accountId || DEFAULT_ACCOUNT_ID;
+
   try {
-    const position = await openPaperPosition(parsed.data);
-    const portfolio = await syncPaperPortfolio({ syncPrices: false });
+    const position = await openPaperPosition(payload, targetId);
+    const portfolio = await syncPaperPortfolio({ accountId: targetId, syncPrices: false });
     return NextResponse.json({ position, portfolio }, { status: 201 });
   } catch (err) {
     const message =

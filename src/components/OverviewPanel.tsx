@@ -6,10 +6,12 @@ import {
   BarChart3,
   Check,
   Loader2,
+  Plus,
   Radar,
   RefreshCw,
   TrendingDown,
   TrendingUp,
+  Trophy,
   Wallet,
 } from "lucide-react";
 import {
@@ -22,12 +24,17 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import type { PaperPortfolioState } from "@/lib/paper/portfolio";
+import type {
+  PaperPortfolioState,
+  PortfoliosLeaderboardResponse,
+} from "@/lib/paper/portfolio";
+import { CATEGORY_META, PortfolioCategory } from "@/lib/paper/presets";
 import type { RadarSignal } from "@/lib/radar/evaluator";
 import type { MarketType } from "@/lib/types";
 
 interface OverviewPanelProps {
   portfolio: PaperPortfolioState | null;
+  leaderboard?: PortfoliosLeaderboardResponse | null;
   activeSignals: RadarSignal[];
   scanningRadar: boolean;
   syncingPortfolio: boolean;
@@ -41,7 +48,9 @@ interface OverviewPanelProps {
     patternName: string;
   }) => Promise<void>;
   onRefreshAll: () => Promise<void>;
-  onNavigate: (view: "RADAR" | "PORTFOLIO") => void;
+  onNavigate: (view: "CARTERAS" | "RADAR" | "PORTFOLIO") => void;
+  onSelectPortfolio?: (accountId: string) => void;
+  onOpenBuilder?: () => void;
 }
 
 function fmtUsd(v: number): string {
@@ -86,6 +95,7 @@ const GRADE_BADGE: Record<string, string> = {
 
 export function OverviewPanel({
   portfolio,
+  leaderboard,
   activeSignals,
   scanningRadar,
   syncingPortfolio,
@@ -94,6 +104,8 @@ export function OverviewPanel({
   onViewChart,
   onRefreshAll,
   onNavigate,
+  onSelectPortfolio,
+  onOpenBuilder,
 }: OverviewPanelProps) {
   const equity = portfolio?.summary.equityUsd ?? 10000;
   const initialBalance = portfolio?.account.initialBalance ?? 10000;
@@ -554,11 +566,99 @@ export function OverviewPanel({
             onClick={() => onNavigate("RADAR")}
             className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-[#1f2b40] bg-[#0d1320] py-2.5 text-xs font-medium text-[#cbd5e1] transition hover:border-emerald-500/40 hover:text-emerald-200"
           >
-            Explorar los 60 activos en el Radar
+            Explorar los 64 activos en el Radar
             <ArrowRight className="h-3.5 w-3.5" />
           </button>
         </section>
       </div>
+
+      {/* Annual Leaderboard Preview */}
+      {leaderboard && leaderboard.portfolios.length > 0 && (
+        <section className="rounded-2xl border border-[#1a2436] bg-[#0b111d] p-5">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="inline-flex items-center gap-2 text-sm font-semibold text-[#e6edf7]">
+                <Trophy className="h-4 w-4 text-amber-300" />
+                Ranking Anual {leaderboard.cycle.year} · Principales Carteras
+              </h2>
+              <p className="mt-0.5 text-[11px] text-[#617189]">
+                Día {leaderboard.cycle.dayOfYear}/{leaderboard.cycle.totalDaysInYear} · Cada
+                cartera compra y vende 24/7 buscando el máximo % de fin de año.
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2">
+              {onOpenBuilder && (
+                <button
+                  type="button"
+                  onClick={onOpenBuilder}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-[#04110b] transition hover:bg-emerald-400"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Armar mi Cartera
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => onNavigate("CARTERAS")}
+                className="inline-flex items-center gap-1 text-xs font-medium text-cyan-300 transition hover:text-cyan-200"
+              >
+                Ver todas ({leaderboard.portfolios.length})
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {leaderboard.portfolios.slice(0, 4).map((p, idx) => {
+              const isPos = p.summary.totalReturnPct >= 0;
+              const cat =
+                CATEGORY_META[p.category as PortfolioCategory] ?? CATEGORY_META.CUSTOM;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => onSelectPortfolio?.(p.id)}
+                  className="rounded-xl border border-[#1a2436] bg-[#080d17] p-3.5 text-left transition hover:border-emerald-500/40"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-bold ${
+                        idx === 0
+                          ? "bg-amber-500/20 text-amber-200"
+                          : "bg-[#121a2b] text-[#93a4bd]"
+                      }`}
+                    >
+                      #{idx + 1}
+                    </span>
+                    <span
+                      className={`rounded border px-1.5 py-0.5 text-[9px] font-medium ${cat.badgeClass}`}
+                    >
+                      {cat.label}
+                    </span>
+                  </div>
+                  <div className="mt-2 truncate text-xs font-semibold text-[#e6edf7]">
+                    {p.name}
+                  </div>
+                  <div className="mt-1.5 flex items-baseline justify-between font-mono tabular-nums">
+                    <span
+                      className={`text-base font-bold ${
+                        isPos ? "text-emerald-400" : "text-rose-400"
+                      }`}
+                    >
+                      {isPos ? "+" : ""}
+                      {p.summary.totalReturnPct.toFixed(2)}%
+                    </span>
+                    <span className="text-[11px] text-[#93a4bd]">
+                      {fmtUsd(p.summary.equityUsd)}
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

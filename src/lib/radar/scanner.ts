@@ -2,7 +2,11 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { fetchHistoricalCandles } from "@/lib/market";
 import { fetchHyperliquidXyzPrices } from "@/lib/market/perps";
-import { autoFollowSignals } from "@/lib/paper/portfolio";
+import {
+  AssetRegimeSnapshot,
+  computeAssetRegime,
+  runAutonomousPortfoliosEngine,
+} from "@/lib/paper/autonomous";
 import {
   RadarPatternSummary,
   RadarSignal,
@@ -108,6 +112,7 @@ export async function executeRadarScan(params: RadarScanParams): Promise<RadarSc
 
   const activeSignals: RadarSignal[] = [];
   const topPatterns: RadarPatternSummary[] = [];
+  const assetRegimes: Record<string, AssetRegimeSnapshot> = {};
   const warnings: string[] = [];
 
   const BATCH_SIZE = 8;
@@ -145,6 +150,23 @@ export async function executeRadarScan(params: RadarScanParams): Promise<RadarSc
         item.task.market !== "CRYPTO"
           ? hlPrices[item.task.symbol.toUpperCase()]
           : undefined;
+      const liveVenue =
+        item.task.market === "CRYPTO"
+          ? "BINANCE_24_7"
+          : hlQuote
+            ? "HYPERLIQUID_24_7"
+            : "YAHOO_MARKET";
+
+      const regime = computeAssetRegime(item.history.candles, {
+        symbol: item.task.symbol,
+        market: item.task.market,
+        timeframe: item.task.timeframe,
+        livePriceOverride: hlQuote?.price,
+        liveVenue,
+      });
+      if (regime) {
+        assetRegimes[regime.symbol] = regime;
+      }
 
       const scan = scanAssetPatterns(
         item.history.candles,
@@ -158,12 +180,7 @@ export async function executeRadarScan(params: RadarScanParams): Promise<RadarSc
           source: item.history.source,
           warning: item.history.warning,
           livePriceOverride: hlQuote?.price,
-          liveVenue:
-            item.task.market === "CRYPTO"
-              ? "BINANCE_24_7"
-              : hlQuote
-                ? "HYPERLIQUID_24_7"
-                : "YAHOO_MARKET",
+          liveVenue,
         },
         {
           minWinRatePct,
@@ -233,7 +250,7 @@ export async function executeRadarScan(params: RadarScanParams): Promise<RadarSc
     return b.profitFactor - a.profitFactor;
   });
 
-  const autoResult = await autoFollowSignals(activeSignals);
+  const autoResult = await runAutonomousPortfoliosEngine(activeSignals, assetRegimes);
 
   return {
     activeSignals,
@@ -245,7 +262,7 @@ export async function executeRadarScan(params: RadarScanParams): Promise<RadarSc
     elapsedMs: Date.now() - startedAt,
     scannedAt: new Date().toISOString(),
     warnings: warnings.slice(0, 6),
-    autoOpenedCount: autoResult.openedCount,
-    autoOpenedSymbols: autoResult.openedSymbols,
+    autoOpenedCount: autoResult.totalOpened,
+    autoOpenedSymbols: autoResult.openedSymbols.slice(0, 12),
   };
 }

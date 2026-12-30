@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { syncPaperPortfolio } from "@/lib/paper/portfolio";
+import { syncAllPortfolios } from "@/lib/paper/portfolio";
 import { executeRadarScan } from "@/lib/radar/scanner";
 
 export const dynamic = "force-dynamic";
@@ -28,7 +28,7 @@ async function handleTick(req: NextRequest, forceScanQuery?: boolean) {
   }
 
   try {
-    const portfolio = await syncPaperPortfolio({ syncPrices: true });
+    const leaderboard = await syncAllPortfolios({ syncPrices: true });
     let radar = null;
     if (shouldScan) {
       const scanRes = await executeRadarScan({
@@ -49,10 +49,23 @@ async function handleTick(req: NextRequest, forceScanQuery?: boolean) {
       };
     }
 
+    const defaultPortfolio =
+      leaderboard.portfolios.find((p) => p.id === "default") ?? leaderboard.portfolios[0];
+    const leader = leaderboard.portfolios[0] ?? null;
+
     return NextResponse.json({
       ok: true,
-      equityUsd: portfolio.summary.equityUsd,
-      openPositions: portfolio.summary.openCount,
+      portfoliosCount: leaderboard.portfolios.length,
+      leader: leader
+        ? {
+            id: leader.id,
+            name: leader.name,
+            totalReturnPct: leader.summary.totalReturnPct,
+            equityUsd: leader.summary.equityUsd,
+          }
+        : null,
+      equityUsd: defaultPortfolio?.summary.equityUsd ?? 10000,
+      openPositions: defaultPortfolio?.summary.openCount ?? 0,
       radar,
       timestamp: new Date().toISOString(),
     });

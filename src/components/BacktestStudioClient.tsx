@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   HelpCircle,
   LayoutDashboard,
+  Layers,
   Radar,
   Wallet,
   X,
@@ -14,22 +15,31 @@ import { ChartAuditModal } from "@/components/ChartAuditModal";
 import { MethodologyModal } from "@/components/MethodologyModal";
 import { OverviewPanel } from "@/components/OverviewPanel";
 import { PaperPortfolioPanel } from "@/components/PaperPortfolioPanel";
+import { PortfolioBuilderModal } from "@/components/PortfolioBuilderModal";
+import { PortfoliosHubPanel } from "@/components/PortfoliosHubPanel";
 import { SignalRadarPanel } from "@/components/SignalRadarPanel";
 import { BacktestRunResult } from "@/lib/backtest/types";
-import type { PaperPortfolioState } from "@/lib/paper/portfolio";
+import type {
+  PaperPortfolioState,
+  PortfoliosLeaderboardResponse,
+} from "@/lib/paper/portfolio";
 import { RadarSignal } from "@/lib/radar/evaluator";
 import { Candle, MarketType } from "@/lib/types";
 
-type AppView = "OVERVIEW" | "RADAR" | "PORTFOLIO";
+type AppView = "OVERVIEW" | "PORTFOLIOS" | "RADAR" | "PORTFOLIO";
 
 export function BacktestStudioClient() {
   const [view, setView] = useState<AppView>("OVERVIEW");
+  const [selectedAccountId, setSelectedAccountId] = useState("default");
   const [portfolio, setPortfolio] = useState<PaperPortfolioState | null>(null);
+  const [leaderboard, setLeaderboard] = useState<PortfoliosLeaderboardResponse | null>(null);
   const [activeSignals, setActiveSignals] = useState<RadarSignal[]>([]);
   const [scanningRadar, setScanningRadar] = useState(false);
+  const [rebalancingAll, setRebalancingAll] = useState(false);
   const [externalScanTrigger, setExternalScanTrigger] = useState(0);
   const [syncing, setSyncing] = useState(false);
 
+  const [showBuilderModal, setShowBuilderModal] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showMethodology, setShowMethodology] = useState(false);
@@ -55,31 +65,60 @@ export function BacktestStudioClient() {
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast((prev) => (prev === msg ? null : prev)), 3500);
+    setTimeout(() => setToast((prev) => (prev === msg ? null : prev)), 4000);
   }, []);
 
-  const syncPortfolio = useCallback(async (force = false) => {
-    setSyncing(true);
+  const fetchLeaderboard = useCallback(async (syncPrices = false) => {
     try {
-      const res = await fetch(`/api/paper?sync=1${force ? "&force=1" : ""}`);
+      const res = await fetch(`/api/portfolios?sync=${syncPrices ? "1" : "0"}`);
       if (res.ok) {
-        const json = (await res.json()) as PaperPortfolioState;
-        setPortfolio(json);
+        const json = (await res.json()) as PortfoliosLeaderboardResponse;
+        setLeaderboard(json);
       }
     } catch {
-      // ignore transient network error during poll
-    } finally {
-      setSyncing(false);
+      // ignore transient network error
     }
   }, []);
 
+  const syncPortfolio = useCallback(
+    async (force = false, targetId?: string) => {
+      const accId = targetId ?? selectedAccountId;
+      setSyncing(true);
+      try {
+        const res = await fetch(
+          `/api/paper?accountId=${encodeURIComponent(accId)}&sync=1${force ? "&force=1" : ""}`,
+        );
+        if (res.ok) {
+          const json = (await res.json()) as PaperPortfolioState;
+          setPortfolio(json);
+        }
+      } catch {
+        // ignore transient network error during poll
+      } finally {
+        setSyncing(false);
+      }
+    },
+    [selectedAccountId],
+  );
+
   useEffect(() => {
-    void syncPortfolio(false);
+    void syncPortfolio(false, selectedAccountId);
+    void fetchLeaderboard(false);
     const id = setInterval(() => {
-      void syncPortfolio(false);
+      void syncPortfolio(false, selectedAccountId);
+      void fetchLeaderboard(false);
     }, 30_000);
     return () => clearInterval(id);
-  }, [syncPortfolio]);
+  }, [syncPortfolio, fetchLeaderboard, selectedAccountId]);
+
+  const handleSelectPortfolio = useCallback(
+    (accountId: string) => {
+      setSelectedAccountId(accountId);
+      setView("PORTFOLIO");
+      void syncPortfolio(false, accountId);
+    },
+    [syncPortfolio],
+  );
 
   const openSymbols = useMemo(() => {
     const s = new Set<string>();
@@ -96,6 +135,7 @@ export function BacktestStudioClient() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          accountId: selectedAccountId,
           signalKey: sig.signalKey,
           symbol: sig.symbol,
           market: sig.market,
@@ -119,11 +159,12 @@ export function BacktestStudioClient() {
         return;
       }
       setPortfolio(json.portfolio as PaperPortfolioState);
+      void fetchLeaderboard(false);
       showToast(
-        `Posición demo abierta: ${sig.side} ${sig.symbol} x${sig.recommendedLeverage} (${sig.timeframe}).`,
+        `Posición demo abierta en ${json.portfolio.account.name}: ${sig.side} ${sig.symbol} x${sig.recommendedLeverage}.`,
       );
     },
-    [showToast],
+    [selectedAccountId, fetchLeaderboard, showToast],
   );
 
   const handleUpdateSettings = useCallback(
@@ -134,19 +175,21 @@ export function BacktestStudioClient() {
       feePct?: number;
       maxLeverage?: number;
       autoLeverage?: boolean;
+      allowShorts?: boolean;
     }) => {
       const res = await fetch("/api/paper", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(patch),
+        body: JSON.stringify({ ...patch, accountId: selectedAccountId }),
       });
       const json = await res.json();
       if (res.ok) {
         setPortfolio(json as PaperPortfolioState);
-        showToast("Ajustes de Cartera Demo actualizados.");
+        void fetchLeaderboard(false);
+        showToast("Ajustes de cartera actualizados.");
       }
     },
-    [showToast],
+    [selectedAccountId, fetchLeaderboard, showToast],
   );
 
   const handleClosePosition = useCallback(
@@ -161,23 +204,84 @@ export function BacktestStudioClient() {
         return;
       }
       setPortfolio(json.portfolio as PaperPortfolioState);
+      void fetchLeaderboard(false);
       showToast("Posición cerrada y saldo actualizado.");
     },
-    [showToast],
+    [fetchLeaderboard, showToast],
   );
 
   const handleResetAccount = useCallback(async () => {
     const res = await fetch("/api/paper/reset", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ initialBalance: 10000 }),
+      body: JSON.stringify({ accountId: selectedAccountId, initialBalance: 10000 }),
     });
     if (res.ok) {
       const json = (await res.json()) as PaperPortfolioState;
       setPortfolio(json);
-      showToast("Cartera Demo reiniciada a $10,000.00.");
+      void fetchLeaderboard(false);
+      showToast("Cartera reiniciada a $10,000.00.");
     }
-  }, [showToast]);
+  }, [selectedAccountId, fetchLeaderboard, showToast]);
+
+  const handleRebalanceAll = useCallback(async () => {
+    setRebalancingAll(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/portfolios/rebalance", { method: "POST" });
+      const json = await res.json();
+      if (!res.ok) {
+        setError(json.error || "Error evaluando las carteras.");
+        return;
+      }
+      setLeaderboard(json.leaderboard as PortfoliosLeaderboardResponse);
+      void syncPortfolio(false, selectedAccountId);
+      showToast(
+        `Evaluación 24/7 lista (${(json.elapsedMs / 1000).toFixed(1)}s) · ${json.autoOpenedCount} nueva(s) posición(es).`,
+      );
+    } catch {
+      setError("Error de red ejecutando la evaluación 24/7.");
+    } finally {
+      setRebalancingAll(false);
+    }
+  }, [selectedAccountId, syncPortfolio, showToast]);
+
+  const handleDeleteCustom = useCallback(
+    async (accountId: string) => {
+      const res = await fetch(`/api/portfolios/${encodeURIComponent(accountId)}`, {
+        method: "DELETE",
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setError(json.error || "No se pudo eliminar la cartera.");
+        return;
+      }
+      if (selectedAccountId === accountId) {
+        setSelectedAccountId("default");
+        void syncPortfolio(false, "default");
+      }
+      await fetchLeaderboard(false);
+      showToast("Cartera eliminada.");
+    },
+    [selectedAccountId, syncPortfolio, fetchLeaderboard, showToast],
+  );
+
+  const handlePortfolioCreated = useCallback(
+    async (meta: {
+      id: string;
+      name: string;
+      openPositionsCount: number;
+      lastDecisionSummary: string | null;
+    }) => {
+      setSelectedAccountId(meta.id);
+      await Promise.all([fetchLeaderboard(false), syncPortfolio(false, meta.id)]);
+      setView("PORTFOLIO");
+      showToast(
+        `Cartera "${meta.name}" activada 24/7 (${meta.openPositionsCount} posición(es) inicial(es)).`,
+      );
+    },
+    [fetchLeaderboard, syncPortfolio, showToast],
+  );
 
   const handleViewChart = useCallback(
     async (params: {
@@ -230,18 +334,19 @@ export function BacktestStudioClient() {
     (meta: { autoOpenedCount: number; autoOpenedSymbols: string[] }) => {
       if (meta.autoOpenedCount > 0) {
         showToast(
-          `Auto-seguir abrió ${meta.autoOpenedCount} posición(es) demo: ${meta.autoOpenedSymbols.join(", ")}.`,
+          `Motor 24/7 abrió ${meta.autoOpenedCount} posición(es): ${meta.autoOpenedSymbols.slice(0, 4).join(", ")}.`,
         );
-        void syncPortfolio(false);
       }
+      void syncPortfolio(false, selectedAccountId);
+      void fetchLeaderboard(false);
     },
-    [showToast, syncPortfolio],
+    [showToast, syncPortfolio, fetchLeaderboard, selectedAccountId],
   );
 
   const handleRefreshAll = useCallback(async () => {
     setExternalScanTrigger((v) => v + 1);
-    await syncPortfolio(true);
-  }, [syncPortfolio]);
+    await Promise.all([syncPortfolio(true, selectedAccountId), fetchLeaderboard(true)]);
+  }, [syncPortfolio, fetchLeaderboard, selectedAccountId]);
 
   const equity = portfolio?.summary.equityUsd ?? 10000;
   const retPct = portfolio?.summary.totalReturnPct ?? 0;
@@ -263,25 +368,46 @@ export function BacktestStudioClient() {
           </span>
         </button>
 
-        {/* 3 Minimalist Views */}
+        {/* 4 Minimalist Views */}
         <nav className="flex items-center gap-1 rounded-xl border border-[#1a2436] bg-[#0d1320] p-1">
           <button
             type="button"
             onClick={() => setView("OVERVIEW")}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+            className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition sm:px-3 ${
               view === "OVERVIEW"
                 ? "border border-[#26334a] bg-[#162033] text-[#f1f5f9]"
                 : "border border-transparent text-[#93a4bd] hover:text-[#e6edf7]"
             }`}
           >
             <LayoutDashboard className="h-3.5 w-3.5" />
-            Inicio
+            <span className="hidden sm:inline">Inicio</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setView("PORTFOLIOS");
+              void fetchLeaderboard(false);
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition sm:px-3 ${
+              view === "PORTFOLIOS"
+                ? "border border-amber-500/35 bg-amber-500/15 text-amber-200"
+                : "border border-transparent text-[#93a4bd] hover:text-[#e6edf7]"
+            }`}
+          >
+            <Layers className="h-3.5 w-3.5" />
+            Carteras
+            {leaderboard && (
+              <span className="rounded-full bg-amber-500/20 px-1.5 font-mono text-[10px] text-amber-200">
+                {leaderboard.portfolios.length}
+              </span>
+            )}
           </button>
 
           <button
             type="button"
             onClick={() => setView("RADAR")}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+            className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition sm:px-3 ${
               view === "RADAR"
                 ? "border border-emerald-500/35 bg-emerald-500/15 text-emerald-300"
                 : "border border-transparent text-[#93a4bd] hover:text-[#e6edf7]"
@@ -300,16 +426,16 @@ export function BacktestStudioClient() {
             type="button"
             onClick={() => {
               setView("PORTFOLIO");
-              void syncPortfolio(false);
+              void syncPortfolio(false, selectedAccountId);
             }}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+            className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition sm:px-3 ${
               view === "PORTFOLIO"
                 ? "border border-cyan-500/35 bg-cyan-500/15 text-cyan-300"
                 : "border border-transparent text-[#93a4bd] hover:text-[#e6edf7]"
             }`}
           >
             <Wallet className="h-3.5 w-3.5" />
-            Cartera
+            <span className="hidden sm:inline">Cartera</span>
             {portfolio && portfolio.summary.openCount > 0 && (
               <span className="rounded-full bg-cyan-500/20 px-1.5 font-mono text-[10px] text-cyan-200">
                 {portfolio.summary.openCount}
@@ -324,6 +450,7 @@ export function BacktestStudioClient() {
             type="button"
             onClick={() => setView("PORTFOLIO")}
             className="hidden items-center gap-2 rounded-xl border border-[#1a2436] bg-[#0d1320] px-3 py-1.5 font-mono text-xs tabular-nums transition hover:border-[#26334a] sm:inline-flex"
+            title={portfolio?.account.name ?? "Cartera seleccionada"}
           >
             <span className="font-semibold text-[#e6edf7]">
               ${equity.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
@@ -378,6 +505,7 @@ export function BacktestStudioClient() {
         {view === "OVERVIEW" && (
           <OverviewPanel
             portfolio={portfolio}
+            leaderboard={leaderboard}
             activeSignals={activeSignals}
             scanningRadar={scanningRadar}
             syncingPortfolio={syncing}
@@ -385,11 +513,24 @@ export function BacktestStudioClient() {
             onOpenInDemo={handleOpenInDemo}
             onViewChart={handleViewChart}
             onRefreshAll={handleRefreshAll}
-            onNavigate={(next) => setView(next)}
+            onSelectPortfolio={handleSelectPortfolio}
+            onOpenBuilder={() => setShowBuilderModal(true)}
+            onNavigate={(next) => setView(next === "CARTERAS" ? "PORTFOLIOS" : next)}
           />
         )}
 
-        {/* Kept mounted (hidden when inactive) so auto-scan keeps Inicio & Cartera fed */}
+        {view === "PORTFOLIOS" && (
+          <PortfoliosHubPanel
+            leaderboard={leaderboard}
+            rebalancing={rebalancingAll}
+            onSelectPortfolio={handleSelectPortfolio}
+            onOpenBuilder={() => setShowBuilderModal(true)}
+            onRebalanceNow={handleRebalanceAll}
+            onDeleteCustom={handleDeleteCustom}
+          />
+        )}
+
+        {/* Kept mounted (hidden when inactive) so auto-scan keeps Inicio & Carteras fed */}
         <div className={view === "RADAR" ? "block" : "hidden"}>
           <SignalRadarPanel
             openSymbols={openSymbols}
@@ -405,14 +546,26 @@ export function BacktestStudioClient() {
         {view === "PORTFOLIO" && (
           <PaperPortfolioPanel
             portfolio={portfolio}
+            allPortfolios={leaderboard?.portfolios ?? []}
             syncing={syncing}
-            onSyncNow={() => syncPortfolio(true)}
+            onSyncNow={() => syncPortfolio(true, selectedAccountId)}
+            onSelectPortfolio={handleSelectPortfolio}
+            onBackToHub={() => {
+              setView("PORTFOLIOS");
+              void fetchLeaderboard(false);
+            }}
             onUpdateSettings={handleUpdateSettings}
             onClosePosition={handleClosePosition}
             onResetAccount={handleResetAccount}
           />
         )}
       </main>
+
+      <PortfolioBuilderModal
+        open={showBuilderModal}
+        onClose={() => setShowBuilderModal(false)}
+        onCreated={handlePortfolioCreated}
+      />
 
       <ChartAuditModal
         open={auditModal.open}

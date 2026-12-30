@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { resetPaperAccount } from "@/lib/paper/portfolio";
+import { DEFAULT_ACCOUNT_ID, resetPaperAccount } from "@/lib/paper/portfolio";
 
 export const dynamic = "force-dynamic";
 
 const resetSchema = z.object({
+  accountId: z.string().trim().min(1).max(60).optional(),
   initialBalance: z.coerce.number().min(100).max(10_000_000).default(10000),
 });
 
@@ -22,8 +23,10 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Monto inicial inválido." }, { status: 400 });
   }
 
+  const targetId = parsed.data.accountId || DEFAULT_ACCOUNT_ID;
+
   try {
-    const portfolio = await resetPaperAccount(parsed.data.initialBalance);
+    const portfolio = await resetPaperAccount(parsed.data.initialBalance, targetId);
     return NextResponse.json(portfolio);
   } catch (err) {
     const message =

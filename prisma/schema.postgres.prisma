@@ -132,28 +132,42 @@ model RadarSignalLog {
 }
 
 model PaperAccount {
-  id                String                @id @default("default")
-  initialBalance    Float                 @default(10000)
-  cashBalance       Float                 @default(10000)
-  autoFollowEnabled Boolean               @default(true)
-  allocationPct     Float                 @default(10)
-  maxOpenPositions  Int                   @default(5)
-  feePct            Float                 @default(0.1)
-  maxLeverage       Int                   @default(10)
-  autoLeverage      Boolean               @default(true)
-  executionMode     String                @default("PAPER")
-  createdAt         DateTime              @default(now())
-  updatedAt         DateTime              @updatedAt
+  id                  String                  @id @default("default")
+  name                String                  @default("Radar Global (64 Activos)")
+  description         String                  @default("Cartera autónoma multi-activo que sigue las mejores señales del Radar 24/7.")
+  category            String                  @default("MULTI")
+  riskProfile         String                  @default("MODERADO")
+  isPreset            Boolean                 @default(true)
+  symbolsJson         String                  @default("[]")
+  allowShorts         Boolean                 @default(true)
+  cycleYear           Int                     @default(2026)
+  cycleStartedAt      DateTime                @default(now())
+  yearStartEquity     Float                   @default(10000)
+  lastDecisionAt      DateTime?
+  lastDecisionSummary String?
+  initialBalance      Float                   @default(10000)
+  cashBalance         Float                   @default(10000)
+  autoFollowEnabled   Boolean                 @default(true)
+  allocationPct       Float                   @default(10)
+  maxOpenPositions    Int                     @default(5)
+  feePct              Float                   @default(0.1)
+  maxLeverage         Int                     @default(10)
+  autoLeverage        Boolean                 @default(true)
+  executionMode       String                  @default("PAPER")
+  createdAt           DateTime                @default(now())
+  updatedAt           DateTime                @updatedAt
 
-  positions         PaperPosition[]
-  snapshots         PaperEquitySnapshot[]
+  positions           PaperPosition[]
+  snapshots           PaperEquitySnapshot[]
+  annualResults       PortfolioAnnualResult[]
+  decisions           PortfolioDecisionLog[]
 }
 
 model PaperPosition {
   id               String       @id @default(cuid())
   accountId        String       @default("default")
   account          PaperAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  signalKey        String?      @unique
+  signalKey        String?
   symbol           String
   market           String
   timeframe        String
@@ -186,6 +200,7 @@ model PaperPosition {
   closedAt         DateTime?
   updatedAt        DateTime     @updatedAt
 
+  @@unique([accountId, signalKey])
   @@index([accountId, status])
   @@index([symbol, status])
 }
@@ -201,4 +216,37 @@ model PaperEquitySnapshot {
   recordedAt       DateTime     @default(now())
 
   @@index([accountId, recordedAt])
+}
+
+model PortfolioAnnualResult {
+  id             String       @id @default(cuid())
+  accountId      String
+  account        PaperAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  year           Int
+  startEquity    Float
+  endEquity      Float
+  returnUsd      Float
+  returnPct      Float
+  totalTrades    Int
+  winRatePct     Float
+  profitFactor   Float
+  maxDrawdownPct Float
+  closedAt       DateTime     @default(now())
+
+  @@unique([accountId, year])
+  @@index([year, returnPct])
+}
+
+model PortfolioDecisionLog {
+  id        String       @id @default(cuid())
+  accountId String
+  account   PaperAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  action    String
+  symbol    String?
+  side      String?
+  reason    String
+  equityUsd Float
+  createdAt DateTime     @default(now())
+
+  @@index([accountId, createdAt])
 }

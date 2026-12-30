@@ -2,6 +2,8 @@
 
 import React, { useState } from "react";
 import {
+  ArrowLeft,
+  Bot,
   CheckCircle2,
   Download,
   Loader2,
@@ -24,12 +26,24 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import type { PaperPortfolioState } from "@/lib/paper/portfolio";
+import type {
+  PaperPortfolioState,
+  PortfolioLeaderboardCard,
+} from "@/lib/paper/portfolio";
+import {
+  CATEGORY_META,
+  PortfolioCategory,
+  RISK_PROFILE_DEFAULTS,
+  RiskProfile,
+} from "@/lib/paper/presets";
 
 interface PaperPortfolioPanelProps {
   portfolio: PaperPortfolioState | null;
+  allPortfolios?: PortfolioLeaderboardCard[];
   syncing: boolean;
   onSyncNow: () => Promise<void>;
+  onSelectPortfolio?: (accountId: string) => void;
+  onBackToHub?: () => void;
   onUpdateSettings: (patch: {
     autoFollowEnabled?: boolean;
     allocationPct?: number;
@@ -37,6 +51,7 @@ interface PaperPortfolioPanelProps {
     feePct?: number;
     maxLeverage?: number;
     autoLeverage?: boolean;
+    allowShorts?: boolean;
   }) => Promise<void>;
   onClosePosition: (id: string) => Promise<void>;
   onResetAccount: () => Promise<void>;
@@ -93,8 +108,11 @@ function venueBadgeLabel(venue: string): string {
 
 export function PaperPortfolioPanel({
   portfolio,
+  allPortfolios = [],
   syncing,
   onSyncNow,
+  onSelectPortfolio,
+  onBackToHub,
   onUpdateSettings,
   onClosePosition,
   onResetAccount,
@@ -113,8 +131,14 @@ export function PaperPortfolioPanel({
     );
   }
 
-  const { account, summary, openPositions, closedPositions, snapshots } = portfolio;
+  const { account, summary, openPositions, closedPositions, snapshots, decisions = [] } =
+    portfolio;
   const isUp = summary.totalReturnUsd >= 0;
+  const catMeta =
+    CATEGORY_META[account.category as PortfolioCategory] ?? CATEGORY_META.CUSTOM;
+  const riskMeta =
+    RISK_PROFILE_DEFAULTS[account.riskProfile as RiskProfile] ??
+    RISK_PROFILE_DEFAULTS.MODERADO;
 
   const chartData =
     snapshots.length >= 2
@@ -200,13 +224,53 @@ export function PaperPortfolioPanel({
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 p-4 lg:p-6">
+      {/* Switcher Bar */}
+      {(onBackToHub || allPortfolios.length > 1) && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          {onBackToHub && (
+            <button
+              type="button"
+              onClick={onBackToHub}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#1a2436] bg-[#0b111d] px-3 py-1.5 text-xs font-medium text-[#cbd5e1] transition hover:border-emerald-500/40 hover:text-emerald-200"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Todas las Carteras
+            </button>
+          )}
+
+          {onSelectPortfolio && allPortfolios.length > 0 && (
+            <select
+              value={account.id}
+              onChange={(e) => onSelectPortfolio(e.target.value)}
+              className="rounded-xl border border-[#1a2436] bg-[#0b111d] px-3 py-1.5 text-xs font-medium text-[#e6edf7] outline-none focus:border-emerald-500/40"
+            >
+              {allPortfolios.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} ({p.summary.totalReturnPct >= 0 ? "+" : ""}
+                  {p.summary.totalReturnPct.toFixed(2)}%)
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+      )}
+
       {/* Hero Balance Card */}
       <div className="rounded-2xl border border-[#1a2436] bg-[#0b111d] p-5 lg:p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <div className="flex flex-wrap items-center gap-2 text-xs text-[#93a4bd]">
               <Wallet className="h-4 w-4 text-emerald-400" />
-              Cartera Demo Futuros Perpetuos
+              <span className="font-semibold text-[#e6edf7]">{account.name}</span>
+              <span className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${catMeta.badgeClass}`}>
+                {catMeta.label}
+              </span>
+              <span className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${riskMeta.badgeClass}`}>
+                {riskMeta.label}
+              </span>
+              <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 font-mono text-[10px] font-medium text-amber-200">
+                Ciclo {account.cycleYear}
+              </span>
               <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-300">
                 24/7 Live · Sync 30s
               </span>
@@ -345,11 +409,31 @@ export function PaperPortfolioPanel({
                   }
                   className="rounded-lg border border-[#1a2436] bg-[#0d1320] px-2.5 py-1.5 font-mono text-xs text-amber-300 outline-none"
                 >
+                  <option value={1}>x1 (Spot)</option>
                   <option value={2}>x2</option>
                   <option value={3}>x3</option>
                   <option value={5}>x5</option>
                   <option value={10}>x10</option>
                 </select>
+              </label>
+
+              <label className="block">
+                <span className="mb-1 block text-[10px] text-[#617189]">
+                  Operar Shorts
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void onUpdateSettings({ allowShorts: !account.allowShorts })
+                  }
+                  className={`rounded-lg border px-3 py-1.5 text-xs font-medium ${
+                    account.allowShorts
+                      ? "border-cyan-500/40 bg-cyan-500/15 text-cyan-200"
+                      : "border-[#1a2436] bg-[#0d1320] text-[#93a4bd]"
+                  }`}
+                >
+                  {account.allowShorts ? "Long + Short" : "Solo Long"}
+                </button>
               </label>
 
               <label className="block">
@@ -635,6 +719,64 @@ export function PaperPortfolioPanel({
                     >
                       {closingId === p.id ? "Cerrando..." : "Cerrar"}
                     </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Autonomous 24/7 Decision Log */}
+      <div className="rounded-2xl border border-[#1a2436] bg-[#0b111d] p-5">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h3 className="inline-flex items-center gap-2 text-xs font-semibold text-[#e6edf7]">
+            <Bot className="h-4 w-4 text-emerald-400" />
+            Bitácora de Decisiones 24/7 ({decisions.length})
+          </h3>
+          <span className="text-[11px] text-[#617189]">
+            Compras, ventas, rotaciones y cierres anuales automáticos
+          </span>
+        </div>
+
+        {decisions.length === 0 ? (
+          <p className="rounded-xl border border-dashed border-[#26334a] py-6 text-center text-xs text-[#617189]">
+            Esperando la próxima evaluación autónoma 24/7 para registrar decisiones.
+          </p>
+        ) : (
+          <div className="space-y-2">
+            {decisions.slice(0, 12).map((d) => {
+              const badgeCls =
+                d.action === "BUY"
+                  ? "border-emerald-500/35 bg-emerald-500/15 text-emerald-300"
+                  : d.action === "SELL"
+                    ? "border-rose-500/35 bg-rose-500/15 text-rose-300"
+                    : d.action === "ROTATE"
+                      ? "border-amber-500/35 bg-amber-500/15 text-amber-200"
+                      : d.action === "YEAR_ROLLOVER"
+                        ? "border-cyan-500/35 bg-cyan-500/15 text-cyan-200"
+                        : "border-[#26334a] bg-[#121a2b] text-[#93a4bd]";
+
+              return (
+                <div
+                  key={d.id}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#1a2436] bg-[#080d17] px-3.5 py-2.5 text-xs"
+                >
+                  <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                    <span
+                      className={`shrink-0 rounded border px-1.5 py-0.5 font-mono text-[10px] font-bold ${badgeCls}`}
+                    >
+                      {d.action}
+                    </span>
+                    {d.symbol && (
+                      <span className="shrink-0 font-mono text-[11px] font-semibold text-[#e6edf7]">
+                        {d.symbol}
+                      </span>
+                    )}
+                    <span className="truncate text-[11px] text-[#93a4bd]">{d.reason}</span>
+                  </div>
+                  <div className="shrink-0 font-mono text-[10px] text-[#617189] tabular-nums">
+                    {fmtUsd(d.equityUsd)} · {fmtIsoDate(d.createdAt)}
                   </div>
                 </div>
               );
