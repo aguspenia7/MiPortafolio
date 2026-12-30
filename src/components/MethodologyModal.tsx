@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useEffect } from "react";
-import { ShieldCheck, Sparkles, X } from "lucide-react";
+import { ShieldCheck, Sparkles, Trophy, X } from "lucide-react";
+import { INVESTOR_STRATEGY_LIST } from "@/lib/paper/presets";
 import { RADAR_PATTERNS } from "@/lib/radar/patterns";
 
 interface MethodologyModalProps {
@@ -43,10 +44,10 @@ export function MethodologyModal({ open, onClose }: MethodologyModalProps) {
             <ShieldCheck className="h-5 w-5 text-emerald-400" />
             <div>
               <h3 className="text-sm font-semibold text-[#e6edf7]">
-                Metodología Cuantitativa y Catálogo (22 Patrones)
+                Metodología: Estrategias Profesionales, Liquidez y 22 Patrones
               </h3>
               <p className="text-[11px] text-[#617189]">
-                Cómo QuantRadar valida señales sin look-ahead bias y asigna palanca dinámica
+                Cómo QuantRadar estudia acciones y bonos, define precios objetivo y simula resultados sin sesgo futuro
               </p>
             </div>
           </div>
@@ -59,32 +60,61 @@ export function MethodologyModal({ open, onClose }: MethodologyModalProps) {
           </button>
         </div>
 
-        <div className="space-y-5 overflow-y-auto p-5 text-xs">
-          {/* Quantitative pillars */}
+        <div className="space-y-6 overflow-y-auto p-5 text-xs">
+          {/* Core pillars */}
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             <Pillar
+              title="Preservación de Liquidez"
+              body="Cada cartera mantiene un piso mínimo de efectivo (15%–30% USD) y escala entradas de forma gradual. Nunca invierte el 100% el primer día: conserva caja para esperar descuentos reales."
+            />
+            <Pillar
+              title="Precios Objetivo Explicados"
+              body="Cruza soportes y resistencias pivote causales (5,5) y (10,10), medias móviles (EMA 20/50/200), Bandas de Bollinger y Z-Score para mostrar exactamente qué precio buscamos y por qué."
+            />
+            <Pillar
               title="Cero Look-Ahead Bias"
-              body="Todos los indicadores (EMA, RSI, ATR, MACD, ADX, Bollinger, Keltner, Donchian y pivotes S/R) son estrictamente causales: evalúan únicamente velas cerradas ≤ t. Ante ambigüedad intravela, SL se ejecuta antes que TP."
+              body="Tanto el análisis actual como el simulador histórico de 1 a 3 años evalúan únicamente velas cerradas ≤ t. Ante ambigüedad intravela, el Stop Loss se ejecuta antes que el Take Profit."
             />
             <Pillar
-              title="Wilson 90% Lower Bound"
-              body="Penaliza muestras pequeñas para evitar sobreajuste: un patrón con 2/2 (100%) queda por debajo de 18/20 (90%) al ranquear oportunidades."
+              title="Wilson 90% + Consistencia 2 Años"
+              body="Penaliza patrones con pocos trades y verifica que la estrategia haya mantenido rendimiento consistente en distintos tramos históricos antes de considerarla oportunidad."
             />
-            <Pillar
-              title="Consistencia Año 1 vs Año 2 (2A ✓)"
-              body="Divide el historial de 2 años en dos mitades y verifica si el patrón mantuvo Win Rate ≥ 50% en ambos períodos por separado."
-            />
-            <Pillar
-              title="Palanca Dinámica Segura (x2–x10)"
-              body="Asigna apalancamiento aislado según Score (0–100): A+ (x10), A (x5), B (x3), C (x2), siempre limitado para que la distancia a liquidación supere 1.25× el Stop Loss."
-            />
+          </div>
+
+          {/* 6 Professional Investor Strategies */}
+          <div>
+            <div className="mb-3 flex items-center gap-2 text-xs font-semibold text-[#e6edf7]">
+              <Trophy className="h-4 w-4 text-emerald-400" />
+              Estrategias de Inversores Profesionales ({INVESTOR_STRATEGY_LIST.length})
+            </div>
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              {INVESTOR_STRATEGY_LIST.map((s) => (
+                <div
+                  key={s.id}
+                  className="rounded-xl border border-[#1a2436] bg-[#0d1320] p-3.5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <span className="font-semibold text-[#e6edf7]">{s.label}</span>
+                    <span className={`rounded-full border px-2 py-0.5 text-[10px] ${s.badgeClass}`}>
+                      {s.guru}
+                    </span>
+                  </div>
+                  <p className="mt-1.5 text-[11px] leading-snug text-[#93a4bd]">
+                    {s.description}
+                  </p>
+                  <p className="mt-1.5 text-[10px] text-emerald-300/90">
+                    Regla de compra: {s.buyRule}
+                  </p>
+                </div>
+              ))}
+            </div>
           </div>
 
           {/* 22-pattern catalog */}
           <div>
             <div className="mb-3 flex items-center gap-2 text-xs font-semibold text-[#e6edf7]">
               <Sparkles className="h-4 w-4 text-amber-400" />
-              Catálogo completo ({RADAR_PATTERNS.length} estrategias)
+              Catálogo de patrones técnicos ({RADAR_PATTERNS.length} estrategias)
             </div>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {RADAR_PATTERNS.map((p) => (
@@ -116,10 +146,6 @@ export function MethodologyModal({ open, onClose }: MethodologyModalProps) {
                   <p className="mt-1 text-[11px] leading-snug text-[#93a4bd]">
                     {p.description}
                   </p>
-                  <div className="mt-1.5 font-mono text-[10px] text-[#617189]">
-                    SL: {p.atrSlMult}× ATR · TP: {p.atrTpMult}× ATR (R:R{" "}
-                    {(p.atrTpMult / p.atrSlMult).toFixed(2)}x)
-                  </div>
                 </div>
               ))}
             </div>

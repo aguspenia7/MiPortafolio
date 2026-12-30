@@ -115,7 +115,7 @@ export async function executeRadarScan(params: RadarScanParams): Promise<RadarSc
   const assetRegimes: Record<string, AssetRegimeSnapshot> = {};
   const warnings: string[] = [];
 
-  const BATCH_SIZE = 8;
+  const BATCH_SIZE = 10;
   for (let i = 0; i < tasks.length; i += BATCH_SIZE) {
     const batch = tasks.slice(i, i + BATCH_SIZE);
     const settled = await Promise.all(

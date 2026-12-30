@@ -5,15 +5,14 @@ import {
   AlertTriangle,
   CheckCircle2,
   HelpCircle,
-  LayoutDashboard,
   Layers,
+  Plus,
   Radar,
   Wallet,
   X,
 } from "lucide-react";
 import { ChartAuditModal } from "@/components/ChartAuditModal";
 import { MethodologyModal } from "@/components/MethodologyModal";
-import { OverviewPanel } from "@/components/OverviewPanel";
 import { PaperPortfolioPanel } from "@/components/PaperPortfolioPanel";
 import { PortfolioBuilderModal } from "@/components/PortfolioBuilderModal";
 import { PortfoliosHubPanel } from "@/components/PortfoliosHubPanel";
@@ -23,20 +22,20 @@ import type {
   PaperPortfolioState,
   PortfoliosLeaderboardResponse,
 } from "@/lib/paper/portfolio";
+import type { InvestorStrategyId } from "@/lib/paper/presets";
+import type { AssetOpportunityAnalysis } from "@/lib/portfolio/opportunities";
 import { RadarSignal } from "@/lib/radar/evaluator";
 import { Candle, MarketType } from "@/lib/types";
 
-type AppView = "OVERVIEW" | "PORTFOLIOS" | "RADAR" | "PORTFOLIO";
+type AppView = "PORTFOLIOS" | "PORTFOLIO" | "RADAR";
 
 export function BacktestStudioClient() {
-  const [view, setView] = useState<AppView>("OVERVIEW");
-  const [selectedAccountId, setSelectedAccountId] = useState("default");
+  const [view, setView] = useState<AppView>("PORTFOLIOS");
+  const [selectedAccountId, setSelectedAccountId] = useState("preset-balanced-6040");
   const [portfolio, setPortfolio] = useState<PaperPortfolioState | null>(null);
   const [leaderboard, setLeaderboard] = useState<PortfoliosLeaderboardResponse | null>(null);
   const [activeSignals, setActiveSignals] = useState<RadarSignal[]>([]);
-  const [scanningRadar, setScanningRadar] = useState(false);
   const [rebalancingAll, setRebalancingAll] = useState(false);
-  const [externalScanTrigger, setExternalScanTrigger] = useState(0);
   const [syncing, setSyncing] = useState(false);
 
   const [showBuilderModal, setShowBuilderModal] = useState(false);
@@ -65,7 +64,7 @@ export function BacktestStudioClient() {
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast((prev) => (prev === msg ? null : prev)), 4000);
+    setTimeout(() => setToast((prev) => (prev === msg ? null : prev)), 4200);
   }, []);
 
   const fetchLeaderboard = useCallback(async (syncPrices = false) => {
@@ -104,18 +103,20 @@ export function BacktestStudioClient() {
   useEffect(() => {
     let cancelled = false;
     const poll = async () => {
-      await syncPortfolio(false, selectedAccountId);
-      if (!cancelled) await fetchLeaderboard(false);
+      await fetchLeaderboard(false);
+      if (!cancelled) await syncPortfolio(false, selectedAccountId);
     };
     void poll();
     const id = setInterval(() => {
-      void poll();
-    }, 45_000);
+      if (view === "PORTFOLIO") {
+        void syncPortfolio(false, selectedAccountId);
+      }
+    }, 60_000);
     return () => {
       cancelled = true;
       clearInterval(id);
     };
-  }, [syncPortfolio, fetchLeaderboard, selectedAccountId]);
+  }, [syncPortfolio, fetchLeaderboard, selectedAccountId, view]);
 
   const handleSelectPortfolio = useCallback(
     (accountId: string) => {
@@ -152,7 +153,7 @@ export function BacktestStudioClient() {
           entryPrice: sig.currentPrice,
           stopLoss: sig.stopLoss,
           takeProfit: sig.takeProfit,
-          leverage: sig.recommendedLeverage,
+          leverage: 1,
           signalScore: sig.signalScore,
           priceVenue: sig.liveVenue,
           sourceWinRatePct: sig.winRatePct,
@@ -161,13 +162,51 @@ export function BacktestStudioClient() {
       });
       const json = await res.json();
       if (!res.ok) {
-        setError(json.error || "No se pudo abrir la posición demo.");
+        setError(json.error || "No se pudo abrir la operación.");
+        return;
+      }
+      setPortfolio(json.portfolio as PaperPortfolioState);
+      void fetchLeaderboard(false);
+      showToast(`Comprado en ${json.portfolio.account.name}: ${sig.symbol}.`);
+    },
+    [selectedAccountId, fetchLeaderboard, showToast],
+  );
+
+  const handleBuyOpportunity = useCallback(
+    async (opp: AssetOpportunityAnalysis) => {
+      setError(null);
+      const res = await fetch("/api/paper/positions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          accountId: selectedAccountId,
+          signalKey: `opp:${opp.symbol}:${Date.now()}`,
+          symbol: opp.symbol,
+          market: opp.market,
+          timeframe: "1d",
+          patternId: opp.activePattern?.patternId ?? "opportunity_target_entry",
+          patternName:
+            opp.activePattern?.patternName ?? `Entrada planificada (${opp.primaryStrategy})`,
+          side: "LONG",
+          entryPrice: opp.currentPrice,
+          stopLoss: opp.stopLossPrice,
+          takeProfit: opp.targetSellPrice,
+          leverage: 1,
+          signalScore: opp.opportunityScore,
+          priceVenue: opp.liveVenue,
+          sourceWinRatePct: opp.activePattern?.winRatePct ?? 60,
+          sourceWilsonPct: opp.activePattern?.wilsonWinRatePct ?? 53,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setError(json.error || "No se pudo comprar el activo.");
         return;
       }
       setPortfolio(json.portfolio as PaperPortfolioState);
       void fetchLeaderboard(false);
       showToast(
-        `Posición demo abierta en ${json.portfolio.account.name}: ${sig.side} ${sig.symbol} x${sig.recommendedLeverage}.`,
+        `Compra registrada en ${json.portfolio.account.name}: ${opp.symbol} a $${opp.currentPrice.toFixed(2)}.`,
       );
     },
     [selectedAccountId, fetchLeaderboard, showToast],
@@ -182,6 +221,9 @@ export function BacktestStudioClient() {
       maxLeverage?: number;
       autoLeverage?: boolean;
       allowShorts?: boolean;
+      investorStrategy?: InvestorStrategyId;
+      minCashReservePct?: number;
+      symbols?: string[];
     }) => {
       const res = await fetch("/api/paper", {
         method: "PATCH",
@@ -192,26 +234,34 @@ export function BacktestStudioClient() {
       if (res.ok) {
         setPortfolio(json as PaperPortfolioState);
         void fetchLeaderboard(false);
-        showToast("Ajustes de cartera actualizados.");
+        showToast("Preferencias de cartera actualizadas. Recalculando estudio...");
+      } else {
+        setError(json.error || "No se pudieron actualizar las preferencias.");
       }
     },
     [selectedAccountId, fetchLeaderboard, showToast],
   );
 
   const handleClosePosition = useCallback(
-    async (id: string) => {
+    async (id: string, sellPct = 100) => {
       setError(null);
       const res = await fetch(`/api/paper/positions/${id}/close`, {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sellPct }),
       });
       const json = await res.json();
       if (!res.ok) {
-        setError(json.error || "No se pudo cerrar la posición.");
+        setError(json.error || "No se pudo ejecutar la venta.");
         return;
       }
       setPortfolio(json.portfolio as PaperPortfolioState);
       void fetchLeaderboard(false);
-      showToast("Posición cerrada y saldo actualizado.");
+      showToast(
+        sellPct < 100
+          ? `Venta parcial (${sellPct}%) ejecutada. Efectivo sumado a tu liquidez.`
+          : "Posición vendida. Efectivo acreditado a tu liquidez.",
+      );
     },
     [fetchLeaderboard, showToast],
   );
@@ -226,7 +276,7 @@ export function BacktestStudioClient() {
       const json = (await res.json()) as PaperPortfolioState;
       setPortfolio(json);
       void fetchLeaderboard(false);
-      showToast("Cartera reiniciada a $10,000.00.");
+      showToast("Cartera reiniciada a $10,000 en efectivo.");
     }
   }, [selectedAccountId, fetchLeaderboard, showToast]);
 
@@ -237,16 +287,16 @@ export function BacktestStudioClient() {
       const res = await fetch("/api/portfolios/rebalance", { method: "POST" });
       const json = await res.json();
       if (!res.ok) {
-        setError(json.error || "Error evaluando las carteras.");
+        setError(json.error || "Error buscando oportunidades.");
         return;
       }
       setLeaderboard(json.leaderboard as PortfoliosLeaderboardResponse);
       void syncPortfolio(false, selectedAccountId);
       showToast(
-        `Evaluación 24/7 lista (${(json.elapsedMs / 1000).toFixed(1)}s) · ${json.autoOpenedCount} nueva(s) posición(es).`,
+        `Estudio listo (${(json.elapsedMs / 1000).toFixed(1)}s) · ${json.autoOpenedCount} nueva(s) compra(s) en oportunidad real.`,
       );
     } catch {
-      setError("Error de red ejecutando la evaluación 24/7.");
+      setError("Error de red buscando oportunidades.");
     } finally {
       setRebalancingAll(false);
     }
@@ -263,8 +313,8 @@ export function BacktestStudioClient() {
         return;
       }
       if (selectedAccountId === accountId) {
-        setSelectedAccountId("default");
-        void syncPortfolio(false, "default");
+        setSelectedAccountId("preset-balanced-6040");
+        void syncPortfolio(false, "preset-balanced-6040");
       }
       await fetchLeaderboard(false);
       showToast("Cartera eliminada.");
@@ -284,7 +334,9 @@ export function BacktestStudioClient() {
       await fetchLeaderboard(false);
       setView("PORTFOLIO");
       showToast(
-        `Cartera "${meta.name}" activada 24/7 (${meta.openPositionsCount} posición(es) inicial(es)).`,
+        meta.openPositionsCount > 0
+          ? `Cartera "${meta.name}" creada (${meta.openPositionsCount} compra(s) en oportunidad real, liquidez protegida).`
+          : `Cartera "${meta.name}" creada con 100% en liquidez esperando precios objetivo.`,
       );
     },
     [fetchLeaderboard, syncPortfolio, showToast],
@@ -330,7 +382,7 @@ export function BacktestStudioClient() {
         setAuditModal((prev) => ({
           ...prev,
           loading: false,
-          error: "Error de red cargando la auditoría.",
+          error: "Error de red cargando el gráfico.",
         }));
       }
     },
@@ -341,7 +393,7 @@ export function BacktestStudioClient() {
     (meta: { autoOpenedCount: number; autoOpenedSymbols: string[] }) => {
       if (meta.autoOpenedCount > 0) {
         showToast(
-          `Motor 24/7 abrió ${meta.autoOpenedCount} posición(es): ${meta.autoOpenedSymbols.slice(0, 4).join(", ")}.`,
+          `Se detectaron ${meta.autoOpenedCount} entrada(s) en oportunidad real: ${meta.autoOpenedSymbols.slice(0, 4).join(", ")}.`,
         );
       }
       void syncPortfolio(false, selectedAccountId);
@@ -350,82 +402,48 @@ export function BacktestStudioClient() {
     [showToast, syncPortfolio, fetchLeaderboard, selectedAccountId],
   );
 
-  const handleRefreshAll = useCallback(async () => {
-    setExternalScanTrigger((v) => v + 1);
-    await syncPortfolio(true, selectedAccountId);
-    await fetchLeaderboard(false);
-  }, [syncPortfolio, fetchLeaderboard, selectedAccountId]);
-
   const equity = portfolio?.summary.equityUsd ?? 10000;
   const retPct = portfolio?.summary.totalReturnPct ?? 0;
 
   return (
     <div className="flex min-h-screen flex-col">
-      {/* Ultra-Clean Top Header */}
+      {/* Clean Investor-Focused Header */}
       <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-[#1a2436] bg-[#070b12]/92 px-4 backdrop-blur-md lg:px-6">
         <button
           type="button"
-          onClick={() => setView("OVERVIEW")}
+          onClick={() => {
+            setView("PORTFOLIOS");
+            void fetchLeaderboard(false);
+          }}
           className="flex items-center gap-2.5"
         >
           <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-400">
-            <Radar className="h-4 w-4" />
+            <Layers className="h-4 w-4" />
           </div>
           <span className="hidden text-sm font-semibold tracking-tight text-[#e6edf7] sm:inline">
             QuantRadar
           </span>
         </button>
 
-        {/* 4 Minimalist Views */}
+        {/* 3 Clear Views */}
         <nav className="flex items-center gap-1 rounded-xl border border-[#1a2436] bg-[#0d1320] p-1">
-          <button
-            type="button"
-            onClick={() => setView("OVERVIEW")}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition sm:px-3 ${
-              view === "OVERVIEW"
-                ? "border border-[#26334a] bg-[#162033] text-[#f1f5f9]"
-                : "border border-transparent text-[#93a4bd] hover:text-[#e6edf7]"
-            }`}
-          >
-            <LayoutDashboard className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Inicio</span>
-          </button>
-
           <button
             type="button"
             onClick={() => {
               setView("PORTFOLIOS");
               void fetchLeaderboard(false);
             }}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition sm:px-3 ${
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
               view === "PORTFOLIOS"
-                ? "border border-amber-500/35 bg-amber-500/15 text-amber-200"
+                ? "border border-emerald-500/35 bg-emerald-500/15 text-emerald-200"
                 : "border border-transparent text-[#93a4bd] hover:text-[#e6edf7]"
             }`}
           >
             <Layers className="h-3.5 w-3.5" />
             Carteras
             {leaderboard && (
-              <span className="rounded-full bg-amber-500/20 px-1.5 font-mono text-[10px] text-amber-200">
+              <span className="rounded-full bg-emerald-500/20 px-1.5 font-mono text-[10px] text-emerald-200">
                 {leaderboard.portfolios.length}
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setView("RADAR")}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition sm:px-3 ${
-              view === "RADAR"
-                ? "border border-emerald-500/35 bg-emerald-500/15 text-emerald-300"
-                : "border border-transparent text-[#93a4bd] hover:text-[#e6edf7]"
-            }`}
-          >
-            <Radar className="h-3.5 w-3.5" />
-            Radar
-            {activeSignals.length > 0 && (
-              <span className="rounded-full bg-emerald-500/20 px-1.5 font-mono text-[10px] text-emerald-300">
-                {activeSignals.length}
               </span>
             )}
           </button>
@@ -436,24 +454,47 @@ export function BacktestStudioClient() {
               setView("PORTFOLIO");
               void syncPortfolio(false, selectedAccountId);
             }}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition sm:px-3 ${
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
               view === "PORTFOLIO"
-                ? "border border-cyan-500/35 bg-cyan-500/15 text-cyan-300"
+                ? "border border-cyan-500/35 bg-cyan-500/15 text-cyan-200"
                 : "border border-transparent text-[#93a4bd] hover:text-[#e6edf7]"
             }`}
           >
             <Wallet className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Cartera</span>
-            {portfolio && portfolio.summary.openCount > 0 && (
-              <span className="rounded-full bg-cyan-500/20 px-1.5 font-mono text-[10px] text-cyan-200">
-                {portfolio.summary.openCount}
+            Mi Cartera
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setView("RADAR")}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+              view === "RADAR"
+                ? "border border-amber-500/35 bg-amber-500/15 text-amber-200"
+                : "border border-transparent text-[#93a4bd] hover:text-[#e6edf7]"
+            }`}
+          >
+            <Radar className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Estudio de Mercado</span>
+            <span className="sm:hidden">Mercado</span>
+            {activeSignals.length > 0 && (
+              <span className="rounded-full bg-amber-500/20 px-1.5 font-mono text-[10px] text-amber-200">
+                {activeSignals.length}
               </span>
             )}
           </button>
         </nav>
 
-        {/* Live Balance Pill + Methodology Button */}
+        {/* Actions */}
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowBuilderModal(true)}
+            className="hidden items-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-[#04110b] transition hover:bg-emerald-400 md:inline-flex"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Armar Cartera
+          </button>
+
           <button
             type="button"
             onClick={() => setView("PORTFOLIO")}
@@ -465,7 +506,7 @@ export function BacktestStudioClient() {
             </span>
             <span className={retPct >= 0 ? "text-emerald-400" : "text-rose-400"}>
               {retPct >= 0 ? "+" : ""}
-              {retPct.toFixed(2)}%
+              {retPct.toFixed(1)}%
             </span>
           </button>
 
@@ -473,7 +514,7 @@ export function BacktestStudioClient() {
             type="button"
             onClick={() => setShowMethodology(true)}
             className="flex h-8 w-8 items-center justify-center rounded-xl border border-[#1a2436] bg-[#0d1320] text-[#93a4bd] transition hover:border-cyan-500/40 hover:text-cyan-200"
-            title="Metodología y 22 patrones"
+            title="Metodología, estrategias profesionales y 22 patrones"
           >
             <HelpCircle className="h-4 w-4" />
           </button>
@@ -508,25 +549,8 @@ export function BacktestStudioClient() {
         </div>
       )}
 
-      {/* Main Content */}
+      {/* Main Views */}
       <main className="flex-1">
-        {view === "OVERVIEW" && (
-          <OverviewPanel
-            portfolio={portfolio}
-            leaderboard={leaderboard}
-            activeSignals={activeSignals}
-            scanningRadar={scanningRadar}
-            syncingPortfolio={syncing}
-            openSymbols={openSymbols}
-            onOpenInDemo={handleOpenInDemo}
-            onViewChart={handleViewChart}
-            onRefreshAll={handleRefreshAll}
-            onSelectPortfolio={handleSelectPortfolio}
-            onOpenBuilder={() => setShowBuilderModal(true)}
-            onNavigate={(next) => setView(next === "CARTERAS" ? "PORTFOLIOS" : next)}
-          />
-        )}
-
         {view === "PORTFOLIOS" && (
           <PortfoliosHubPanel
             leaderboard={leaderboard}
@@ -537,19 +561,6 @@ export function BacktestStudioClient() {
             onDeleteCustom={handleDeleteCustom}
           />
         )}
-
-        {/* Kept mounted (hidden when inactive) so auto-scan keeps Inicio & Carteras fed */}
-        <div className={view === "RADAR" ? "block" : "hidden"}>
-          <SignalRadarPanel
-            openSymbols={openSymbols}
-            onOpenInDemo={handleOpenInDemo}
-            onViewChart={handleViewChart}
-            onScanCompleted={handleScanCompleted}
-            onSignalsUpdated={setActiveSignals}
-            onScanningChange={setScanningRadar}
-            externalScanTrigger={externalScanTrigger}
-          />
-        </div>
 
         {view === "PORTFOLIO" && (
           <PaperPortfolioPanel
@@ -563,8 +574,21 @@ export function BacktestStudioClient() {
               void fetchLeaderboard(false);
             }}
             onUpdateSettings={handleUpdateSettings}
+            onBuyOpportunity={handleBuyOpportunity}
             onClosePosition={handleClosePosition}
             onResetAccount={handleResetAccount}
+            onViewChart={handleViewChart}
+          />
+        )}
+
+        {/* Mounted on demand so landing page loads instantaneously */}
+        {view === "RADAR" && (
+          <SignalRadarPanel
+            openSymbols={openSymbols}
+            onOpenInDemo={handleOpenInDemo}
+            onViewChart={handleViewChart}
+            onScanCompleted={handleScanCompleted}
+            onSignalsUpdated={setActiveSignals}
           />
         )}
       </main>

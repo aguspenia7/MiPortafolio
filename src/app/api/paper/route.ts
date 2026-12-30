@@ -21,6 +21,17 @@ const patchSettingsSchema = z.object({
   name: z.string().trim().min(2).max(80).optional(),
   description: z.string().trim().max(260).optional(),
   riskProfile: z.enum(["CONSERVADOR", "MODERADO", "AGRESIVO"]).optional(),
+  investorStrategy: z
+    .enum([
+      "BALANCED_QUANT",
+      "BUFFETT_VALUE",
+      "MINERVINI_TREND",
+      "DALIO_ALL_WEATHER",
+      "ANTONACCI_MOMENTUM",
+      "INCOME_BONDS",
+    ])
+    .optional(),
+  minCashReservePct: z.coerce.number().min(0).max(80).optional(),
   symbols: z.array(z.string().trim().min(1).max(20)).max(30).optional(),
 });
 

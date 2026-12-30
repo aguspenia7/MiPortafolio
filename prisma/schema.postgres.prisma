@@ -137,6 +137,8 @@ model PaperAccount {
   description         String                  @default("Cartera autónoma multi-activo que sigue las mejores señales del Radar 24/7.")
   category            String                  @default("MULTI")
   riskProfile         String                  @default("MODERADO")
+  investorStrategy    String                  @default("BALANCED_QUANT")
+  minCashReservePct   Float                   @default(25)
   isPreset            Boolean                 @default(true)
   symbolsJson         String                  @default("[]")
   allowShorts         Boolean                 @default(true)

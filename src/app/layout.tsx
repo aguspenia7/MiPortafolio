@@ -15,9 +15,9 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "QuantRadar — Radar Cuantitativo 24/7 & Cartera Demo",
+  title: "QuantRadar — Armador de Carteras, Oportunidades & Simulación",
   description:
-    "Escáner automático de 22 patrones institucionales sobre 60 activos 24/7 (Tech, Commodities y Crypto) con cartera demo de futuros perpetuos y adaptador Bybit V5.",
+    "Armá tu cartera según tus preferencias (acciones, bonos, ETFs, oro y cripto). Estudiamos soportes, resistencias, patrones históricos y estrategias de inversores profesionales para comprar solo en oportunidades reales.",
 };
 
 export default function RootLayout({

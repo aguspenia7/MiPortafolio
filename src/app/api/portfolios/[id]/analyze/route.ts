@@ -1,0 +1,55 @@
+import { NextRequest, NextResponse } from "next/server";
+import { ensurePaperAccount, syncPaperPortfolio } from "@/lib/paper/portfolio";
+import { InvestorStrategyId, parseSymbolsJson } from "@/lib/paper/presets";
+import { runPortfolioStudyAndSimulation } from "@/lib/portfolio/analyze-service";
+
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+
+export async function GET(
+  req: NextRequest,
+  context: { params: Promise<{ id: string }> },
+) {
+  const { id } = await context.params;
+  if (!id) {
+    return NextResponse.json({ error: "ID de cartera requerido." }, { status: 400 });
+  }
+
+  const rawYears = Number(req.nextUrl.searchParams.get("years") ?? "2");
+  const years: 1 | 2 | 3 = rawYears === 1 ? 1 : rawYears === 3 ? 3 : 2;
+
+  try {
+    const account = await ensurePaperAccount(id);
+    const portfolioState = await syncPaperPortfolio({
+      accountId: account.id,
+      syncPrices: false,
+    });
+
+    const symbols = parseSymbolsJson(account.symbolsJson);
+    const study = await runPortfolioStudyAndSimulation({
+      symbols,
+      investorStrategy: account.investorStrategy as InvestorStrategyId,
+      riskProfile: account.riskProfile,
+      initialCapital: account.initialBalance || 10000,
+      minCashReservePct: account.minCashReservePct ?? 25,
+      allocationPct: account.allocationPct || 16,
+      maxOpenPositions: account.maxOpenPositions || 5,
+      feePct: account.feePct ?? 0.1,
+      years,
+    });
+
+    return NextResponse.json({
+      accountId: account.id,
+      accountName: account.name,
+      investorStrategy: account.investorStrategy,
+      minCashReservePct: account.minCashReservePct,
+      years,
+      openSymbols: portfolioState.openPositions.map((p) => p.symbol.toUpperCase()),
+      ...study,
+    });
+  } catch (err) {
+    const message =
+      err instanceof Error ? err.message : "Error analizando oportunidades de la cartera.";
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}

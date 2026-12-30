@@ -6,6 +6,8 @@ export type PortfolioCategory =
   | "TECH"
   | "AI"
   | "SP500_BONDS"
+  | "BONDS"
+  | "DIVIDENDS"
   | "GOLD"
   | "CRYPTO"
   | "COMMODITIES"
@@ -13,13 +15,36 @@ export type PortfolioCategory =
 
 export type RiskProfile = "CONSERVADOR" | "MODERADO" | "AGRESIVO";
 
+export type InvestorStrategyId =
+  | "BALANCED_QUANT"
+  | "BUFFETT_VALUE"
+  | "MINERVINI_TREND"
+  | "DALIO_ALL_WEATHER"
+  | "ANTONACCI_MOMENTUM"
+  | "INCOME_BONDS";
+
+export type AssetClass = "BOND" | "ETF" | "STOCK" | "COMMODITY" | "CRYPTO";
+
+export interface InvestorStrategyDef {
+  id: InvestorStrategyId;
+  label: string;
+  shortLabel: string;
+  guru: string;
+  description: string;
+  buyRule: string;
+  idealFor: string;
+  badgeClass: string;
+}
+
 export interface PresetPortfolioDef {
   id: string;
   name: string;
   description: string;
   category: PortfolioCategory;
   riskProfile: RiskProfile;
-  /** Empty array = all Radar watchlist symbols */
+  investorStrategy: InvestorStrategyId;
+  minCashReservePct: number;
+  /** Empty array = representative balanced core across Radar assets */
   symbols: string[];
   allowShorts: boolean;
   maxLeverage: number;
@@ -35,9 +60,136 @@ export interface PortfolioThemeDef {
   shortDesc: string;
   category: PortfolioCategory;
   suggestedRisk: RiskProfile;
+  suggestedStrategy: InvestorStrategyId;
   symbols: string[];
   badgeClass: string;
 }
+
+export const BOND_ETFS = new Set<string>([
+  "TLT",
+  "IEF",
+  "SHY",
+  "BND",
+  "LQD",
+  "TIP",
+  "AGG",
+  "HYG",
+  "SGOV",
+  "BIL",
+  "VCIT",
+  "VCSH",
+]);
+
+export const EQUITY_ETFS = new Set<string>([
+  "SPY",
+  "QQQ",
+  "DIA",
+  "IWM",
+  "SCHD",
+  "VOO",
+  "VTI",
+  "GLD",
+  "SLV",
+]);
+
+export const DEFAULT_GLOBAL_UNIVERSE: string[] = [
+  "SPY",
+  "QQQ",
+  "TLT",
+  "IEF",
+  "GOLD",
+  "AAPL",
+  "MSFT",
+  "NVDA",
+  "KO",
+  "BRK-B",
+  "CL",
+  "BTCUSDT",
+];
+
+export const INVESTOR_STRATEGIES: Record<InvestorStrategyId, InvestorStrategyDef> = {
+  BALANCED_QUANT: {
+    id: "BALANCED_QUANT",
+    label: "Cuantitativa Integral",
+    shortLabel: "Quant Mix",
+    guru: "Multi-Factor",
+    description:
+      "Combina soportes causales, patrones históricos validados (2–3 años) y control de riesgo con reserva de liquidez.",
+    buyRule:
+      "Compra en retrocesos hacia soportes/EMA 50 o patrones con historial positivo. Nunca gasta toda la caja junta.",
+    idealFor: "Inversores que buscan equilibrio entre retorno y caídas controladas.",
+    badgeClass: "border-cyan-500/35 bg-cyan-500/10 text-cyan-200",
+  },
+  BUFFETT_VALUE: {
+    id: "BUFFETT_VALUE",
+    label: "Calidad & Margen de Seguridad",
+    shortLabel: "Buffett",
+    guru: "Warren Buffett",
+    description:
+      "Prioriza activos sólidos con paciencia extrema: espera descuentos reales cerca de EMA 200 o soportes multianuales.",
+    buyRule:
+      "Espera retrocesos desde máximos de 52 semanas hacia soportes mayores o medias largas con RSI calmo.",
+    idealFor: "Horizonte de largo plazo y baja rotación en empresas líderes y dividendos.",
+    badgeClass: "border-emerald-500/35 bg-emerald-500/10 text-emerald-200",
+  },
+  MINERVINI_TREND: {
+    id: "MINERVINI_TREND",
+    label: "Tendencia Etapa 2 & Pullback",
+    shortLabel: "Minervini",
+    guru: "Mark Minervini / O'Neil",
+    description:
+      "Opera líderes en tendencia alcista confirmada (precio > EMA 50 > EMA 200), evitando perseguir techos extendidos.",
+    buyRule:
+      "Solo entra en retrocesos ordenados hacia EMA 20/EMA 50 o rupturas de compresión con volumen.",
+    idealFor: "Crecimiento en acciones tech, IA y semiconductores con disciplina de stop.",
+    badgeClass: "border-violet-500/35 bg-violet-500/10 text-violet-200",
+  },
+  DALIO_ALL_WEATHER: {
+    id: "DALIO_ALL_WEATHER",
+    label: "Paridad Macro All-Weather",
+    shortLabel: "Dalio",
+    guru: "Ray Dalio",
+    description:
+      "Diversifica entre acciones, bonos del Tesoro y oro/materias primas comprando con baja volatilidad y protegiendo la caja.",
+    buyRule:
+      "Busca entradas equilibradas en activos no correlacionados cerca de soporte o media sin euforia.",
+    idealFor: "Estabilidad en cualquier ciclo económico (inflación, recesión o expansión).",
+    badgeClass: "border-amber-500/35 bg-amber-500/10 text-amber-200",
+  },
+  ANTONACCI_MOMENTUM: {
+    id: "ANTONACCI_MOMENTUM",
+    label: "Momentum Dual Defensivo",
+    shortLabel: "Antonacci",
+    guru: "Gary Antonacci",
+    description:
+      "Rota hacia los activos con fuerza relativa positiva de 60/252 días y vuelve a bonos o liquidez cuando pierden tendencia.",
+    buyRule:
+      "Compra activos con momentum positivo en pausas controladas; evita caídas prolongadas bajo EMA 200.",
+    idealFor: "Combinaciones S&P 500 + Bonos del Tesoro y rotaciones tácticas.",
+    badgeClass: "border-blue-500/35 bg-blue-500/10 text-blue-200",
+  },
+  INCOME_BONDS: {
+    id: "INCOME_BONDS",
+    label: "Renta Fija & Bonos Defensivos",
+    shortLabel: "Bonos USA",
+    guru: "Gestión Institucional",
+    description:
+      "Optimizado para ETFs de bonos del Tesoro, corporativos IG e inflación (TIPS) con rangos de volatilidad más estrechos.",
+    buyRule:
+      "Acumula en soportes estructurales o bandas inferiores (Z-Score negativo) buscando rebote y preservación.",
+    idealFor: "Perfiles conservadores que priorizan estabilidad y caja disponible.",
+    badgeClass: "border-teal-500/35 bg-teal-500/10 text-teal-200",
+  },
+};
+
+export const INVESTOR_STRATEGY_LIST: InvestorStrategyDef[] = [
+  INVESTOR_STRATEGIES.BALANCED_QUANT,
+  INVESTOR_STRATEGIES.BUFFETT_VALUE,
+  INVESTOR_STRATEGIES.MINERVINI_TREND,
+  INVESTOR_STRATEGIES.DALIO_ALL_WEATHER,
+  INVESTOR_STRATEGIES.ANTONACCI_MOMENTUM,
+  INVESTOR_STRATEGIES.INCOME_BONDS,
+];
 
 export const CATEGORY_META: Record<
   PortfolioCategory,
@@ -62,6 +214,16 @@ export const CATEGORY_META: Record<
     label: "S&P 500 & Bonos",
     badgeClass: "border-emerald-500/35 bg-emerald-500/10 text-emerald-200",
     dotClass: "bg-emerald-400",
+  },
+  BONDS: {
+    label: "Bonos & Renta Fija",
+    badgeClass: "border-teal-500/35 bg-teal-500/10 text-teal-200",
+    dotClass: "bg-teal-400",
+  },
+  DIVIDENDS: {
+    label: "Calidad & Dividendos",
+    badgeClass: "border-lime-500/35 bg-lime-500/10 text-lime-200",
+    dotClass: "bg-lime-400",
   },
   GOLD: {
     label: "Oro & Refugio",
@@ -94,92 +256,105 @@ export const RISK_PROFILE_DEFAULTS: Record<
     allowShorts: boolean;
     allocationPct: number;
     maxOpenPositions: number;
+    minCashReservePct: number;
     badgeClass: string;
   }
 > = {
   CONSERVADOR: {
     label: "Conservador",
-    description: "Spot x1 sin liquidación, solo compras en tendencia alcista y rotación defensiva.",
+    description:
+      "Spot x1 sin apalancamiento, solo compras en oportunidades defensivas con 30% de liquidez mínima.",
     maxLeverage: 1,
     allowShorts: false,
-    allocationPct: 24,
-    maxOpenPositions: 4,
+    allocationPct: 16,
+    maxOpenPositions: 5,
+    minCashReservePct: 30,
     badgeClass: "border-emerald-500/35 bg-emerald-500/10 text-emerald-300",
   },
   MODERADO: {
     label: "Moderado",
-    description: "Palanca controlada hasta x3 con largos y cortos tácticos según régimen.",
-    maxLeverage: 3,
-    allowShorts: true,
-    allocationPct: 18,
+    description:
+      "Spot x1 con entradas escalonadas en soportes/tendencia y reserva mínima del 20% en efectivo.",
+    maxLeverage: 1,
+    allowShorts: false,
+    allocationPct: 16,
     maxOpenPositions: 5,
+    minCashReservePct: 20,
     badgeClass: "border-cyan-500/35 bg-cyan-500/10 text-cyan-300",
   },
   AGRESIVO: {
     label: "Agresivo",
-    description: "Palanca dinámica hasta x5 buscando maximizar el retorno porcentual anual.",
-    maxLeverage: 5,
-    allowShorts: true,
+    description:
+      "Mayor exposición a crecimiento (tech, IA, cripto) manteniendo 15% de liquidez para aprovechar caídas.",
+    maxLeverage: 1,
+    allowShorts: false,
     allocationPct: 18,
     maxOpenPositions: 5,
+    minCashReservePct: 15,
     badgeClass: "border-amber-500/35 bg-amber-500/10 text-amber-200",
   },
 };
 
 export const PORTFOLIO_THEMES: PortfolioThemeDef[] = [
   {
+    id: "bonds",
+    label: "Bonos del Tesoro & Renta Fija",
+    shortDesc: "Bonos cortos, medios, largos, corporativos IG e inflación (TIPS).",
+    category: "BONDS",
+    suggestedRisk: "CONSERVADOR",
+    suggestedStrategy: "INCOME_BONDS",
+    symbols: ["SHY", "IEF", "TLT", "BND", "LQD", "TIP", "AGG"],
+    badgeClass: "border-teal-500/35 bg-teal-500/10 text-teal-200",
+  },
+  {
+    id: "dividends",
+    label: "Calidad & Dividendos (Buffett)",
+    shortDesc: "Empresas sólidas líderes con caja fuerte y ETF de dividendos.",
+    category: "DIVIDENDS",
+    suggestedRisk: "CONSERVADOR",
+    suggestedStrategy: "BUFFETT_VALUE",
+    symbols: ["BRK-B", "MSFT", "AAPL", "KO", "JNJ", "PG", "JPM", "V", "SCHD"],
+    badgeClass: "border-lime-500/35 bg-lime-500/10 text-lime-200",
+  },
+  {
+    id: "sp500",
+    label: "S&P 500 & Índices USA",
+    shortDesc: "Exposición core diversificada a índices accionarios estadounidenses.",
+    category: "SP500_BONDS",
+    suggestedRisk: "CONSERVADOR",
+    suggestedStrategy: "ANTONACCI_MOMENTUM",
+    symbols: ["SPY", "QQQ", "DIA", "IWM"],
+    badgeClass: "border-emerald-500/35 bg-emerald-500/10 text-emerald-200",
+  },
+  {
     id: "tech",
     label: "Tecnológicas Big Tech",
     shortDesc: "Gigantes de software, nube, ciberseguridad y consumo digital.",
     category: "TECH",
     suggestedRisk: "MODERADO",
-    symbols: ["AAPL", "MSFT", "GOOGL", "AMZN", "META", "NFLX", "ORCL", "QQQ", "CRWD", "PANW", "NOW", "IBM"],
+    suggestedStrategy: "MINERVINI_TREND",
+    symbols: ["AAPL", "MSFT", "GOOGL", "AMZN", "META", "NFLX", "ORCL", "QQQ", "CRWD", "PANW"],
     badgeClass: "border-blue-500/35 bg-blue-500/10 text-blue-200",
   },
   {
     id: "ai",
-    label: "Inteligencia Artificial & Semis",
+    label: "IA & Semiconductores",
     shortDesc: "GPUs, memoria HBM, fundición, robótica y software de IA.",
     category: "AI",
     suggestedRisk: "AGRESIVO",
-    symbols: ["NVDA", "AMD", "AVGO", "TSM", "ASML", "ARM", "MU", "PLTR", "SMCI", "MRVL", "SNDK", "TSLA"],
+    suggestedStrategy: "MINERVINI_TREND",
+    symbols: ["NVDA", "AMD", "AVGO", "TSM", "ASML", "ARM", "MU", "PLTR", "SMCI", "TSLA"],
     badgeClass: "border-violet-500/35 bg-violet-500/10 text-violet-200",
-  },
-  {
-    id: "sp500",
-    label: "S&P 500 & Índices USA",
-    shortDesc: "Exposición core diversificada al mercado accionario estadounidense.",
-    category: "SP500_BONDS",
-    suggestedRisk: "CONSERVADOR",
-    symbols: ["SPY", "QQQ"],
-    badgeClass: "border-emerald-500/35 bg-emerald-500/10 text-emerald-200",
-  },
-  {
-    id: "bonds",
-    label: "Bonos del Tesoro USA",
-    shortDesc: "Renta fija americana corta, media y larga para rotación defensiva.",
-    category: "SP500_BONDS",
-    suggestedRisk: "CONSERVADOR",
-    symbols: ["TLT", "IEF", "SHY", "BND"],
-    badgeClass: "border-teal-500/35 bg-teal-500/10 text-teal-200",
   },
   {
     id: "gold",
     label: "Oro, Plata & Refugio",
-    shortDesc: "Metales preciosos e industriales frente a inflación y volatilidad macro.",
+    shortDesc: "Metales preciosos e indexados a inflación frente a incertidumbre macro.",
     category: "GOLD",
     suggestedRisk: "CONSERVADOR",
-    symbols: ["GOLD", "SILVER", "COPPER"],
+    suggestedStrategy: "DALIO_ALL_WEATHER",
+    symbols: ["GOLD", "SILVER", "COPPER", "TIP"],
     badgeClass: "border-amber-500/35 bg-amber-500/10 text-amber-200",
-  },
-  {
-    id: "crypto",
-    label: "Criptomonedas 24/7",
-    shortDesc: "BTC, ETH y altcoins líquidas con ejecución continua 24/7.",
-    category: "CRYPTO",
-    suggestedRisk: "AGRESIVO",
-    symbols: ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT", "LINKUSDT", "AVAXUSDT", "SUIUSDT", "AAVEUSDT"],
-    badgeClass: "border-orange-500/35 bg-orange-500/10 text-orange-200",
   },
   {
     id: "commodities",
@@ -187,108 +362,139 @@ export const PORTFOLIO_THEMES: PortfolioThemeDef[] = [
     shortDesc: "Petróleo Brent/WTI, gas natural y metales globales.",
     category: "COMMODITIES",
     suggestedRisk: "MODERADO",
+    suggestedStrategy: "DALIO_ALL_WEATHER",
     symbols: ["BRENTOIL", "CL", "NATGAS", "GOLD", "SILVER", "COPPER"],
     badgeClass: "border-yellow-500/35 bg-yellow-500/10 text-yellow-200",
   },
   {
-    id: "space",
-    label: "Espacio, Fintech & Pre-IPO",
-    shortDesc: "Innovación disruptiva, exchanges crypto y mercados emergentes.",
-    category: "CUSTOM",
+    id: "crypto",
+    label: "Cripto Líderes 24/7",
+    shortDesc: "BTC, ETH y altcoins líquidas con análisis de soportes y patrones.",
+    category: "CRYPTO",
     suggestedRisk: "AGRESIVO",
-    symbols: ["SPCX", "RKLB", "COIN", "MSTR", "HOOD", "MELI", "RDDT"],
-    badgeClass: "border-pink-500/35 bg-pink-500/10 text-pink-200",
+    suggestedStrategy: "BALANCED_QUANT",
+    symbols: ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "LINKUSDT", "AVAXUSDT", "AAVEUSDT"],
+    badgeClass: "border-orange-500/35 bg-orange-500/10 text-orange-200",
   },
 ];
 
 export const PRESET_PORTFOLIOS: PresetPortfolioDef[] = [
   {
-    id: "default",
-    name: "Radar Global (64 Activos)",
+    id: "preset-bonds",
+    name: "Renta Fija & Bonos USA",
     description:
-      "Cartera autónoma multi-activo que sigue las mejores señales validadas de todo el Radar 24/7.",
-    category: "MULTI",
-    riskProfile: "MODERADO",
-    symbols: [],
-    allowShorts: true,
-    maxLeverage: 10,
-    autoLeverage: true,
-    allocationPct: 10,
+      "Cartera conservadora en ETFs de bonos del Tesoro (corto, medio, largo), corporativos IG y TIPS. Acumula solo en soporte y preserva liquidez.",
+    category: "BONDS",
+    riskProfile: "CONSERVADOR",
+    investorStrategy: "INCOME_BONDS",
+    minCashReservePct: 25,
+    symbols: ["SHY", "IEF", "TLT", "BND", "LQD", "TIP", "AGG"],
+    allowShorts: false,
+    maxLeverage: 1,
+    autoLeverage: false,
+    allocationPct: 16,
     maxOpenPositions: 5,
     initialBalance: 10000,
   },
   {
-    id: "preset-ai",
-    name: "IA & Semiconductores",
+    id: "preset-buffett-quality",
+    name: "Calidad & Dividendos (Estilo Buffett)",
     description:
-      "Foco de alto crecimiento en GPUs, memoria, fundición e infraestructura de inteligencia artificial.",
-    category: "AI",
-    riskProfile: "AGRESIVO",
-    symbols: ["NVDA", "AMD", "AVGO", "TSM", "ASML", "ARM", "MU", "PLTR", "SMCI", "MRVL", "SNDK", "TSLA"],
-    allowShorts: true,
-    maxLeverage: 5,
-    autoLeverage: true,
-    allocationPct: 18,
+      "Empresas sólidas de flujo predecible y dividendos (BRK-B, KO, JNJ, PG, JPM, MSFT, V, SCHD) esperando margen de seguridad real.",
+    category: "DIVIDENDS",
+    riskProfile: "CONSERVADOR",
+    investorStrategy: "BUFFETT_VALUE",
+    minCashReservePct: 25,
+    symbols: ["BRK-B", "MSFT", "AAPL", "KO", "JNJ", "PG", "JPM", "V", "SCHD"],
+    allowShorts: false,
+    maxLeverage: 1,
+    autoLeverage: false,
+    allocationPct: 16,
     maxOpenPositions: 5,
     initialBalance: 10000,
   },
   {
-    id: "preset-tech",
-    name: "Tecnológicas Big Tech",
+    id: "preset-balanced-6040",
+    name: "Balanceada 60/40 Defensiva",
     description:
-      "Líderes tecnológicos de EE.UU. y ciberseguridad con rotación automática de momentum y señales.",
-    category: "TECH",
-    riskProfile: "MODERADO",
-    symbols: ["AAPL", "MSFT", "GOOGL", "AMZN", "META", "NFLX", "ORCL", "QQQ", "CRWD", "PANW", "NOW", "IBM"],
-    allowShorts: true,
-    maxLeverage: 3,
-    autoLeverage: true,
-    allocationPct: 18,
+      "Clásica cartera institucional combinando índices USA (SPY/QQQ), bonos del Tesoro (TLT/IEF/BND) y oro como refugio macro.",
+    category: "SP500_BONDS",
+    riskProfile: "CONSERVADOR",
+    investorStrategy: "DALIO_ALL_WEATHER",
+    minCashReservePct: 25,
+    symbols: ["SPY", "QQQ", "TLT", "IEF", "BND", "GOLD"],
+    allowShorts: false,
+    maxLeverage: 1,
+    autoLeverage: false,
+    allocationPct: 16,
     maxOpenPositions: 5,
     initialBalance: 10000,
   },
   {
     id: "preset-sp500-bonds",
-    name: "S&P 500 & Bonos del Tesoro",
+    name: "S&P 500 & Rotación a Bonos",
     description:
-      "Estrategia clásica defensiva: rota entre renta variable USA (SPY/QQQ) y bonos del Tesoro (TLT/IEF/SHY/BND) sin apalancamiento.",
+      "Inspirada en Gary Antonacci: invierte en SPY/QQQ cuando tienen momentum positivo y se protege en bonos (TLT/IEF/SHY/BND) o efectivo.",
     category: "SP500_BONDS",
     riskProfile: "CONSERVADOR",
+    investorStrategy: "ANTONACCI_MOMENTUM",
+    minCashReservePct: 25,
     symbols: ["SPY", "QQQ", "TLT", "IEF", "SHY", "BND"],
     allowShorts: false,
     maxLeverage: 1,
     autoLeverage: false,
-    allocationPct: 24,
+    allocationPct: 18,
     maxOpenPositions: 4,
+    initialBalance: 10000,
+  },
+  {
+    id: "preset-all-weather",
+    name: "All-Weather Macro (Estilo Dalio)",
+    description:
+      "Diversificación total entre acciones, bonos del Tesoro, oro, petróleo y Bitcoin en Spot x1 con reserva de liquidez.",
+    category: "MULTI",
+    riskProfile: "CONSERVADOR",
+    investorStrategy: "DALIO_ALL_WEATHER",
+    minCashReservePct: 25,
+    symbols: ["SPY", "TLT", "IEF", "GOLD", "CL", "BTCUSDT"],
+    allowShorts: false,
+    maxLeverage: 1,
+    autoLeverage: false,
+    allocationPct: 16,
+    maxOpenPositions: 5,
     initialBalance: 10000,
   },
   {
     id: "preset-gold",
     name: "Oro, Plata & Refugio",
     description:
-      "Preservación de valor y captura de ciclos en metales preciosos y bonos cortos del Tesoro.",
+      "Preservación de valor frente a inflación y volatilidad macro con metales preciosos y bonos protegidos (TIPS/SHY).",
     category: "GOLD",
     riskProfile: "CONSERVADOR",
-    symbols: ["GOLD", "SILVER", "COPPER", "TLT", "SHY"],
+    investorStrategy: "DALIO_ALL_WEATHER",
+    minCashReservePct: 25,
+    symbols: ["GOLD", "SILVER", "COPPER", "TLT", "TIP", "SHY"],
     allowShorts: false,
-    maxLeverage: 2,
-    autoLeverage: true,
-    allocationPct: 24,
+    maxLeverage: 1,
+    autoLeverage: false,
+    allocationPct: 18,
     maxOpenPositions: 4,
     initialBalance: 10000,
   },
   {
-    id: "preset-crypto",
-    name: "Cripto Líderes 24/7",
+    id: "preset-tech",
+    name: "Tecnológicas Big Tech",
     description:
-      "Principales criptomonedas operadas 24/7 sobre tendencias fuertes y patrones validados en Binance.",
-    category: "CRYPTO",
-    riskProfile: "AGRESIVO",
-    symbols: ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT", "LINKUSDT", "AVAXUSDT", "SUIUSDT", "AAVEUSDT"],
-    allowShorts: true,
-    maxLeverage: 5,
-    autoLeverage: true,
-    allocationPct: 18,
+      "Líderes tecnológicos de EE.UU. y ciberseguridad con entradas disciplinadas en retrocesos hacia EMA 20/50 o soporte.",
+    category: "TECH",
+    riskProfile: "MODERADO",
+    investorStrategy: "MINERVINI_TREND",
+    minCashReservePct: 20,
+    symbols: ["AAPL", "MSFT", "GOOGL", "AMZN", "META", "NFLX", "ORCL", "QQQ", "CRWD", "PANW"],
+    allowShorts: false,
+    maxLeverage: 1,
+    autoLeverage: false,
+    allocationPct: 16,
     maxOpenPositions: 5,
     initialBalance: 10000,
   },
@@ -296,29 +502,67 @@ export const PRESET_PORTFOLIOS: PresetPortfolioDef[] = [
     id: "preset-commodities",
     name: "Energía & Materias Primas",
     description:
-      "Rotación global en petróleo Brent/WTI, gas natural, oro, plata y cobre según ciclos macro.",
+      "Oportunidades tácticas en petróleo Brent/WTI, gas natural, oro, plata y cobre evitando comprar en euforia.",
     category: "COMMODITIES",
     riskProfile: "MODERADO",
+    investorStrategy: "BALANCED_QUANT",
+    minCashReservePct: 20,
     symbols: ["GOLD", "SILVER", "BRENTOIL", "CL", "COPPER", "NATGAS"],
-    allowShorts: true,
-    maxLeverage: 3,
-    autoLeverage: true,
-    allocationPct: 22,
+    allowShorts: false,
+    maxLeverage: 1,
+    autoLeverage: false,
+    allocationPct: 18,
     maxOpenPositions: 4,
     initialBalance: 10000,
   },
   {
-    id: "preset-all-weather",
-    name: "All-Weather Macro",
+    id: "default",
+    name: "Multi-Activo Global",
     description:
-      "Diversificación total entre acciones, bonos del Tesoro, oro, petróleo y Bitcoin en Spot x1.",
+      "Selección balanceada global (acciones, bonos, oro, energía y crypto) gestionada por oportunidades validadas.",
     category: "MULTI",
-    riskProfile: "CONSERVADOR",
-    symbols: ["SPY", "TLT", "IEF", "GOLD", "CL", "BTCUSDT"],
+    riskProfile: "MODERADO",
+    investorStrategy: "BALANCED_QUANT",
+    minCashReservePct: 25,
+    symbols: [],
     allowShorts: false,
     maxLeverage: 1,
     autoLeverage: false,
-    allocationPct: 19,
+    allocationPct: 16,
+    maxOpenPositions: 5,
+    initialBalance: 10000,
+  },
+  {
+    id: "preset-ai",
+    name: "IA & Semiconductores (Minervini)",
+    description:
+      "Foco de alto crecimiento en GPUs, memoria, fundición e IA buscando pullbacks ordenados en Etapa 2 sin perseguir techos.",
+    category: "AI",
+    riskProfile: "AGRESIVO",
+    investorStrategy: "MINERVINI_TREND",
+    minCashReservePct: 15,
+    symbols: ["NVDA", "AMD", "AVGO", "TSM", "ASML", "ARM", "MU", "PLTR", "SMCI", "TSLA"],
+    allowShorts: false,
+    maxLeverage: 1,
+    autoLeverage: false,
+    allocationPct: 18,
+    maxOpenPositions: 5,
+    initialBalance: 10000,
+  },
+  {
+    id: "preset-crypto",
+    name: "Cripto Líderes 24/7",
+    description:
+      "Principales criptomonedas analizadas con soportes, resistencias y patrones históricos para no comprar en picos.",
+    category: "CRYPTO",
+    riskProfile: "AGRESIVO",
+    investorStrategy: "BALANCED_QUANT",
+    minCashReservePct: 20,
+    symbols: ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "LINKUSDT", "AVAXUSDT", "AAVEUSDT"],
+    allowShorts: false,
+    maxLeverage: 1,
+    autoLeverage: false,
+    allocationPct: 16,
     maxOpenPositions: 5,
     initialBalance: 10000,
   },
@@ -331,6 +575,25 @@ export function inferSymbolMarket(symbol: string): MarketType {
     return "CRYPTO";
   }
   return "USA";
+}
+
+export function classifyAssetType(symbol: string, market?: MarketType): AssetClass {
+  const clean = symbol.trim().toUpperCase();
+  const m = market ?? inferSymbolMarket(clean);
+  if (m === "COMMODITIES" || COMMODITY_YAHOO_MAP[clean]) return "COMMODITY";
+  if (m === "CRYPTO" || clean.endsWith("USDT") || clean.endsWith("BUSD") || clean.endsWith("USDC")) {
+    return "CRYPTO";
+  }
+  if (BOND_ETFS.has(clean)) return "BOND";
+  if (EQUITY_ETFS.has(clean)) return "ETF";
+  return "STOCK";
+}
+
+export function getStrategyMeta(id: string | undefined): InvestorStrategyDef {
+  if (id && id in INVESTOR_STRATEGIES) {
+    return INVESTOR_STRATEGIES[id as InvestorStrategyId];
+  }
+  return INVESTOR_STRATEGIES.BALANCED_QUANT;
 }
 
 export function parseSymbolsJson(symbolsJson: string): string[] {

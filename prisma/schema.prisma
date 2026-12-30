@@ -139,8 +139,10 @@ model PaperAccount {
   id                  String                  @id @default("default")
   name                String                  @default("Radar Global (64 Activos)")
   description         String                  @default("Cartera autónoma multi-activo que sigue las mejores señales del Radar 24/7.")
-  category            String                  @default("MULTI") // "MULTI" | "TECH" | "AI" | "SP500_BONDS" | "GOLD" | "CRYPTO" | "COMMODITIES" | "CUSTOM"
+  category            String                  @default("MULTI") // "MULTI" | "TECH" | "AI" | "SP500_BONDS" | "BONDS" | "DIVIDENDS" | "GOLD" | "CRYPTO" | "COMMODITIES" | "CUSTOM"
   riskProfile         String                  @default("MODERADO") // "CONSERVADOR" | "MODERADO" | "AGRESIVO"
+  investorStrategy    String                  @default("BALANCED_QUANT") // "BALANCED_QUANT" | "BUFFETT_VALUE" | "MINERVINI_TREND" | "DALIO_ALL_WEATHER" | "ANTONACCI_MOMENTUM" | "INCOME_BONDS"
+  minCashReservePct   Float                   @default(25)
   isPreset            Boolean                 @default(true)
   symbolsJson         String                  @default("[]") // JSON string[]; empty [] = all watchlist symbols
   allowShorts         Boolean                 @default(true)

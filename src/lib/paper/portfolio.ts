@@ -5,6 +5,7 @@ import { MarketType } from "@/lib/types";
 import { getActiveBroker } from "./broker";
 import {
   AnnualCycleProgress,
+  InvestorStrategyId,
   PRESET_PORTFOLIOS,
   PortfolioCategory,
   RiskProfile,
@@ -135,6 +136,8 @@ export interface PaperPortfolioState {
     description: string;
     category: string;
     riskProfile: string;
+    investorStrategy: string;
+    minCashReservePct: number;
     isPreset: boolean;
     symbols: string[];
     allowShorts: boolean;
@@ -237,6 +240,8 @@ export interface PortfolioLeaderboardCard {
   description: string;
   category: string;
   riskProfile: string;
+  investorStrategy: string;
+  minCashReservePct: number;
   isPreset: boolean;
   symbols: string[];
   allowShorts: boolean;
@@ -249,6 +254,8 @@ export interface PortfolioLeaderboardCard {
   lastDecisionSummary: string | null;
   summary: {
     equityUsd: number;
+    cashUsd: number;
+    cashPct: number;
     initialBalance: number;
     totalReturnUsd: number;
     totalReturnPct: number;
@@ -278,9 +285,21 @@ export async function ensurePresetPortfolios(): Promise<void> {
   for (const preset of PRESET_PORTFOLIOS) {
     const existing = await prisma.paperAccount.findUnique({
       where: { id: preset.id },
-      select: { id: true },
+      select: { id: true, investorStrategy: true },
     });
-    if (existing) continue;
+    if (existing) {
+      // Gently backfill strategy label on older seeded presets that still hold the generic default
+      if (existing.investorStrategy === "BALANCED_QUANT" && preset.investorStrategy !== "BALANCED_QUANT") {
+        await prisma.paperAccount.update({
+          where: { id: preset.id },
+          data: {
+            investorStrategy: preset.investorStrategy,
+            minCashReservePct: preset.minCashReservePct,
+          },
+        });
+      }
+      continue;
+    }
 
     try {
       await prisma.paperAccount.create({
@@ -290,6 +309,8 @@ export async function ensurePresetPortfolios(): Promise<void> {
           description: preset.description,
           category: preset.category,
           riskProfile: preset.riskProfile,
+          investorStrategy: preset.investorStrategy,
+          minCashReservePct: preset.minCashReservePct,
           isPreset: true,
           symbolsJson: JSON.stringify(preset.symbols),
           allowShorts: preset.allowShorts,
@@ -305,7 +326,7 @@ export async function ensurePresetPortfolios(): Promise<void> {
           maxLeverage: preset.maxLeverage,
           autoLeverage: preset.autoLeverage,
           executionMode: "PAPER",
-          lastDecisionSummary: "Activa 24/7 — esperando próxima evaluación de mercado.",
+          lastDecisionSummary: `Conservando 100% en liquidez — esperando oportunidades en precio objetivo.`,
         },
       });
 
@@ -531,6 +552,7 @@ export interface OpenPaperPositionInput {
   priceVenue?: string;
   sourceWinRatePct?: number;
   sourceWilsonPct?: number;
+  enforceCashReserve?: boolean;
 }
 
 export async function openPaperPosition(
@@ -579,11 +601,19 @@ export async function openPaperPosition(
       }
       const currentEquity = account.cashBalance + currentInvested;
       const targetMargin = currentEquity * (account.allocationPct / 100);
+      const reserveFloor = input.enforceCashReserve
+        ? currentEquity * (Math.max(0, Math.min(85, account.minCashReservePct)) / 100)
+        : 0;
+      const maxUsableCash = Math.max(0, account.cashBalance - reserveFloor);
       const allocatedUsd =
-        Math.round(Math.min(account.cashBalance, targetMargin) * 100) / 100;
+        Math.round(Math.min(maxUsableCash, targetMargin) * 100) / 100;
 
       if (allocatedUsd < 20) {
-        throw new Error("Saldo disponible insuficiente para abrir una nueva posición demo.");
+        throw new Error(
+          input.enforceCashReserve
+            ? `Reserva mínima de liquidez (${account.minCashReservePct}%) alcanzada — no se abre la posición para proteger el efectivo.`
+            : "Saldo disponible insuficiente para abrir una nueva posición demo.",
+        );
       }
 
       const requestedLev = account.autoLeverage ? (input.leverage ?? 1) : account.maxLeverage;
@@ -746,6 +776,153 @@ export async function closePaperPosition(
   return updated;
 }
 
+export async function partialClosePaperPosition(
+  positionId: string,
+  exitPrice: number,
+  sellPct: number,
+  closeReason: CloseReason = "MANUAL",
+) {
+  const safePct = Math.max(10, Math.min(100, sellPct));
+  if (safePct >= 99.5) {
+    return closePaperPosition(positionId, exitPrice, closeReason);
+  }
+
+  const existing = await prisma.paperPosition.findUnique({ where: { id: positionId } });
+  if (!existing || existing.status !== "OPEN") {
+    throw new Error("La posición no existe o ya fue cerrada.");
+  }
+
+  const fraction = safePct / 100;
+  const keepFraction = 1 - fraction;
+  const broker = getActiveBroker("PAPER");
+
+  const result = await prisma.$transaction(
+    async (tx) => {
+      const account = await tx.paperAccount.update({
+        where: { id: existing.accountId },
+        data: { updatedAt: new Date() },
+      });
+
+      const pos = await tx.paperPosition.findUnique({ where: { id: positionId } });
+      if (!pos || pos.status !== "OPEN") {
+        throw new Error("La posición ya fue cerrada.");
+      }
+
+      const sellQty = pos.quantity * fraction;
+      const sellAllocated = Math.round(pos.allocatedUsd * fraction * 100) / 100;
+      const sellNotional = pos.notionalUsd * fraction;
+      const sellEntryFee = pos.entryFeeUsd * fraction;
+
+      const fill = await broker.closeOrder(
+        pos.symbol,
+        pos.side as "LONG" | "SHORT",
+        sellQty,
+        exitPrice,
+      );
+
+      const feeRate = account.feePct / 100;
+      const grossPnl =
+        pos.side === "LONG"
+          ? (fill.filledPrice - pos.entryPrice) * sellQty
+          : (pos.entryPrice - fill.filledPrice) * sellQty;
+      const exitFeeUsd = sellQty * fill.filledPrice * feeRate;
+      const realizedPnlUsd = Math.max(-sellAllocated, grossPnl - sellEntryFee - exitFeeUsd);
+      const realizedPnlPct =
+        sellAllocated > 0 ? (realizedPnlUsd / sellAllocated) * 100 : 0;
+      const returnedCash =
+        Math.round(Math.max(0, sellAllocated + realizedPnlUsd) * 100) / 100;
+
+      const remQty = pos.quantity * keepFraction;
+      const remAllocated = Math.round((pos.allocatedUsd - sellAllocated) * 100) / 100;
+      const remNotional = pos.notionalUsd - sellNotional;
+      const remEntryFee = pos.entryFeeUsd - sellEntryFee;
+
+      const remVal = computePositionValuation({
+        side: pos.side as "LONG" | "SHORT",
+        entryPrice: pos.entryPrice,
+        markPrice: fill.filledPrice,
+        quantity: remQty,
+        allocatedUsd: remAllocated,
+        entryFeeUsd: remEntryFee,
+        feePct: account.feePct,
+      });
+
+      await tx.paperPosition.update({
+        where: { id: pos.id },
+        data: {
+          quantity: remQty,
+          allocatedUsd: remAllocated,
+          notionalUsd: remNotional,
+          entryFeeUsd: remEntryFee,
+          currentPrice: fill.filledPrice,
+          unrealizedPnlUsd: remVal.unrealizedPnlUsd,
+          unrealizedPnlPct: remVal.unrealizedPnlPct,
+        },
+      });
+
+      // Record closed leg with unique partial signal key
+      const closedLeg = await tx.paperPosition.create({
+        data: {
+          accountId: account.id,
+          signalKey: `partial:${pos.id}:${Date.now()}`,
+          symbol: pos.symbol,
+          market: pos.market,
+          timeframe: pos.timeframe,
+          patternId: pos.patternId,
+          patternName: `${pos.patternName} (${Math.round(safePct)}%)`,
+          side: pos.side,
+          status: "CLOSED",
+          entryPrice: pos.entryPrice,
+          currentPrice: fill.filledPrice,
+          exitPrice: fill.filledPrice,
+          stopLoss: pos.stopLoss,
+          takeProfit: pos.takeProfit,
+          quantity: sellQty,
+          leverage: pos.leverage,
+          liquidationPrice: pos.liquidationPrice,
+          priceVenue: pos.priceVenue,
+          signalScore: pos.signalScore,
+          notionalUsd: sellNotional,
+          allocatedUsd: sellAllocated,
+          entryFeeUsd: sellEntryFee,
+          exitFeeUsd,
+          unrealizedPnlUsd: 0,
+          unrealizedPnlPct: 0,
+          realizedPnlUsd: Math.round(realizedPnlUsd * 100) / 100,
+          realizedPnlPct: Math.round(realizedPnlPct * 100) / 100,
+          closeReason,
+          sourceWinRatePct: pos.sourceWinRatePct,
+          sourceWilsonPct: pos.sourceWilsonPct,
+          openedAt: pos.openedAt,
+          closedAt: new Date(),
+        },
+      });
+
+      await tx.paperAccount.update({
+        where: { id: account.id },
+        data: { cashBalance: { increment: returnedCash } },
+      });
+
+      await tx.portfolioDecisionLog.create({
+        data: {
+          accountId: account.id,
+          action: "SELL",
+          symbol: pos.symbol,
+          side: pos.side,
+          reason: `Venta parcial (${Math.round(safePct)}%) a $${fill.filledPrice.toFixed(2)} — liquidez acreditada $${returnedCash.toFixed(2)}.`,
+          equityUsd: account.cashBalance + returnedCash + remAllocated + remVal.unrealizedPnlUsd,
+        },
+      });
+
+      return closedLeg;
+    },
+    { maxWait: 10_000, timeout: 15_000 },
+  );
+
+  await computeCurrentEquityAndRecordSnapshot(existing.accountId, true);
+  return result;
+}
+
 export async function syncPaperPortfolio(options: {
   accountId?: string;
   syncPrices?: boolean;
@@ -906,6 +1083,8 @@ export async function syncPaperPortfolio(options: {
       description: account.description,
       category: account.category,
       riskProfile: account.riskProfile,
+      investorStrategy: account.investorStrategy,
+      minCashReservePct: account.minCashReservePct,
       isPreset: account.isPreset,
       symbols: parseSymbolsJson(account.symbolsJson),
       allowShorts: account.allowShorts,
@@ -1174,6 +1353,8 @@ export async function syncAllPortfolios(
     }
 
     const equityUsd = Math.round((acc.cashBalance + invested) * 100) / 100;
+    const cashUsd = Math.round(acc.cashBalance * 100) / 100;
+    const cashPct = equityUsd > 0 ? Math.round((cashUsd / equityUsd) * 1000) / 10 : 100;
     const totalReturnUsd = Math.round((equityUsd - acc.initialBalance) * 100) / 100;
     const totalReturnPct =
       acc.initialBalance > 0
@@ -1197,6 +1378,8 @@ export async function syncAllPortfolios(
       description: acc.description,
       category: acc.category,
       riskProfile: acc.riskProfile,
+      investorStrategy: acc.investorStrategy,
+      minCashReservePct: acc.minCashReservePct,
       isPreset: acc.isPreset,
       symbols: parseSymbolsJson(acc.symbolsJson),
       allowShorts: acc.allowShorts,
@@ -1209,6 +1392,8 @@ export async function syncAllPortfolios(
       lastDecisionSummary: acc.lastDecisionSummary,
       summary: {
         equityUsd,
+        cashUsd,
+        cashPct,
         initialBalance: acc.initialBalance,
         totalReturnUsd,
         totalReturnPct,
@@ -1265,6 +1450,8 @@ export interface CreateCustomPortfolioInput {
   description?: string;
   category: PortfolioCategory;
   riskProfile: RiskProfile;
+  investorStrategy?: InvestorStrategyId;
+  minCashReservePct?: number;
   symbols: string[];
   initialBalance?: number;
   maxLeverage?: number;
@@ -1289,6 +1476,10 @@ export async function createCustomPortfolio(input: CreateCustomPortfolioInput) {
   const initialBalance = input.initialBalance ?? 10000;
   const id = `custom-${randomUUID().slice(0, 8)}`;
   const currentYear = new Date().getUTCFullYear();
+  const minCashReservePct =
+    input.minCashReservePct ??
+    (input.riskProfile === "CONSERVADOR" ? 30 : input.riskProfile === "MODERADO" ? 20 : 15);
+  const investorStrategy: InvestorStrategyId = input.investorStrategy ?? "BALANCED_QUANT";
 
   const created = await prisma.paperAccount.create({
     data: {
@@ -1296,26 +1487,28 @@ export async function createCustomPortfolio(input: CreateCustomPortfolioInput) {
       name: input.name.trim(),
       description:
         input.description?.trim() ||
-        `Cartera personalizada de ${cleanSymbols.length} activos con gestión autónoma 24/7.`,
+        `Cartera personalizada de ${cleanSymbols.length} activos con preservación de liquidez y búsqueda de oportunidades.`,
       category: input.category,
       riskProfile: input.riskProfile,
+      investorStrategy,
+      minCashReservePct,
       isPreset: false,
       symbolsJson: JSON.stringify(cleanSymbols),
-      allowShorts: input.allowShorts ?? input.riskProfile !== "CONSERVADOR",
+      allowShorts: input.allowShorts ?? false,
       cycleYear: currentYear,
       cycleStartedAt: new Date(),
       yearStartEquity: initialBalance,
       initialBalance,
       cashBalance: initialBalance,
       autoFollowEnabled: true,
-      allocationPct: input.allocationPct ?? Math.min(25, Math.max(10, Math.floor(95 / Math.min(cleanSymbols.length, 5)))),
+      allocationPct: input.allocationPct ?? Math.min(20, Math.max(10, Math.floor(80 / Math.min(cleanSymbols.length, 5)))),
       maxOpenPositions: input.maxOpenPositions ?? Math.min(5, Math.max(2, cleanSymbols.length)),
       feePct: 0.1,
-      maxLeverage: input.maxLeverage ?? (input.riskProfile === "CONSERVADOR" ? 1 : input.riskProfile === "MODERADO" ? 3 : 5),
+      maxLeverage: input.maxLeverage ?? 1,
       autoLeverage: (input.maxLeverage ?? 1) > 1,
       executionMode: "PAPER",
       lastDecisionAt: new Date(),
-      lastDecisionSummary: "Cartera creada — ejecutando evaluación inicial 24/7.",
+      lastDecisionSummary: `Cartera creada con 100% en liquidez — buscando oportunidades reales.`,
     },
   });
 
@@ -1420,11 +1613,29 @@ export async function updatePaperSettings(
     name?: string;
     description?: string;
     riskProfile?: RiskProfile;
+    investorStrategy?: InvestorStrategyId;
+    minCashReservePct?: number;
     symbols?: string[];
   },
   accountId = DEFAULT_ACCOUNT_ID,
 ) {
   const account = await ensurePaperAccount(accountId);
+  const cleanSymbols =
+    patch.symbols !== undefined
+      ? Array.from(new Set(patch.symbols.map((s) => s.trim().toUpperCase()).filter(Boolean)))
+      : undefined;
+
+  if (cleanSymbols && cleanSymbols.length > 0) {
+    for (const sym of cleanSymbols) {
+      const market = inferSymbolMarket(sym);
+      await prisma.radarWatchlistItem.upsert({
+        where: { symbol_market: { symbol: sym, market } },
+        update: { enabled: true },
+        create: { symbol: sym, market, enabled: true },
+      });
+    }
+  }
+
   return prisma.paperAccount.update({
     where: { id: account.id },
     data: {
@@ -1442,13 +1653,13 @@ export async function updatePaperSettings(
       ...(patch.name !== undefined ? { name: patch.name.trim() } : {}),
       ...(patch.description !== undefined ? { description: patch.description.trim() } : {}),
       ...(patch.riskProfile !== undefined ? { riskProfile: patch.riskProfile } : {}),
-      ...(patch.symbols !== undefined
-        ? {
-            symbolsJson: JSON.stringify(
-              Array.from(new Set(patch.symbols.map((s) => s.trim().toUpperCase()).filter(Boolean))),
-            ),
-          }
+      ...(patch.investorStrategy !== undefined
+        ? { investorStrategy: patch.investorStrategy }
         : {}),
+      ...(patch.minCashReservePct !== undefined
+        ? { minCashReservePct: patch.minCashReservePct }
+        : {}),
+      ...(cleanSymbols !== undefined ? { symbolsJson: JSON.stringify(cleanSymbols) } : {}),
     },
   });
 }

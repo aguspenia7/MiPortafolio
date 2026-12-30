@@ -53,12 +53,26 @@ export const DEFAULT_RADAR_WATCHLIST: Array<{ symbol: string; market: MarketType
   { symbol: "RDDT", market: "USA" },
   { symbol: "SPY", market: "USA" },
   { symbol: "QQQ", market: "USA" },
+  { symbol: "DIA", market: "USA" },
+  { symbol: "IWM", market: "USA" },
+  { symbol: "SCHD", market: "USA" },
 
-  // --- Bonos del Tesoro USA (Renta Fija & Refugio Macro) ---
+  // --- Calidad & Dividendos (Estilo Buffett) ---
+  { symbol: "BRK-B", market: "USA" },
+  { symbol: "KO", market: "USA" },
+  { symbol: "JNJ", market: "USA" },
+  { symbol: "PG", market: "USA" },
+  { symbol: "JPM", market: "USA" },
+  { symbol: "V", market: "USA" },
+
+  // --- Bonos del Tesoro USA, Corporativos IG & TIPS (Renta Fija & Refugio Macro) ---
   { symbol: "TLT", market: "USA" },
   { symbol: "IEF", market: "USA" },
   { symbol: "SHY", market: "USA" },
   { symbol: "BND", market: "USA" },
+  { symbol: "LQD", market: "USA" },
+  { symbol: "TIP", market: "USA" },
+  { symbol: "AGG", market: "USA" },
 
   // --- Crypto 24/7 (Binance) ---
   { symbol: "BTCUSDT", market: "CRYPTO" },

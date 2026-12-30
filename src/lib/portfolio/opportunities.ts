@@ -1,0 +1,1069 @@
+import {
+  PivotSnapshot,
+  computeCausalPivots,
+} from "@/lib/backtest/indicators";
+import {
+  AssetClass,
+  INVESTOR_STRATEGIES,
+  InvestorStrategyId,
+  classifyAssetType,
+} from "@/lib/paper/presets";
+import {
+  evaluatePatternOnAsset,
+} from "@/lib/radar/evaluator";
+import {
+  RADAR_PATTERNS,
+  RadarIndicatorContext,
+  precomputeRadarContext,
+} from "@/lib/radar/patterns";
+import { Candle, MarketType } from "@/lib/types";
+
+export type OpportunityStatus =
+  | "BUY_NOW"
+  | "NEAR_ZONE"
+  | "WAITING_PULLBACK"
+  | "AVOID_DOWNTREND"
+  | "TAKE_PROFIT";
+
+export interface ProStrategyVerdict {
+  strategyId: InvestorStrategyId;
+  label: string;
+  guru: string;
+  score: number; // 0..100
+  passed: boolean;
+  summary: string;
+  targetPrice: number;
+}
+
+export interface HistoricalPatternHighlight {
+  patternId: string;
+  patternName: string;
+  category: string;
+  winRatePct: number;
+  wilsonWinRatePct: number;
+  profitFactor: number;
+  totalTrades: number;
+  netReturnPct: number;
+  consistentBothYears: boolean;
+  signalScore: number;
+  isActiveNow: boolean;
+}
+
+export interface AssetOpportunityAnalysis {
+  symbol: string;
+  market: MarketType;
+  assetClass: AssetClass;
+  currentPrice: number;
+  liveVenue: string;
+
+  // Core indicators (causal)
+  ema20: number | null;
+  ema50: number | null;
+  ema200: number | null;
+  rsi14: number | null;
+  adx14: number | null;
+  atr14: number | null;
+  atrPct: number;
+  zScore20: number | null;
+  bbLower: number | null;
+  bbUpper: number | null;
+  high52w: number;
+  low52w: number;
+  drawdownFrom52wHighPct: number;
+  ret60dPct: number;
+  ret252dPct: number;
+  annualizedVolPct: number;
+
+  // Multi-year causal S/R levels
+  supports: number[];
+  resistances: number[];
+
+  // Actionable plan
+  status: OpportunityStatus;
+  opportunityScore: number;
+  targetBuyPrice: number;
+  targetBuyLow: number;
+  targetBuyHigh: number;
+  /** Negative means price is above target and we wait for a pullback; >=0 means at/below target */
+  distanceToTargetPct: number;
+  stopLossPrice: number;
+  targetSellPrice: number;
+  riskRewardRatio: number;
+  headline: string;
+  priceExplanation: string;
+  sellPlan: string;
+
+  // Professional investor strategies
+  primaryStrategy: InvestorStrategyId;
+  strategyVerdicts: ProStrategyVerdict[];
+
+  // Historical pattern study (2-3 years)
+  activePattern: HistoricalPatternHighlight | null;
+  topHistoricalPatterns: HistoricalPatternHighlight[];
+  patternInsight: string;
+
+  barsAnalyzed: number;
+  lastCandleDate: string;
+}
+
+export interface ExtendedOpportunityContext extends RadarIndicatorContext {
+  pivots10: PivotSnapshot[];
+}
+
+export function precomputeOpportunityContext(candles: Candle[]): ExtendedOpportunityContext {
+  const base = precomputeRadarContext(candles);
+  return {
+    ...base,
+    pivots10: computeCausalPivots(candles, 10, 10, 8),
+  };
+}
+
+export interface BarOpportunityEvaluation {
+  status: OpportunityStatus;
+  score: number;
+  shouldBuy: boolean;
+  shouldSell: boolean;
+  sellReason: string | null;
+  targetBuyPrice: number;
+  targetBuyLow: number;
+  targetBuyHigh: number;
+  distanceToTargetPct: number;
+  stopLossPrice: number;
+  targetSellPrice: number;
+  riskRewardRatio: number;
+  supports: number[];
+  resistances: number[];
+  high52w: number;
+  low52w: number;
+  drawdownFrom52wHighPct: number;
+  ret60dPct: number;
+  ret252dPct: number;
+  annualizedVolPct: number;
+  atrPct: number;
+  strategyVerdicts: ProStrategyVerdict[];
+  primaryLabel: string;
+  anchorLabel: string;
+}
+
+function clamp(v: number, lo: number, hi: number): number {
+  return Math.max(lo, Math.min(hi, v));
+}
+
+function roundPrice(v: number): number {
+  if (!Number.isFinite(v)) return 0;
+  if (Math.abs(v) >= 1000) return Math.round(v * 100) / 100;
+  if (Math.abs(v) >= 1) return Math.round(v * 100) / 100;
+  return Math.round(v * 100000) / 100000;
+}
+
+function fmtPx(v: number): string {
+  if (!Number.isFinite(v)) return "—";
+  if (Math.abs(v) >= 1000) return `$${v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  if (Math.abs(v) >= 1) return `$${v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  return `$${v.toFixed(4)}`;
+}
+
+function computeRolling52w(candles: Candle[], idx: number): { high52w: number; low52w: number } {
+  const start = Math.max(0, idx - 252);
+  let high52w = -Infinity;
+  let low52w = Infinity;
+  for (let j = start; j <= idx; j++) {
+    if (candles[j].high > high52w) high52w = candles[j].high;
+    if (candles[j].low < low52w) low52w = candles[j].low;
+  }
+  if (!Number.isFinite(high52w)) high52w = candles[idx].high;
+  if (!Number.isFinite(low52w)) low52w = candles[idx].low;
+  return { high52w, low52w };
+}
+
+function computeAnnualizedVolPct(candles: Candle[], idx: number, window = 60): number {
+  const start = Math.max(1, idx - window + 1);
+  if (idx - start < 5) return 20;
+  const rets: number[] = [];
+  for (let j = start; j <= idx; j++) {
+    const prev = candles[j - 1].close;
+    if (prev > 0) rets.push(Math.log(candles[j].close / prev));
+  }
+  if (rets.length < 5) return 20;
+  const mean = rets.reduce((a, b) => a + b, 0) / rets.length;
+  const variance =
+    rets.reduce((a, b) => a + (b - mean) * (b - mean), 0) / (rets.length - 1);
+  return Math.round(Math.sqrt(variance * 252) * 1000) / 10;
+}
+
+function pickUniqueLevels(
+  raw: number[],
+  currentPrice: number,
+  direction: "BELOW" | "ABOVE",
+  maxCount = 3,
+): number[] {
+  const filtered = raw.filter((v) =>
+    Number.isFinite(v) &&
+    v > 0 &&
+    (direction === "BELOW" ? v <= currentPrice * 0.998 : v >= currentPrice * 1.002),
+  );
+  filtered.sort((a, b) => (direction === "BELOW" ? b - a : a - b));
+
+  const deduped: number[] = [];
+  for (const lvl of filtered) {
+    if (deduped.some((existing) => Math.abs(existing - lvl) / lvl < 0.012)) continue;
+    deduped.push(roundPrice(lvl));
+    if (deduped.length >= maxCount) break;
+  }
+  return deduped;
+}
+
+interface AnchorCandidate {
+  price: number;
+  label: string;
+}
+
+function pickBestTargetBelow(
+  candidates: AnchorCandidate[],
+  currentPrice: number,
+  fallbackPrice: number,
+  fallbackLabel: string,
+  maxDiscountPct: number,
+): AnchorCandidate {
+  const valid = candidates.filter(
+    (c) =>
+      Number.isFinite(c.price) &&
+      c.price > 0 &&
+      c.price <= currentPrice * 1.008 &&
+      c.price >= currentPrice * (1 - maxDiscountPct / 100),
+  );
+  if (valid.length === 0) {
+    return { price: roundPrice(fallbackPrice), label: fallbackLabel };
+  }
+  // Prefer the highest credible structural level near/below current price (realistic limit entry)
+  valid.sort((a, b) => b.price - a.price);
+  return { price: roundPrice(valid[0].price), label: valid[0].label };
+}
+
+function evaluateBuffett(params: {
+  price: number;
+  ema50: number | null;
+  ema200: number | null;
+  rsi: number;
+  dd52wPct: number;
+  ret252dPct: number;
+  supports: number[];
+  atr: number;
+  assetClass: AssetClass;
+}): ProStrategyVerdict {
+  const { price, ema50, ema200, rsi, dd52wPct, ret252dPct, supports, atr, assetClass } = params;
+  let score = 45;
+
+  const isQualityDiscount = dd52wPct >= 7 && dd52wPct <= 28;
+  const nearEma200 = ema200 !== null && price >= ema200 * 0.92 && price <= ema200 * 1.06;
+  const strongLongTerm = ema200 !== null && price >= ema200 * 0.96;
+
+  if (assetClass === "STOCK" || assetClass === "ETF") score += 10;
+  if (assetClass === "BOND") score += 5;
+  if (assetClass === "CRYPTO") score -= 12;
+
+  if (isQualityDiscount) score += 20;
+  else if (dd52wPct < 3) score -= 12;
+  else if (dd52wPct > 35) score -= 10;
+
+  if (nearEma200) score += 16;
+  else if (strongLongTerm && ema50 && price <= ema50 * 1.02) score += 10;
+
+  if (rsi <= 48) score += 12;
+  else if (rsi >= 68) score -= 22;
+
+  if (ret252dPct > 0 && ret252dPct < 60) score += 8;
+
+  const anchor = pickBestTargetBelow(
+    [
+      ...(supports[0] ? [{ price: supports[0], label: "Soporte multianual" }] : []),
+      ...(ema200 ? [{ price: ema200, label: "EMA 200" }] : []),
+      ...(ema50 ? [{ price: ema50, label: "EMA 50" }] : []),
+    ],
+    price,
+    price - atr * 1.8,
+    "Descuento ATR",
+    22,
+  );
+
+  score = Math.round(clamp(score, 10, 96));
+  const passed = score >= 62;
+
+  let summary = "";
+  if (dd52wPct < 4 || rsi >= 68) {
+    summary = `Sin margen de seguridad (a ${dd52wPct.toFixed(1)}% del máx. 52s, RSI ${rsi.toFixed(0)}). Esperar descuento en ${anchor.label}.`;
+  } else if (passed) {
+    summary = `Descuento razonable (${dd52wPct.toFixed(1)}% bajo máx. 52s) con precio cerca de ${anchor.label}.`;
+  } else if (dd52wPct > 32) {
+    summary = `Caída profunda (${dd52wPct.toFixed(1)}%). Esperar estabilización antes de acumular.`;
+  } else {
+    summary = `Aún no ofrece descuento claro; paciencia hasta ${fmtPx(anchor.price)}.`;
+  }
+
+  return {
+    strategyId: "BUFFETT_VALUE",
+    label: INVESTOR_STRATEGIES.BUFFETT_VALUE.shortLabel,
+    guru: INVESTOR_STRATEGIES.BUFFETT_VALUE.guru,
+    score,
+    passed,
+    summary,
+    targetPrice: anchor.price,
+  };
+}
+
+function evaluateMinervini(params: {
+  price: number;
+  ema20: number | null;
+  ema50: number | null;
+  ema200: number | null;
+  rsi: number;
+  adx: number;
+  dd52wPct: number;
+  supports: number[];
+  atr: number;
+}): ProStrategyVerdict {
+  const { price, ema20, ema50, ema200, rsi, adx, dd52wPct, supports, atr } = params;
+  let score = 38;
+
+  const stage2 =
+    ema50 !== null && ema200 !== null && price > ema200 && ema50 > ema200 * 0.99;
+  const distFromEma20Atr = ema20 && atr > 0 ? (price - ema20) / atr : 0;
+  const orderlyPullback = ema20 !== null && ema50 !== null && price >= ema50 * 0.985 && price <= ema20 * 1.03;
+
+  if (stage2) score += 26;
+  else if (ema200 !== null && price < ema200) score -= 22;
+
+  if (dd52wPct <= 18) score += 10;
+  if (orderlyPullback) score += 18;
+  if (distFromEma20Atr > 1.8) score -= 22;
+  if (rsi >= 42 && rsi <= 62) score += 12;
+  else if (rsi >= 72) score -= 20;
+  else if (rsi < 35) score -= 10;
+  if (adx >= 18 && adx <= 45) score += 6;
+
+  const anchor = pickBestTargetBelow(
+    [
+      ...(ema20 ? [{ price: ema20, label: "EMA 20" }] : []),
+      ...(ema50 ? [{ price: ema50, label: "EMA 50" }] : []),
+      ...(supports[0] ? [{ price: supports[0], label: "Soporte pivote" }] : []),
+    ],
+    price,
+    price - atr * 1.2,
+    "Pullback ATR",
+    16,
+  );
+
+  score = Math.round(clamp(score, 10, 96));
+  const passed = score >= 62;
+
+  let summary = "";
+  if (!stage2) {
+    summary = "No cumple Etapa 2 (precio y EMA 50 deben estar sobre EMA 200).";
+  } else if (distFromEma20Atr > 1.8 || rsi >= 72) {
+    summary = `Tendencia alcista fuerte, pero extendido (${distFromEma20Atr.toFixed(1)}×ATR sobre EMA 20). Esperar pullback.`;
+  } else if (passed) {
+    summary = `Etapa 2 confirmada con retroceso ordenado cerca de ${anchor.label} (RSI ${rsi.toFixed(0)}).`;
+  } else {
+    summary = `Tendencia sana; esperar consolidación en ${fmtPx(anchor.price)}.`;
+  }
+
+  return {
+    strategyId: "MINERVINI_TREND",
+    label: INVESTOR_STRATEGIES.MINERVINI_TREND.shortLabel,
+    guru: INVESTOR_STRATEGIES.MINERVINI_TREND.guru,
+    score,
+    passed,
+    summary,
+    targetPrice: anchor.price,
+  };
+}
+
+function evaluateDalio(params: {
+  price: number;
+  ema50: number | null;
+  ema200: number | null;
+  rsi: number;
+  zScore: number;
+  annualizedVolPct: number;
+  assetClass: AssetClass;
+  supports: number[];
+  bbLower: number | null;
+  atr: number;
+}): ProStrategyVerdict {
+  const { price, ema50, ema200, rsi, zScore, annualizedVolPct, assetClass, supports, bbLower, atr } = params;
+  let score = 50;
+
+  if (assetClass === "BOND" || assetClass === "COMMODITY" || assetClass === "ETF") score += 12;
+  if (annualizedVolPct <= 20) score += 14;
+  else if (annualizedVolPct <= 35) score += 4;
+  else score -= 12;
+
+  if (zScore <= -0.8 && zScore >= -2.5) score += 16;
+  else if (zScore >= 1.6) score -= 22;
+
+  if (rsi >= 32 && rsi <= 54) score += 12;
+  else if (rsi >= 68) score -= 18;
+
+  if (ema200 !== null && price >= ema200 * 0.96) score += 8;
+
+  const anchor = pickBestTargetBelow(
+    [
+      ...(supports[0] ? [{ price: supports[0], label: "Soporte estructural" }] : []),
+      ...(bbLower ? [{ price: bbLower, label: "Banda Bollinger inf." }] : []),
+      ...(ema50 ? [{ price: ema50, label: "EMA 50" }] : []),
+    ],
+    price,
+    price - atr * 1.4,
+    "Media de riesgo",
+    15,
+  );
+
+  score = Math.round(clamp(score, 10, 96));
+  const passed = score >= 62;
+
+  let summary = "";
+  if (zScore >= 1.6 || rsi >= 68) {
+    summary = `Sobreextendido para paridad de riesgo (Z-Score +${zScore.toFixed(1)}σ). Conservar liquidez.`;
+  } else if (passed) {
+    summary = `Volatilidad controlada (${annualizedVolPct.toFixed(0)}%) y entrada equilibrada (RSI ${rsi.toFixed(0)}).`;
+  } else {
+    summary = `Preferible equilibrar esperando retroceso hacia ${fmtPx(anchor.price)}.`;
+  }
+
+  return {
+    strategyId: "DALIO_ALL_WEATHER",
+    label: INVESTOR_STRATEGIES.DALIO_ALL_WEATHER.shortLabel,
+    guru: INVESTOR_STRATEGIES.DALIO_ALL_WEATHER.guru,
+    score,
+    passed,
+    summary,
+    targetPrice: anchor.price,
+  };
+}
+
+function evaluateAntonacci(params: {
+  price: number;
+  ema50: number | null;
+  ema200: number | null;
+  rsi: number;
+  ret60dPct: number;
+  ret252dPct: number;
+  supports: number[];
+  atr: number;
+}): ProStrategyVerdict {
+  const { price, ema50, ema200, rsi, ret60dPct, ret252dPct, supports, atr } = params;
+  let score = 42;
+
+  const dualMomPos = ret252dPct > 0 && ret60dPct > 0;
+  if (dualMomPos) score += 26;
+  else if (ret252dPct > 0 || ret60dPct > 0) score += 6;
+  else score -= 24;
+
+  if (ema200 !== null && price > ema200) score += 12;
+  else if (ema200 !== null && price < ema200) score -= 12;
+
+  if (rsi >= 40 && rsi <= 62) score += 12;
+  else if (rsi >= 72) score -= 22;
+
+  const anchor = pickBestTargetBelow(
+    [
+      ...(ema50 ? [{ price: ema50, label: "EMA 50" }] : []),
+      ...(supports[0] ? [{ price: supports[0], label: "Soporte táctico" }] : []),
+    ],
+    price,
+    price - atr * 1.4,
+    "Soporte momentum",
+    16,
+  );
+
+  score = Math.round(clamp(score, 10, 96));
+  const passed = score >= 62;
+
+  let summary = "";
+  if (ret252dPct < 0 && ret60dPct < 0) {
+    summary = `Momentum dual negativo (60d ${ret60dPct.toFixed(1)}%, 1A ${ret252dPct.toFixed(1)}%). Rotar a bonos/efectivo.`;
+  } else if (rsi >= 72) {
+    summary = `Momentum fuerte pero en sobrecompra (RSI ${rsi.toFixed(0)}). Esperar pausa.`;
+  } else if (passed) {
+    summary = `Momentum positivo (60d +${ret60dPct.toFixed(1)}%, 1A +${ret252dPct.toFixed(1)}%) en zona sana.`;
+  } else {
+    summary = `Momentum mixto; entrada más segura en ${fmtPx(anchor.price)}.`;
+  }
+
+  return {
+    strategyId: "ANTONACCI_MOMENTUM",
+    label: INVESTOR_STRATEGIES.ANTONACCI_MOMENTUM.shortLabel,
+    guru: INVESTOR_STRATEGIES.ANTONACCI_MOMENTUM.guru,
+    score,
+    passed,
+    summary,
+    targetPrice: anchor.price,
+  };
+}
+
+function evaluateBonds(params: {
+  price: number;
+  ema50: number | null;
+  ema200: number | null;
+  rsi: number;
+  zScore: number;
+  bbLower: number | null;
+  supports: number[];
+  atr: number;
+  assetClass: AssetClass;
+}): ProStrategyVerdict {
+  const { price, ema50, ema200, rsi, zScore, bbLower, supports, atr, assetClass } = params;
+  let score = assetClass === "BOND" ? 56 : 38;
+
+  if (rsi <= 44) score += 20;
+  else if (rsi <= 54) score += 8;
+  else if (rsi >= 66) score -= 24;
+
+  if (zScore <= -0.9) score += 16;
+  else if (zScore >= 1.4) score -= 20;
+
+  if (supports[0] && price <= supports[0] * 1.018) score += 12;
+  if (bbLower && price <= bbLower * 1.012) score += 10;
+  if (ema200 && price < ema200 * 0.94 && rsi > 40) score -= 8;
+
+  const anchor = pickBestTargetBelow(
+    [
+      ...(supports[0] ? [{ price: supports[0], label: "Soporte de renta fija" }] : []),
+      ...(bbLower ? [{ price: bbLower, label: "Bollinger inf." }] : []),
+      ...(ema50 ? [{ price: ema50, label: "EMA 50" }] : []),
+    ],
+    price,
+    price - atr * 1.3,
+    "Piso de rango",
+    10,
+  );
+
+  score = Math.round(clamp(score, 10, 96));
+  const passed = score >= 62;
+
+  let summary = "";
+  if (assetClass !== "BOND") {
+    summary = "Criterio diseñado para bonos/renta fija; usar Buffett o Minervini en este activo.";
+  } else if (rsi >= 66 || zScore >= 1.4) {
+    summary = `Bono en techo de rango corto (RSI ${rsi.toFixed(0)}). Mantener caja o esperar piso en ${fmtPx(anchor.price)}.`;
+  } else if (passed) {
+    summary = `Buena zona de acumulación en soporte/descuento estadístico (Z=${zScore.toFixed(2)}σ).`;
+  } else {
+    summary = `En rango neutro; buscamos compra defensiva cerca de ${fmtPx(anchor.price)}.`;
+  }
+
+  return {
+    strategyId: "INCOME_BONDS",
+    label: INVESTOR_STRATEGIES.INCOME_BONDS.shortLabel,
+    guru: INVESTOR_STRATEGIES.INCOME_BONDS.guru,
+    score,
+    passed,
+    summary,
+    targetPrice: anchor.price,
+  };
+}
+
+/**
+ * Strictly causal single-bar opportunity evaluator.
+ * Shared verbatim between live Opportunity Analysis and multi-year Portfolio Simulation.
+ */
+export function evaluateStrategyAtBar(
+  i: number,
+  candles: Candle[],
+  ctx: ExtendedOpportunityContext,
+  assetClass: AssetClass,
+  primaryStrategy: InvestorStrategyId,
+  livePriceOverride?: number,
+): BarOpportunityEvaluation {
+  const bar = candles[i];
+  const price =
+    livePriceOverride && livePriceOverride > 0 ? livePriceOverride : bar.close;
+
+  const ema20 = ctx.ema20[i];
+  const ema50 = ctx.ema50[i];
+  const ema200 = ctx.ema200[i];
+  const rsi = ctx.rsi14[i] ?? 50;
+  const adx = ctx.adx14[i]?.adx ?? 18;
+  const atrRaw = ctx.atr14[i];
+  const atr = atrRaw && atrRaw > 0 ? atrRaw : price * (assetClass === "BOND" ? 0.008 : 0.02);
+  const atrPct = price > 0 ? Math.round((atr / price) * 10000) / 100 : 2;
+  const bb = ctx.bb20[i];
+  const zScore = ctx.zScore20[i] ?? 0;
+
+  const { high52w, low52w } = computeRolling52w(candles, i);
+  const drawdownFrom52wHighPct =
+    high52w > 0 ? Math.round(Math.max(0, ((high52w - price) / high52w) * 100) * 10) / 10 : 0;
+
+  const prev60 = candles[Math.max(0, i - 60)].close;
+  const prev252 = candles[Math.max(0, i - 252)].close;
+  const ret60dPct = prev60 > 0 ? Math.round(((price - prev60) / prev60) * 1000) / 10 : 0;
+  const ret252dPct = prev252 > 0 ? Math.round(((price - prev252) / prev252) * 1000) / 10 : 0;
+  const annualizedVolPct = computeAnnualizedVolPct(candles, i, 60);
+
+  const p10 = ctx.pivots10[i];
+  const p5 = ctx.pivots5[i];
+  const rawSupports = [...(p10?.supports ?? []), ...(p5?.supports ?? [])];
+  const rawResistances = [...(p10?.resistances ?? []), ...(p5?.resistances ?? [])];
+
+  const supports = pickUniqueLevels(rawSupports, price, "BELOW", 3);
+  const resistances = pickUniqueLevels(rawResistances, price, "ABOVE", 3);
+
+  const buffett = evaluateBuffett({
+    price,
+    ema50,
+    ema200,
+    rsi,
+    dd52wPct: drawdownFrom52wHighPct,
+    ret252dPct,
+    supports,
+    atr,
+    assetClass,
+  });
+  const minervini = evaluateMinervini({
+    price,
+    ema20,
+    ema50,
+    ema200,
+    rsi,
+    adx,
+    dd52wPct: drawdownFrom52wHighPct,
+    supports,
+    atr,
+  });
+  const dalio = evaluateDalio({
+    price,
+    ema50,
+    ema200,
+    rsi,
+    zScore,
+    annualizedVolPct,
+    assetClass,
+    supports,
+    bbLower: bb?.lower ?? null,
+    atr,
+  });
+  const antonacci = evaluateAntonacci({
+    price,
+    ema50,
+    ema200,
+    rsi,
+    ret60dPct,
+    ret252dPct,
+    supports,
+    atr,
+  });
+  const bonds = evaluateBonds({
+    price,
+    ema50,
+    ema200,
+    rsi,
+    zScore,
+    bbLower: bb?.lower ?? null,
+    supports,
+    atr,
+    assetClass,
+  });
+
+  const strategyVerdicts: ProStrategyVerdict[] = [
+    buffett,
+    minervini,
+    dalio,
+    antonacci,
+    bonds,
+  ];
+
+  // Pick primary strategy verdict (or weighted Balanced Quant blend)
+  let primaryScore = 50;
+  let primaryAnchor: AnchorCandidate = {
+    price: roundPrice(price - atr * 1.4),
+    label: "Retroceso ATR",
+  };
+  let primaryLabel = INVESTOR_STRATEGIES[primaryStrategy].label;
+
+  const maxDiscountPct = assetClass === "BOND" ? 9 : assetClass === "CRYPTO" ? 24 : 18;
+
+  if (primaryStrategy === "BUFFETT_VALUE") {
+    primaryScore = buffett.score;
+    primaryAnchor = pickBestTargetBelow(
+      [
+        ...(supports[0] ? [{ price: supports[0], label: "Soporte multianual" }] : []),
+        ...(ema200 ? [{ price: ema200, label: "EMA 200" }] : []),
+        ...(ema50 ? [{ price: ema50, label: "EMA 50" }] : []),
+      ],
+      price,
+      price - atr * 1.8,
+      "Descuento estructural",
+      maxDiscountPct,
+    );
+  } else if (primaryStrategy === "MINERVINI_TREND") {
+    primaryScore = minervini.score;
+    primaryAnchor = pickBestTargetBelow(
+      [
+        ...(ema20 ? [{ price: ema20, label: "EMA 20" }] : []),
+        ...(ema50 ? [{ price: ema50, label: "EMA 50" }] : []),
+        ...(supports[0] ? [{ price: supports[0], label: "Soporte pivote" }] : []),
+      ],
+      price,
+      price - atr * 1.2,
+      "Pullback Etapa 2",
+      maxDiscountPct,
+    );
+  } else if (primaryStrategy === "DALIO_ALL_WEATHER") {
+    primaryScore = dalio.score;
+    primaryAnchor = pickBestTargetBelow(
+      [
+        ...(supports[0] ? [{ price: supports[0], label: "Soporte estructural" }] : []),
+        ...(bb?.lower ? [{ price: bb.lower, label: "Banda Bollinger inf." }] : []),
+        ...(ema50 ? [{ price: ema50, label: "EMA 50" }] : []),
+      ],
+      price,
+      price - atr * 1.4,
+      "Soporte de paridad",
+      maxDiscountPct,
+    );
+  } else if (primaryStrategy === "ANTONACCI_MOMENTUM") {
+    primaryScore = antonacci.score;
+    primaryAnchor = pickBestTargetBelow(
+      [
+        ...(ema50 ? [{ price: ema50, label: "EMA 50" }] : []),
+        ...(supports[0] ? [{ price: supports[0], label: "Soporte táctico" }] : []),
+        ...(ema20 ? [{ price: ema20, label: "EMA 20" }] : []),
+      ],
+      price,
+      price - atr * 1.3,
+      "Pausa de momentum",
+      maxDiscountPct,
+    );
+  } else if (primaryStrategy === "INCOME_BONDS") {
+    primaryScore = bonds.score;
+    primaryAnchor = pickBestTargetBelow(
+      [
+        ...(supports[0] ? [{ price: supports[0], label: "Soporte de renta fija" }] : []),
+        ...(bb?.lower ? [{ price: bb.lower, label: "Banda Bollinger inf." }] : []),
+        ...(ema50 ? [{ price: ema50, label: "EMA 50" }] : []),
+      ],
+      price,
+      price - atr * 1.2,
+      "Piso de rango",
+      10,
+    );
+  } else {
+    // BALANCED_QUANT: blend Buffett + Minervini + Dalio + Antonacci (+ Bonds when assetClass === "BOND")
+    primaryScore = Math.round(
+      assetClass === "BOND"
+        ? bonds.score * 0.45 + dalio.score * 0.3 + buffett.score * 0.25
+        : buffett.score * 0.25 +
+            minervini.score * 0.3 +
+            dalio.score * 0.25 +
+            antonacci.score * 0.2,
+    );
+    primaryAnchor = pickBestTargetBelow(
+      [
+        ...(supports[0] ? [{ price: supports[0], label: "Soporte pivote" }] : []),
+        ...(ema50 ? [{ price: ema50, label: "EMA 50" }] : []),
+        ...(bb?.lower ? [{ price: bb.lower, label: "Bollinger inf." }] : []),
+        ...(ema200 ? [{ price: ema200, label: "EMA 200" }] : []),
+      ],
+      price,
+      price - atr * 1.4,
+      "Zona ATR",
+      maxDiscountPct,
+    );
+    primaryLabel = INVESTOR_STRATEGIES.BALANCED_QUANT.label;
+  }
+
+  // Entry zone band around anchor (±0.5 * ATR, clamped by asset class)
+  const bandPct = clamp(
+    (atr * 0.5) / price,
+    assetClass === "BOND" ? 0.005 : 0.01,
+    assetClass === "BOND" ? 0.016 : 0.032,
+  );
+  const targetBuyPrice = primaryAnchor.price;
+  const targetBuyLow = roundPrice(targetBuyPrice * (1 - bandPct));
+  const targetBuyHigh = roundPrice(targetBuyPrice * (1 + bandPct));
+  const distanceToTargetPct =
+    price > 0 ? Math.round(((targetBuyPrice - price) / price) * 1000) / 10 : 0;
+
+  // Stop Loss & Target Sell (Risk-Reward >= 1.8)
+  const slMult = assetClass === "BOND" ? 1.8 : 2.1;
+  const slFloor = targetBuyPrice * (assetClass === "BOND" ? 0.94 : 0.86);
+  const supportBelowTarget = supports.find((s) => s < targetBuyLow * 0.99);
+  const stopLossPrice = roundPrice(
+    Math.max(
+      slFloor,
+      supportBelowTarget
+        ? Math.min(supportBelowTarget * 0.985, targetBuyPrice - atr * 1.1)
+        : targetBuyPrice - atr * slMult,
+    ),
+  );
+  const riskPerShare = Math.max(price * 0.015, targetBuyPrice - stopLossPrice);
+  const nextResistance = resistances[0] ?? 0;
+  const minTp = targetBuyPrice + riskPerShare * 2.0;
+  const targetSellPrice = roundPrice(
+    nextResistance > targetBuyPrice * 1.045
+      ? Math.max(nextResistance * 0.995, targetBuyPrice + riskPerShare * 1.6)
+      : Math.max(minTp, high52w > targetBuyPrice * 1.05 ? high52w : minTp),
+  );
+  const riskRewardRatio =
+    riskPerShare > 0
+      ? Math.round(((targetSellPrice - targetBuyPrice) / riskPerShare) * 100) / 100
+      : 2.0;
+
+  // Determine Opportunity Status
+  const nearResistance =
+    resistances[0] !== undefined && price >= resistances[0] * 0.985 && price <= resistances[0] * 1.015;
+  const isOverbought = rsi >= 72 || zScore >= 2.0;
+  const inBuyZone = price <= targetBuyHigh && price >= targetBuyLow * 0.97;
+  const belowTarget = price < targetBuyLow;
+  const gapAboveZonePct = targetBuyHigh > 0 ? ((price - targetBuyHigh) / price) * 100 : 99;
+  const severeDowntrend =
+    ema200 !== null &&
+    price < ema200 * 0.95 &&
+    ema50 !== null &&
+    ema50 < ema200 &&
+    rsi < 44;
+
+  let status: OpportunityStatus = "WAITING_PULLBACK";
+  let shouldBuy = false;
+  let shouldSell = false;
+  let sellReason: string | null = null;
+
+  if (isOverbought && (nearResistance || zScore >= 2.15)) {
+    status = "TAKE_PROFIT";
+    shouldSell = true;
+    sellReason = `Sobrecompra extrema (RSI ${rsi.toFixed(0)}, Z=${zScore.toFixed(1)}σ) cerca de resistencia.`;
+  } else if (
+    severeDowntrend &&
+    primaryStrategy !== "BUFFETT_VALUE" &&
+    primaryStrategy !== "INCOME_BONDS"
+  ) {
+    status = "AVOID_DOWNTREND";
+    shouldSell = ema200 !== null && price < ema200 * 0.93 && ret60dPct < -8;
+    if (shouldSell) {
+      sellReason = `Pérdida de tendencia estructural bajo EMA 200 (60d ${ret60dPct.toFixed(1)}%).`;
+    }
+  } else if ((inBuyZone || (belowTarget && bar.close >= bar.open)) && primaryScore >= 60) {
+    status = "BUY_NOW";
+    shouldBuy = true;
+  } else if (primaryScore >= 68 && gapAboveZonePct <= 2.2 && rsi <= 58) {
+    status = "BUY_NOW";
+    shouldBuy = true;
+  } else if (gapAboveZonePct >= 0 && gapAboveZonePct <= 3.8) {
+    status = "NEAR_ZONE";
+  } else if (severeDowntrend) {
+    status = "AVOID_DOWNTREND";
+  } else {
+    status = "WAITING_PULLBACK";
+  }
+
+  return {
+    status,
+    score: primaryScore,
+    shouldBuy,
+    shouldSell,
+    sellReason,
+    targetBuyPrice,
+    targetBuyLow,
+    targetBuyHigh,
+    distanceToTargetPct,
+    stopLossPrice,
+    targetSellPrice,
+    riskRewardRatio,
+    supports,
+    resistances,
+    high52w: roundPrice(high52w),
+    low52w: roundPrice(low52w),
+    drawdownFrom52wHighPct,
+    ret60dPct,
+    ret252dPct,
+    annualizedVolPct,
+    atrPct,
+    strategyVerdicts,
+    primaryLabel,
+    anchorLabel: primaryAnchor.label,
+  };
+}
+
+/**
+ * Full multi-year analysis for a single asset (Stock, Bond ETF, Equity ETF, Commodity or Crypto).
+ * Includes pro investor strategy verdicts, causal S/R, target buy price explanation, and 2-3y pattern scan.
+ */
+export function analyzeAssetOpportunity(params: {
+  symbol: string;
+  market: MarketType;
+  candles: Candle[];
+  visibleFromTime: number;
+  primaryStrategy: InvestorStrategyId;
+  livePriceOverride?: number;
+  liveVenue?: string;
+}): AssetOpportunityAnalysis | null {
+  const { symbol, market, candles, visibleFromTime, primaryStrategy, livePriceOverride, liveVenue } = params;
+  if (candles.length < 60) return null;
+
+  const assetClass = classifyAssetType(symbol, market);
+  const ctx = precomputeOpportunityContext(candles);
+  const lastIdx = candles.length - 1;
+  const currentPrice =
+    livePriceOverride && livePriceOverride > 0 ? livePriceOverride : candles[lastIdx].close;
+
+  const ev = evaluateStrategyAtBar(
+    lastIdx,
+    candles,
+    ctx,
+    assetClass,
+    primaryStrategy,
+    livePriceOverride,
+  );
+
+  // Study LONG historical patterns over the last 2-3 years
+  const longPatterns = RADAR_PATTERNS.filter((p) => p.side === "LONG");
+  const patternHighlights: HistoricalPatternHighlight[] = [];
+  let activePattern: HistoricalPatternHighlight | null = null;
+
+  for (const pattern of longPatterns) {
+    const res = evaluatePatternOnAsset(
+      candles,
+      visibleFromTime,
+      ctx,
+      pattern,
+      {
+        symbol,
+        market,
+        timeframe: "1d",
+        fromDate: new Date(visibleFromTime * 1000).toISOString().slice(0, 10),
+        toDate: new Date(candles[lastIdx].time * 1000).toISOString().slice(0, 10),
+        livePriceOverride,
+        liveVenue,
+      },
+      { maxSignalAgeBars: 3 },
+    );
+
+    if (res.metrics.totalTrades >= 3) {
+      const hl: HistoricalPatternHighlight = {
+        patternId: pattern.id,
+        patternName: pattern.name,
+        category: pattern.category,
+        winRatePct: res.metrics.winRatePct,
+        wilsonWinRatePct: res.wilsonWinRatePct,
+        profitFactor: res.metrics.profitFactor,
+        totalTrades: res.metrics.totalTrades,
+        netReturnPct: res.metrics.netReturnPct,
+        consistentBothYears: res.consistentBothYears,
+        signalScore: res.signalScore,
+        isActiveNow: res.activeSignal !== null,
+      };
+      patternHighlights.push(hl);
+      if (
+        hl.isActiveNow &&
+        hl.winRatePct >= 52 &&
+        (!activePattern || hl.signalScore > activePattern.signalScore)
+      ) {
+        activePattern = hl;
+      }
+    }
+  }
+
+  patternHighlights.sort((a, b) => {
+    if (b.signalScore !== a.signalScore) return b.signalScore - a.signalScore;
+    return b.wilsonWinRatePct - a.wilsonWinRatePct;
+  });
+
+  const topHistoricalPatterns = patternHighlights.slice(0, 3);
+  const bestPattern = topHistoricalPatterns[0] ?? null;
+
+  // Upgrade status to BUY_NOW if a validated historical pattern fires AND we're not overbought/avoiding
+  let finalStatus = ev.status;
+  let finalScore = ev.score;
+  if (
+    activePattern &&
+    activePattern.winRatePct >= 58 &&
+    activePattern.profitFactor >= 1.25 &&
+    ev.status !== "TAKE_PROFIT"
+  ) {
+    finalScore = Math.min(96, Math.max(ev.score, activePattern.signalScore));
+    if (ev.status === "NEAR_ZONE" || (ev.status === "WAITING_PULLBACK" && (ctx.rsi14[lastIdx] ?? 50) <= 60)) {
+      finalStatus = "BUY_NOW";
+    }
+  }
+
+  const absDist = Math.abs(ev.distanceToTargetPct).toFixed(1);
+  let headline = "";
+  let priceExplanation = "";
+
+  if (finalStatus === "BUY_NOW") {
+    headline = `Oportunidad activa cerca de ${fmtPx(ev.targetBuyPrice)}`;
+    priceExplanation = activePattern
+      ? `Patrón validado "${activePattern.patternName}" activo (${activePattern.winRatePct.toFixed(0)}% acierto, PF ${activePattern.profitFactor.toFixed(2)} en últimos años) junto a ${ev.anchorLabel} (${fmtPx(ev.targetBuyPrice)}).`
+      : `El precio actual (${fmtPx(currentPrice)}) ya está en la zona buscada (${fmtPx(ev.targetBuyLow)}–${fmtPx(ev.targetBuyHigh)}) respaldada por ${ev.anchorLabel}, con score ${finalScore}/100 bajo ${ev.primaryLabel}.`;
+  } else if (finalStatus === "NEAR_ZONE") {
+    headline = `Cerca de zona: esperar ${absDist}% hasta ${fmtPx(ev.targetBuyPrice)}`;
+    priceExplanation = `Estructura sana, pero todavía conviene ser pacientes: buscamos entrar entre ${fmtPx(ev.targetBuyLow)} y ${fmtPx(ev.targetBuyHigh)} (${ev.anchorLabel}) para mejorar la relación riesgo/beneficio (${ev.riskRewardRatio.toFixed(1)}:1).`;
+  } else if (finalStatus === "TAKE_PROFIT") {
+    headline = `Evitar compra: precio extendido en techo`;
+    priceExplanation = `RSI en ${(ctx.rsi14[lastIdx] ?? 50).toFixed(0)} y cerca de resistencia. No perseguimos subidas: conservamos liquidez esperando un retroceso de ${absDist}% hacia ${fmtPx(ev.targetBuyPrice)} (${ev.anchorLabel}).`;
+  } else if (finalStatus === "AVOID_DOWNTREND") {
+    headline = `Tendencia bajista: esperar piso en ${fmtPx(ev.targetBuyPrice)}`;
+    priceExplanation = `El activo cotiza bajo medias estructurales (EMA 200 ${ctx.ema200[lastIdx] ? fmtPx(ctx.ema200[lastIdx]!) : "—"}) con presión vendedora. Protegemos el efectivo hasta ver soporte y giro cerca de ${fmtPx(ev.targetBuyPrice)}.`;
+  } else {
+    headline = `Esperando retroceso (-${absDist}%) hacia ${fmtPx(ev.targetBuyPrice)}`;
+    priceExplanation = `Hoy está ${absDist}% por encima del precio ideal definido por ${ev.anchorLabel} (${fmtPx(ev.targetBuyPrice)}). Mantener liquidez evita quedar atrapado comprando caro.`;
+  }
+
+  const sellPlan =
+    ev.resistances[0] !== undefined
+      ? `Resistencia objetivo en ${fmtPx(ev.targetSellPrice)} (+${(((ev.targetSellPrice - ev.targetBuyPrice) / Math.max(ev.targetBuyPrice, 0.0001)) * 100).toFixed(1)}% desde entrada). Stop sugerido en ${fmtPx(ev.stopLossPrice)}.`
+      : `Objetivo estimado en ${fmtPx(ev.targetSellPrice)} (R:R ${ev.riskRewardRatio.toFixed(1)}:1). Stop sugerido en ${fmtPx(ev.stopLossPrice)}.`;
+
+  const patternInsight = activePattern
+    ? `Señal histórica activa: ${activePattern.patternName} (${activePattern.winRatePct.toFixed(0)}% acierto en ${activePattern.totalTrades} trades).`
+    : bestPattern
+      ? `Mejor patrón histórico (2–3A): ${bestPattern.patternName} (${bestPattern.winRatePct.toFixed(0)}% WR · PF ${bestPattern.profitFactor >= 999 ? "∞" : bestPattern.profitFactor.toFixed(2)}).`
+      : "Sin suficientes señales históricas repetibles en el período analizado.";
+
+  return {
+    symbol: symbol.trim().toUpperCase(),
+    market,
+    assetClass,
+    currentPrice: roundPrice(currentPrice),
+    liveVenue:
+      liveVenue ?? (market === "CRYPTO" ? "BINANCE_24_7" : "YAHOO_MARKET"),
+    ema20: ctx.ema20[lastIdx] !== null ? roundPrice(ctx.ema20[lastIdx]!) : null,
+    ema50: ctx.ema50[lastIdx] !== null ? roundPrice(ctx.ema50[lastIdx]!) : null,
+    ema200: ctx.ema200[lastIdx] !== null ? roundPrice(ctx.ema200[lastIdx]!) : null,
+    rsi14: ctx.rsi14[lastIdx] !== null ? Math.round(ctx.rsi14[lastIdx]! * 10) / 10 : null,
+    adx14: ctx.adx14[lastIdx] ? Math.round(ctx.adx14[lastIdx]!.adx * 10) / 10 : null,
+    atr14: ctx.atr14[lastIdx] !== null ? roundPrice(ctx.atr14[lastIdx]!) : null,
+    atrPct: ev.atrPct,
+    zScore20:
+      ctx.zScore20[lastIdx] !== null ? Math.round(ctx.zScore20[lastIdx]! * 100) / 100 : null,
+    bbLower: ctx.bb20[lastIdx] ? roundPrice(ctx.bb20[lastIdx]!.lower) : null,
+    bbUpper: ctx.bb20[lastIdx] ? roundPrice(ctx.bb20[lastIdx]!.upper) : null,
+    high52w: ev.high52w,
+    low52w: ev.low52w,
+    drawdownFrom52wHighPct: ev.drawdownFrom52wHighPct,
+    ret60dPct: ev.ret60dPct,
+    ret252dPct: ev.ret252dPct,
+    annualizedVolPct: ev.annualizedVolPct,
+    supports: ev.supports,
+    resistances: ev.resistances,
+    status: finalStatus,
+    opportunityScore: finalScore,
+    targetBuyPrice: ev.targetBuyPrice,
+    targetBuyLow: ev.targetBuyLow,
+    targetBuyHigh: ev.targetBuyHigh,
+    distanceToTargetPct: ev.distanceToTargetPct,
+    stopLossPrice: ev.stopLossPrice,
+    targetSellPrice: ev.targetSellPrice,
+    riskRewardRatio: ev.riskRewardRatio,
+    headline,
+    priceExplanation,
+    sellPlan,
+    primaryStrategy,
+    strategyVerdicts: ev.strategyVerdicts,
+    activePattern,
+    topHistoricalPatterns,
+    patternInsight,
+    barsAnalyzed: Math.max(0, candles.length - candles.findIndex((c) => c.time >= visibleFromTime)),
+    lastCandleDate: new Date(candles[lastIdx].time * 1000).toISOString().slice(0, 10),
+  };
+}

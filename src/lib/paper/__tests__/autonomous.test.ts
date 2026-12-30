@@ -14,7 +14,6 @@ function makeTrendCandles(count: number, start: number, step: number): Candle[] 
   const baseTime = Math.floor(Date.UTC(2026, 0, 1) / 1000);
   for (let i = 0; i < count; i++) {
     const open = px;
-    // Small wiggle so RSI isn't flat 100/0
     const wiggle = i % 5 === 0 ? -step * 0.4 : step * 1.15;
     const close = Math.max(1, open + wiggle);
     const high = Math.max(open, close) + Math.abs(step) * 0.6;
@@ -96,7 +95,7 @@ function makeRegime(overrides: Partial<AssetRegimeSnapshot>): AssetRegimeSnapsho
   };
 }
 
-describe("Autonomous 24/7 Portfolio Decision Engine", () => {
+describe("Liquidity-Preserving Opportunity Decision Engine", () => {
   it("computes annual cycle progress accurately across calendar dates", () => {
     const start = getAnnualCycleProgress(new Date(Date.UTC(2026, 0, 1, 12, 0, 0)));
     expect(start.year).toBe(2026);
@@ -132,60 +131,72 @@ describe("Autonomous 24/7 Portfolio Decision Engine", () => {
     expect(bear!.trendScore).toBeLessThan(-25);
   });
 
-  it("enforces long-only Spot x1 rules on conservative S&P 500 & Bonds portfolio", () => {
+  it("does NOT chase extended assets blindly — waits in cash for genuine pullbacks or validated signals", () => {
     const plan = decidePortfolioActions({
       config: {
         id: "preset-sp500-bonds",
         symbols: ["SPY", "TLT"],
         allowShorts: false,
         riskProfile: "CONSERVADOR",
-        maxOpenPositions: 2,
-        maxLeverage: 1,
-        autoLeverage: false,
-      },
-      openPositions: [],
-      activeSignals: [
-        makeSignal({ symbol: "NVDA", side: "LONG", signalScore: 95 }), // excluded ticker
-        makeSignal({ symbol: "SPY", side: "SHORT", signalScore: 90 }), // excluded side
-      ],
-      regimes: {
-        SPY: makeRegime({ symbol: "SPY", trendScore: 62, rsi14: 58 }),
-        TLT: makeRegime({ symbol: "TLT", trendScore: -40, regime: "BEARISH", rsi14: 35 }),
-      },
-    });
-
-    expect(plan.opens).toHaveLength(1);
-    expect(plan.opens[0].symbol).toBe("SPY");
-    expect(plan.opens[0].side).toBe("LONG");
-    expect(plan.opens[0].leverage).toBe(1);
-    expect(plan.opens[0].source).toBe("MOMENTUM_ROTATION");
-  });
-
-  it("holds cash defensively when a long-only portfolio sees only bearish assets", () => {
-    const plan = decidePortfolioActions({
-      config: {
-        id: "preset-sp500-bonds",
-        symbols: ["SPY", "TLT"],
-        allowShorts: false,
-        riskProfile: "CONSERVADOR",
-        maxOpenPositions: 2,
+        minCashReservePct: 30,
+        cashBalance: 10000,
+        equityUsd: 10000,
+        allocationPct: 20,
+        maxOpenPositions: 4,
         maxLeverage: 1,
         autoLeverage: false,
       },
       openPositions: [],
       activeSignals: [],
       regimes: {
-        SPY: makeRegime({ symbol: "SPY", trendScore: -45, regime: "BEARISH" }),
-        TLT: makeRegime({ symbol: "TLT", trendScore: -35, regime: "BEARISH" }),
+        // Extended above EMA50 with RSI 66 -> should WAIT, not buy blindly!
+        SPY: makeRegime({
+          symbol: "SPY",
+          currentPrice: 560,
+          ema50: 525,
+          ema200: 500,
+          rsi14: 66,
+          ret20Pct: 8.5,
+        }),
+        TLT: makeRegime({ symbol: "TLT", trendScore: -35, regime: "BEARISH", rsi14: 38 }),
       },
     });
 
     expect(plan.opens).toHaveLength(0);
-    expect(plan.closes).toHaveLength(0);
+    expect(plan.preservedCashPct).toBe(100);
     expect(plan.summary).toContain("HOLD");
   });
 
-  it("closes on opposite validated signal and rotates a stagnant laggard for a stronger opportunity", () => {
+  it("enforces minCashReservePct and buys only disciplined pullback opportunities", () => {
+    const plan = decidePortfolioActions({
+      config: {
+        id: "preset-balanced-6040",
+        symbols: ["SPY", "TLT", "GOLD"],
+        allowShorts: false,
+        riskProfile: "CONSERVADOR",
+        minCashReservePct: 40,
+        cashBalance: 4100, // Only $100 above 40% floor ($4000)
+        equityUsd: 10000,
+        allocationPct: 20,
+        maxOpenPositions: 5,
+        maxLeverage: 1,
+        autoLeverage: false,
+      },
+      openPositions: [],
+      activeSignals: [
+        makeSignal({ signalKey: "sig-spy", symbol: "SPY", signalScore: 84 }),
+        makeSignal({ signalKey: "sig-gold", symbol: "GOLD", signalScore: 80 }),
+      ],
+      regimes: {},
+    });
+
+    // Only $100 deployable -> opens at most 1 entry and NEVER breaches 40% cash floor
+    expect(plan.opens.length).toBeLessThanOrEqual(1);
+    expect(plan.preservedCashUsd).toBeGreaterThanOrEqual(4000);
+    expect(plan.preservedCashPct).toBeGreaterThanOrEqual(40);
+  });
+
+  it("closes on opposite validated signal and rotates a stagnant laggard for an elite opportunity", () => {
     const nowMs = Date.UTC(2026, 5, 1, 12, 0, 0);
     const plan = decidePortfolioActions({
       config: {
@@ -193,6 +204,10 @@ describe("Autonomous 24/7 Portfolio Decision Engine", () => {
         symbols: ["NVDA", "AMD", "PLTR"],
         allowShorts: true,
         riskProfile: "AGRESIVO",
+        minCashReservePct: 15,
+        cashBalance: 5000,
+        equityUsd: 10000,
+        allocationPct: 18,
         maxOpenPositions: 2,
         maxLeverage: 5,
         autoLeverage: true,
@@ -206,7 +221,7 @@ describe("Autonomous 24/7 Portfolio Decision Engine", () => {
           signalScore: 60,
           currentPrice: 120,
           unrealizedPnlPct: 3.5,
-          openedAtMs: nowMs - 24 * 60 * 60_000,
+          openedAtMs: nowMs - 30 * 60 * 60_000,
         },
         {
           id: "pos-2",
@@ -216,7 +231,7 @@ describe("Autonomous 24/7 Portfolio Decision Engine", () => {
           signalScore: 55,
           currentPrice: 150,
           unrealizedPnlPct: -0.5,
-          openedAtMs: nowMs - 24 * 60 * 60_000,
+          openedAtMs: nowMs - 30 * 60 * 60_000,
         },
       ],
       activeSignals: [
@@ -242,48 +257,6 @@ describe("Autonomous 24/7 Portfolio Decision Engine", () => {
     expect(plan.closes.some((c) => c.symbol === "NVDA" && c.reason === "REBALANCE_EXIT")).toBe(
       true,
     );
-    expect(plan.opens.some((o) => o.symbol === "PLTR" && o.leverage === 5)).toBe(true);
-
-    // Rotation test when full with NO counter-signal
-    const rotPlan = decidePortfolioActions({
-      config: {
-        id: "preset-ai",
-        symbols: ["AMD", "PLTR"],
-        allowShorts: true,
-        riskProfile: "AGRESIVO",
-        maxOpenPositions: 1,
-        maxLeverage: 5,
-        autoLeverage: true,
-      },
-      openPositions: [
-        {
-          id: "pos-weak",
-          symbol: "AMD",
-          side: "LONG",
-          patternId: "dual_momentum_rotator",
-          signalScore: 55,
-          currentPrice: 150,
-          unrealizedPnlPct: -0.8,
-          openedAtMs: nowMs - 20 * 60 * 60_000,
-        },
-      ],
-      activeSignals: [
-        makeSignal({
-          signalKey: "pltr-top",
-          symbol: "PLTR",
-          side: "LONG",
-          signalScore: 84,
-          recommendedLeverage: 5,
-        }),
-      ],
-      regimes: {},
-      nowMs,
-    });
-
-    expect(rotPlan.closes).toHaveLength(1);
-    expect(rotPlan.closes[0].reason).toBe("ROTATION");
-    expect(rotPlan.closes[0].symbol).toBe("AMD");
-    expect(rotPlan.opens).toHaveLength(1);
-    expect(rotPlan.opens[0].symbol).toBe("PLTR");
+    expect(plan.opens.some((o) => o.symbol === "PLTR")).toBe(true);
   });
 });

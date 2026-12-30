@@ -11,7 +11,12 @@ import {
   openPaperPosition,
   syncAllPortfolios,
 } from "./portfolio";
-import { RiskProfile, getAnnualCycleProgress, parseSymbolsJson } from "./presets";
+import {
+  InvestorStrategyId,
+  RiskProfile,
+  getAnnualCycleProgress,
+  parseSymbolsJson,
+} from "./presets";
 
 export { getAnnualCycleProgress };
 
@@ -49,6 +54,11 @@ export interface PortfolioDecisionConfig {
   symbols: string[]; // empty [] = all Radar assets
   allowShorts: boolean;
   riskProfile: RiskProfile | string;
+  investorStrategy?: InvestorStrategyId | string;
+  minCashReservePct?: number;
+  cashBalance?: number;
+  equityUsd?: number;
+  allocationPct?: number;
   maxOpenPositions: number;
   maxLeverage: number;
   autoLeverage: boolean;
@@ -65,13 +75,15 @@ export interface PlannedClose {
 
 export interface PlannedOpen extends OpenPaperPositionInput {
   actionReason: string;
-  source: "RADAR_SIGNAL" | "MOMENTUM_ROTATION";
+  source: "RADAR_SIGNAL" | "OPPORTUNITY_ZONE";
 }
 
 export interface PortfolioDecisionPlan {
   closes: PlannedClose[];
   opens: PlannedOpen[];
   summary: string;
+  preservedCashUsd: number;
+  preservedCashPct: number;
 }
 
 function clamp(v: number, lo: number, hi: number): number {
@@ -134,7 +146,6 @@ export function computeAssetRegime(
   score += clamp(ret20Pct * 2, -20, 20);
   score += clamp(ret60Pct * 0.75, -15, 15);
 
-  // Overextension dampener to avoid chasing parabolic tops/bottoms
   if (rsi14 !== null) {
     if (score > 0 && rsi14 > 78) score -= 25;
     if (score < 0 && rsi14 < 22) score += 25;
@@ -171,25 +182,19 @@ function resolveRadarLeverage(
   if (config.maxLeverage <= 1) return 1;
   const profileCap =
     config.riskProfile === "CONSERVADOR"
-      ? 2
+      ? 1
       : config.riskProfile === "MODERADO"
-        ? 5
-        : 10;
+        ? 3
+        : 5;
   const hardCap = Math.min(config.maxLeverage, profileCap);
   if (!config.autoLeverage) return Math.max(1, hardCap);
   return Math.max(1, Math.min(hardCap, Math.round(recommended)));
 }
 
-function resolveMomentumLeverage(config: PortfolioDecisionConfig): number {
-  if (config.maxLeverage <= 1) return 1;
-  if (config.riskProfile === "CONSERVADOR") return 1;
-  if (config.riskProfile === "MODERADO") return Math.min(config.maxLeverage, 2);
-  return Math.min(config.maxLeverage, 3);
-}
-
 /**
- * Pure autonomous decision planner for a single portfolio.
- * Combines Radar validated signals + Dual-Momentum rotation + defensive exits.
+ * Pure liquidity-preserving decision planner for a single portfolio.
+ * NEVER buys blindly just to fill slots. Respects `minCashReservePct`, caps new entries per cycle,
+ * and buys ONLY on validated Radar signals or genuine pullback opportunity zones.
  */
 export function decidePortfolioActions(input: {
   config: PortfolioDecisionConfig;
@@ -201,6 +206,13 @@ export function decidePortfolioActions(input: {
   const { config, openPositions, activeSignals, regimes } = input;
   const nowMs = input.nowMs ?? Date.now();
   const dateKey = new Date(nowMs).toISOString().slice(0, 10);
+
+  const equityUsd = config.equityUsd ?? 10000;
+  let cashBalance = config.cashBalance ?? equityUsd;
+  const minCashReservePct = clamp(config.minCashReservePct ?? 25, 0, 85);
+  const allocationPct = clamp(config.allocationPct ?? 16, 5, 50);
+  const reserveFloorUsd = equityUsd * (minCashReservePct / 100);
+  let deployableCash = Math.max(0, cashBalance - reserveFloorUsd);
 
   const allowedSet =
     config.symbols.length > 0
@@ -214,7 +226,7 @@ export function decidePortfolioActions(input: {
   const closedIds = new Set<string>();
   const freedSymbols = new Set<string>();
 
-  // 1) Exit/Sell Decisions: opposite high-conviction Radar signal or broken momentum trend
+  // 1) Exit/Sell Decisions: opposite high-conviction Radar signal or broken trend
   for (const pos of openPositions) {
     const sym = pos.symbol.toUpperCase();
     const oppositeSig = activeSignals.find(
@@ -230,19 +242,22 @@ export function decidePortfolioActions(input: {
         side: pos.side,
         exitPrice: oppositeSig.currentPrice || pos.currentPrice,
         reason: "REBALANCE_EXIT",
-        detail: `Señal contraria validada (${oppositeSig.side} ${oppositeSig.patternName}, score ${oppositeSig.signalScore}) — toma/protección de capital.`,
+        detail: `Señal contraria validada (${oppositeSig.side} ${oppositeSig.patternName}, score ${oppositeSig.signalScore}) — protección de capital y paso a liquidez.`,
       });
       closedIds.add(pos.id);
       freedSymbols.add(sym);
       continue;
     }
 
-    if (pos.patternId === "dual_momentum_rotator") {
+    if (
+      pos.patternId === "dual_momentum_rotator" ||
+      pos.patternId === "opportunity_pullback_entry"
+    ) {
       const reg = regimes[sym];
       if (reg) {
         const trendBroken =
-          (pos.side === "LONG" && reg.trendScore < -15) ||
-          (pos.side === "SHORT" && reg.trendScore > 15);
+          (pos.side === "LONG" && reg.trendScore < -20) ||
+          (pos.side === "SHORT" && reg.trendScore > 20);
         if (trendBroken) {
           closes.push({
             positionId: pos.id,
@@ -250,7 +265,7 @@ export function decidePortfolioActions(input: {
             side: pos.side,
             exitPrice: reg.currentPrice || pos.currentPrice,
             reason: "TREND_EXIT",
-            detail: `Pérdida de tendencia (score ${reg.trendScore}) — rotación defensiva a liquidez.`,
+            detail: `Pérdida de tendencia estructural (score ${reg.trendScore}) — venta defensiva para preservar liquidez.`,
           });
           closedIds.add(pos.id);
           freedSymbols.add(sym);
@@ -263,13 +278,14 @@ export function decidePortfolioActions(input: {
   const openSymbolsSet = new Set(remainingOpen.map((p) => p.symbol.toUpperCase()));
   let remainingSlots = Math.max(0, config.maxOpenPositions - remainingOpen.length);
 
-  // Filter eligible Radar signals
+  // Filter eligible validated Radar signals (score >= 60)
   const eligibleSignals = activeSignals
     .filter((sig) => {
       const sym = sig.symbol.toUpperCase();
       if (!isAllowedSymbol(sym)) return false;
       if (!config.allowShorts && sig.side === "SHORT") return false;
       if (openSymbolsSet.has(sym) || freedSymbols.has(sym)) return false;
+      if (sig.signalScore < 60) return false;
       return true;
     })
     .sort((a, b) => {
@@ -277,17 +293,17 @@ export function decidePortfolioActions(input: {
       return b.wilsonWinRatePct - a.wilsonWinRatePct;
     });
 
-  // 2) Opportunity Rotation: if full, swap a stagnant laggard for a high-conviction signal
+  // 2) Opportunity Rotation: only swap stagnant laggard for an elite setup (score >= 76)
   if (remainingSlots === 0 && eligibleSignals.length > 0) {
     const topSig = eligibleSignals[0];
-    if (topSig.signalScore >= 72) {
-      const twelveHoursMs = 12 * 60 * 60_000;
+    if (topSig.signalScore >= 76) {
+      const twentyFourHoursMs = 24 * 60 * 60_000;
       const laggards = remainingOpen
         .filter(
           (p) =>
-            nowMs - p.openedAtMs > twelveHoursMs &&
-            p.unrealizedPnlPct < 1.0 &&
-            p.signalScore + 15 <= topSig.signalScore,
+            nowMs - p.openedAtMs > twentyFourHoursMs &&
+            p.unrealizedPnlPct < 0.8 &&
+            p.signalScore + 18 <= topSig.signalScore,
         )
         .sort((a, b) => a.unrealizedPnlPct - b.unrealizedPnlPct);
 
@@ -300,7 +316,7 @@ export function decidePortfolioActions(input: {
           side: victim.side,
           exitPrice: regimes[vSym]?.currentPrice || victim.currentPrice,
           reason: "ROTATION",
-          detail: `Rotación hacia mejor oportunidad (${topSig.symbol} score ${topSig.signalScore} vs ${victim.signalScore}).`,
+          detail: `Rotación hacia oportunidad de mayor calidad (${topSig.symbol} score ${topSig.signalScore} vs ${victim.signalScore}).`,
         });
         closedIds.add(victim.id);
         openSymbolsSet.delete(vSym);
@@ -312,12 +328,25 @@ export function decidePortfolioActions(input: {
 
   const opens: PlannedOpen[] = [];
   const pickedSymbols = new Set<string>();
+  const targetTicketUsd = equityUsd * (allocationPct / 100);
+  // Gradual deployment: never spend everything at once (max 2 buys per cycle)
+  let cycleBuysBudget = Math.min(2, remainingSlots);
 
-  // 3) Layer A — Validated Radar Signals
+  const tryReserveCash = (): boolean => {
+    if (deployableCash < 50) return false;
+    const alloc = Math.min(deployableCash, targetTicketUsd);
+    if (alloc < 50) return false;
+    deployableCash -= alloc;
+    cashBalance -= alloc;
+    return true;
+  };
+
+  // 3) Layer A — Validated Radar Signals (strictly within deployable cash reserve)
   for (const sig of eligibleSignals) {
-    if (remainingSlots <= 0) break;
+    if (cycleBuysBudget <= 0 || remainingSlots <= 0) break;
     const sym = sig.symbol.toUpperCase();
     if (pickedSymbols.has(sym) || openSymbolsSet.has(sym)) continue;
+    if (!tryReserveCash()) break;
 
     const lev = resolveRadarLeverage(sig.recommendedLeverage, config);
     opens.push({
@@ -337,16 +366,17 @@ export function decidePortfolioActions(input: {
       sourceWinRatePct: sig.winRatePct,
       sourceWilsonPct: sig.wilsonWinRatePct,
       source: "RADAR_SIGNAL",
-      actionReason: `Señal Radar ${sig.side} (${sig.patternName}, WR ${sig.winRatePct.toFixed(0)}%, score ${sig.signalScore}) x${lev}.`,
+      actionReason: `Oportunidad Radar ${sig.side} (${sig.patternName}, WR ${sig.winRatePct.toFixed(0)}%, score ${sig.signalScore}).`,
     });
     pickedSymbols.add(sym);
     openSymbolsSet.add(sym);
     remainingSlots--;
+    cycleBuysBudget--;
   }
 
-  // 4) Layer B — Dual-Momentum Annual Rotator (fills open slots with strongest trending assets)
-  if (remainingSlots > 0) {
-    const candidates: Array<{ reg: AssetRegimeSnapshot; side: "LONG" | "SHORT"; absScore: number }> = [];
+  // 4) Layer B — Disciplined Pullback Opportunity Zone (NEVER chases overbought rallies)
+  if (cycleBuysBudget > 0 && remainingSlots > 0 && deployableCash >= 50) {
+    const candidates: Array<{ reg: AssetRegimeSnapshot; score: number }> = [];
 
     for (const reg of Object.values(regimes)) {
       const sym = reg.symbol.toUpperCase();
@@ -355,77 +385,82 @@ export function decidePortfolioActions(input: {
       if (!reg.atr || reg.atr <= 0 || reg.currentPrice <= 0) continue;
 
       const rsi = reg.rsi14 ?? 50;
-      if (reg.trendScore >= 25 && rsi < 76) {
-        candidates.push({ reg, side: "LONG", absScore: reg.trendScore });
-      } else if (config.allowShorts && reg.trendScore <= -30 && rsi > 24) {
-        candidates.push({ reg, side: "SHORT", absScore: Math.abs(reg.trendScore) });
+      const nearEma50 =
+        reg.ema50 !== null &&
+        reg.currentPrice <= reg.ema50 * 1.02 &&
+        reg.currentPrice >= reg.ema50 * 0.94;
+      const aboveEma200 = reg.ema200 === null || reg.currentPrice >= reg.ema200 * 0.97;
+
+      // Only consider genuine pullback opportunities (healthy long-term structure + calm RSI)
+      if (aboveEma200 && nearEma50 && rsi >= 32 && rsi <= 52 && reg.ret20Pct <= 4) {
+        const score = Math.round(clamp(68 + (52 - rsi) * 0.8, 60, 82));
+        candidates.push({ reg, score });
       }
     }
 
-    candidates.sort((a, b) => b.absScore - a.absScore);
-    const lev = resolveMomentumLeverage(config);
+    candidates.sort((a, b) => b.score - a.score);
 
     for (const cand of candidates) {
-      if (remainingSlots <= 0) break;
-      const { reg, side, absScore } = cand;
-      const slDist = Math.max(reg.currentPrice * 0.015, (reg.atr ?? 0) * 2.2);
-      const tpDist = Math.max(reg.currentPrice * 0.035, (reg.atr ?? 0) * 4.5);
+      if (cycleBuysBudget <= 0 || remainingSlots <= 0) break;
+      if (!tryReserveCash()) break;
 
-      const stopLoss =
-        side === "LONG"
-          ? Math.max(reg.currentPrice * 0.5, reg.currentPrice - slDist)
-          : reg.currentPrice + slDist;
-      const takeProfit =
-        side === "LONG"
-          ? reg.currentPrice + tpDist
-          : Math.max(reg.currentPrice * 0.01, reg.currentPrice - tpDist);
-
-      const signalScore = clamp(Math.round(50 + absScore * 0.35), 55, 85);
+      const { reg, score } = cand;
+      const slDist = Math.max(reg.currentPrice * 0.025, (reg.atr ?? 0) * 2.0);
+      const tpDist = Math.max(reg.currentPrice * 0.06, (reg.atr ?? 0) * 4.2);
 
       opens.push({
-        signalKey: `rotator:${reg.symbol}:${side}:${dateKey}`,
+        signalKey: `pullback:${reg.symbol}:LONG:${dateKey}`,
         symbol: reg.symbol,
         market: reg.market,
         timeframe: reg.timeframe,
-        patternId: "dual_momentum_rotator",
-        patternName: "Rotación Momentum Anual",
-        side,
+        patternId: "opportunity_pullback_entry",
+        patternName: "Retroceso en Zona Objetivo (EMA 50)",
+        side: "LONG",
         entryPrice: reg.currentPrice,
-        stopLoss,
-        takeProfit,
-        leverage: lev,
-        signalScore,
+        stopLoss: Math.max(reg.currentPrice * 0.82, reg.currentPrice - slDist),
+        takeProfit: reg.currentPrice + tpDist,
+        leverage: 1,
+        signalScore: score,
         priceVenue: reg.liveVenue,
-        sourceWinRatePct: 58,
-        sourceWilsonPct: 52,
-        source: "MOMENTUM_ROTATION",
-        actionReason: `Momentum ${side} (score ${reg.trendScore}, ret20 ${reg.ret20Pct >= 0 ? "+" : ""}${reg.ret20Pct.toFixed(1)}%, RSI ${(reg.rsi14 ?? 50).toFixed(0)}) x${lev}.`,
+        sourceWinRatePct: 60,
+        sourceWilsonPct: 53,
+        source: "OPPORTUNITY_ZONE",
+        actionReason: `Retroceso ordenado cerca de EMA 50 (RSI ${(reg.rsi14 ?? 50).toFixed(0)}) respetando reserva mínima de liquidez.`,
       });
       pickedSymbols.add(reg.symbol);
       openSymbolsSet.add(reg.symbol);
       remainingSlots--;
+      cycleBuysBudget--;
     }
   }
 
-  // Build concise Spanish summary
-  let summary = "";
+  const preservedCashUsd = Math.round(cashBalance * 100) / 100;
+  const preservedCashPct =
+    equityUsd > 0 ? Math.round((cashBalance / equityUsd) * 1000) / 10 : 100;
+
+  // Clear Spanish summary emphasizing cash discipline and waiting for price targets
   const parts: string[] = [];
   if (closes.length > 0) {
-    parts.push(`Cerró ${closes.map((c) => c.symbol).join(", ")}`);
+    parts.push(`Vendió ${closes.map((c) => c.symbol).join(", ")}`);
   }
   if (opens.length > 0) {
-    parts.push(`Abrió ${opens.map((o) => `${o.side === "LONG" ? "L" : "S"} ${o.symbol} x${o.leverage ?? 1}`).join(", ")}`);
+    parts.push(
+      `Compró ${opens.map((o) => `${o.symbol}${o.leverage && o.leverage > 1 ? ` x${o.leverage}` : ""}`).join(", ")}`,
+    );
   }
 
+  let summary = "";
   if (parts.length > 0) {
-    summary = parts.join(" · ");
+    summary = `${parts.join(" · ")} · Liquidez restante: ${preservedCashPct.toFixed(0)}%.`;
+  } else if (deployableCash < 50 && remainingOpen.length > 0) {
+    summary = `HOLD: Reserva de liquidez protegida (${preservedCashPct.toFixed(0)}% USD, piso ${minCashReservePct}%). Manteniendo ${remainingOpen.length} posición(es).`;
   } else if (remainingOpen.length === 0) {
-    summary = "HOLD: Sin tendencia favorable — preservando capital en USD.";
+    summary = `HOLD: Sin oportunidades en precio objetivo — preservando ${preservedCashPct.toFixed(0)}% en liquidez USD.`;
   } else {
-    summary = `HOLD: Manteniendo ${remainingOpen.length} posición(es) activa(s) en tendencia.`;
+    summary = `HOLD: Esperando mejores precios de entrada (${preservedCashPct.toFixed(0)}% USD disponible).`;
   }
 
-  return { closes, opens, summary };
+  return { closes, opens, summary, preservedCashUsd, preservedCashPct };
 }
 
 export async function runAutonomousPortfoliosEngine(
@@ -464,12 +499,23 @@ export async function runAutonomousPortfoliosEngine(
         where: { accountId: acc.id, status: "OPEN" },
       });
 
+      let invested = 0;
+      for (const p of openRows) {
+        invested += Math.max(0, p.allocatedUsd + p.unrealizedPnlUsd);
+      }
+      const equityUsd = acc.cashBalance + invested;
+
       const plan = decidePortfolioActions({
         config: {
           id: acc.id,
           symbols: parseSymbolsJson(acc.symbolsJson),
           allowShorts: acc.allowShorts,
           riskProfile: acc.riskProfile,
+          investorStrategy: acc.investorStrategy,
+          minCashReservePct: acc.minCashReservePct,
+          cashBalance: acc.cashBalance,
+          equityUsd,
+          allocationPct: acc.allocationPct,
           maxOpenPositions: acc.maxOpenPositions,
           maxLeverage: acc.maxLeverage,
           autoLeverage: acc.autoLeverage,
@@ -519,18 +565,21 @@ export async function runAutonomousPortfoliosEngine(
               priceVenue: o.priceVenue,
               sourceWinRatePct: o.sourceWinRatePct,
               sourceWilsonPct: o.sourceWilsonPct,
+              enforceCashReserve: true,
             },
             acc.id,
           );
           executedOpens.push(o);
           totalOpened++;
-          openedSymbols.push(`${o.symbol} x${o.leverage ?? 1}`);
+          openedSymbols.push(
+            o.leverage && o.leverage > 1 ? `${o.symbol} x${o.leverage}` : o.symbol,
+          );
         } catch {
-          // Skip duplicates / max positions / insufficient margin gracefully
+          // Skip duplicates / max positions / cash reserve limit gracefully
         }
       }
 
-      const equityUsd = await computeCurrentEquityAndRecordSnapshot(acc.id, false);
+      const updatedEquityUsd = await computeCurrentEquityAndRecordSnapshot(acc.id, false);
 
       for (const c of executedCloses) {
         await prisma.portfolioDecisionLog.create({
@@ -540,7 +589,7 @@ export async function runAutonomousPortfoliosEngine(
             symbol: c.symbol,
             side: c.side,
             reason: c.detail,
-            equityUsd,
+            equityUsd: updatedEquityUsd,
           },
         });
       }
@@ -553,12 +602,11 @@ export async function runAutonomousPortfoliosEngine(
             symbol: o.symbol,
             side: o.side,
             reason: o.actionReason,
-            equityUsd,
+            equityUsd: updatedEquityUsd,
           },
         });
       }
 
-      // Log HOLD cleanly without spamming identical consecutive entries within 4h
       if (executedCloses.length === 0 && executedOpens.length === 0) {
         const lastLog = await prisma.portfolioDecisionLog.findFirst({
           where: { accountId: acc.id },
@@ -575,7 +623,7 @@ export async function runAutonomousPortfoliosEngine(
               accountId: acc.id,
               action: "HOLD",
               reason: plan.summary,
-              equityUsd,
+              equityUsd: updatedEquityUsd,
             },
           });
         }
@@ -585,11 +633,12 @@ export async function runAutonomousPortfoliosEngine(
         executedCloses.length > 0 || executedOpens.length > 0
           ? [
               executedCloses.length > 0
-                ? `Cerró ${executedCloses.map((c) => c.symbol).join(", ")}`
+                ? `Vendió ${executedCloses.map((c) => c.symbol).join(", ")}`
                 : "",
               executedOpens.length > 0
-                ? `Abrió ${executedOpens.map((o) => `${o.side === "LONG" ? "L" : "S"} ${o.symbol} x${o.leverage ?? 1}`).join(", ")}`
+                ? `Compró ${executedOpens.map((o) => o.symbol).join(", ")}`
                 : "",
+              `Liquidez ~${plan.preservedCashPct.toFixed(0)}%`,
             ]
               .filter(Boolean)
               .join(" · ")

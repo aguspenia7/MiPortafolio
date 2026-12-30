@@ -1,18 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { fetchHistoricalCandles } from "@/lib/market";
-import { fetchHyperliquidXyzPrices } from "@/lib/market/perps";
-import {
-  AssetRegimeSnapshot,
-  computeAssetRegime,
-  runAutonomousPortfoliosEngine,
-} from "@/lib/paper/autonomous";
+import { prisma } from "@/lib/db";
 import {
   createCustomPortfolio,
+  openPaperPosition,
   syncAllPortfolios,
   syncPaperPortfolio,
 } from "@/lib/paper/portfolio";
-import { PortfolioCategory, RiskProfile, inferSymbolMarket } from "@/lib/paper/presets";
+import {
+  InvestorStrategyId,
+  PortfolioCategory,
+  RiskProfile,
+} from "@/lib/paper/presets";
+import { runPortfolioStudyAndSimulation } from "@/lib/portfolio/analyze-service";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -26,6 +26,8 @@ const createPortfolioSchema = z.object({
       "TECH",
       "AI",
       "SP500_BONDS",
+      "BONDS",
+      "DIVIDENDS",
       "GOLD",
       "CRYPTO",
       "COMMODITIES",
@@ -33,6 +35,17 @@ const createPortfolioSchema = z.object({
     ])
     .default("CUSTOM"),
   riskProfile: z.enum(["CONSERVADOR", "MODERADO", "AGRESIVO"]).default("MODERADO"),
+  investorStrategy: z
+    .enum([
+      "BALANCED_QUANT",
+      "BUFFETT_VALUE",
+      "MINERVINI_TREND",
+      "DALIO_ALL_WEATHER",
+      "ANTONACCI_MOMENTUM",
+      "INCOME_BONDS",
+    ])
+    .default("BALANCED_QUANT"),
+  minCashReservePct: z.coerce.number().min(0).max(80).default(25),
   symbols: z
     .array(z.string().trim().min(1).max(20))
     .min(1, "Seleccioná al menos 1 activo.")
@@ -40,7 +53,7 @@ const createPortfolioSchema = z.object({
   initialBalance: z.coerce.number().min(100).max(10_000_000).default(10000),
   maxLeverage: z.coerce.number().int().min(1).max(10).optional(),
   allowShorts: z.boolean().optional(),
-  allocationPct: z.coerce.number().min(5).max(100).optional(),
+  allocationPct: z.coerce.number().min(5).max(50).optional(),
   maxOpenPositions: z.coerce.number().int().min(1).max(15).optional(),
 });
 
@@ -51,7 +64,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json(leaderboard);
   } catch (err) {
     const message =
-      err instanceof Error ? err.message : "Error cargando las carteras autónomas.";
+      err instanceof Error ? err.message : "Error cargando las carteras.";
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }
@@ -78,68 +91,87 @@ export async function POST(req: NextRequest) {
       description: parsed.data.description,
       category: parsed.data.category as PortfolioCategory,
       riskProfile: parsed.data.riskProfile as RiskProfile,
+      investorStrategy: parsed.data.investorStrategy as InvestorStrategyId,
+      minCashReservePct: parsed.data.minCashReservePct,
       symbols: parsed.data.symbols,
       initialBalance: parsed.data.initialBalance,
-      maxLeverage: parsed.data.maxLeverage,
-      allowShorts: parsed.data.allowShorts,
+      maxLeverage: parsed.data.maxLeverage ?? 1,
+      allowShorts: parsed.data.allowShorts ?? false,
       allocationPct: parsed.data.allocationPct,
       maxOpenPositions: parsed.data.maxOpenPositions,
     });
 
-    // Run a fast targeted initial regime evaluation on up to 12 selected symbols
-    const uniqueSymbols = Array.from(
-      new Set(parsed.data.symbols.map((s) => s.trim().toUpperCase())),
-    ).slice(0, 12);
+    // Evaluate genuine opportunities FIRST — NEVER dump cash immediately!
+    let openedNames: string[] = [];
+    let waitingHint = "";
+    try {
+      const study = await runPortfolioStudyAndSimulation({
+        symbols: parsed.data.symbols.slice(0, 12),
+        investorStrategy: parsed.data.investorStrategy as InvestorStrategyId,
+        riskProfile: parsed.data.riskProfile as RiskProfile,
+        initialCapital: created.initialBalance,
+        minCashReservePct: created.minCashReservePct,
+        allocationPct: created.allocationPct,
+        maxOpenPositions: created.maxOpenPositions,
+        years: 2,
+      });
 
-    const now = new Date();
-    const toDate = now.toISOString().slice(0, 10);
-    const fromObj = new Date(now);
-    fromObj.setUTCDate(fromObj.getUTCDate() - 180);
-    const fromDate = fromObj.toISOString().slice(0, 10);
+      const buyNowList = study.opportunities
+        .filter((o) => o.status === "BUY_NOW")
+        .slice(0, 2); // Gradual entry: max 2 buys at creation
 
-    const hlPrices = await fetchHyperliquidXyzPrices().catch(
-      () => ({} as Record<string, { price: number; venueSymbol: string }>),
-    );
-
-    const regimes: Record<string, AssetRegimeSnapshot> = {};
-    const settled = await Promise.all(
-      uniqueSymbols.map(async (sym) => {
-        const market = inferSymbolMarket(sym);
+      for (const opp of buyNowList) {
         try {
-          const hist = await fetchHistoricalCandles({
-            symbol: sym,
-            market,
-            timeframe: "4h",
-            fromDate,
-            toDate,
-            warmupBars: 200,
-          });
-          const hlQuote = market !== "CRYPTO" ? hlPrices[sym] : undefined;
-          return computeAssetRegime(hist.candles, {
-            symbol: sym,
-            market,
-            timeframe: "4h",
-            livePriceOverride: hlQuote?.price,
-            liveVenue:
-              market === "CRYPTO"
-                ? "BINANCE_24_7"
-                : hlQuote
-                  ? "HYPERLIQUID_24_7"
-                  : "YAHOO_MARKET",
-          });
+          await openPaperPosition(
+            {
+              signalKey: `init:${opp.symbol}:${new Date().toISOString().slice(0, 10)}`,
+              symbol: opp.symbol,
+              market: opp.market,
+              timeframe: "1d",
+              patternId: opp.activePattern?.patternId ?? "opportunity_target_entry",
+              patternName:
+                opp.activePattern?.patternName ?? `Zona objetivo (${opp.primaryStrategy})`,
+              side: "LONG",
+              entryPrice: opp.currentPrice,
+              stopLoss: opp.stopLossPrice,
+              takeProfit: opp.targetSellPrice,
+              leverage: 1,
+              signalScore: opp.opportunityScore,
+              priceVenue: opp.liveVenue,
+              sourceWinRatePct: opp.activePattern?.winRatePct ?? 60,
+              sourceWilsonPct: opp.activePattern?.wilsonWinRatePct ?? 53,
+              enforceCashReserve: true,
+            },
+            created.id,
+          );
+          openedNames.push(opp.symbol);
         } catch {
-          return null;
+          // Respect cash reserve / limits gracefully
         }
-      }),
-    );
+      }
 
-    for (const r of settled) {
-      if (r) regimes[r.symbol] = r;
+      const nextWaiting = study.opportunities.find(
+        (o) => o.status === "NEAR_ZONE" || o.status === "WAITING_PULLBACK",
+      );
+      if (nextWaiting) {
+        waitingHint = `Esperando ${nextWaiting.symbol} cerca de $${nextWaiting.targetBuyPrice.toFixed(2)}.`;
+      }
+    } catch {
+      // Keep 100% cash safely if external quotes fail during creation
     }
 
-    if (Object.keys(regimes).length > 0) {
-      await runAutonomousPortfoliosEngine([], regimes, created.id);
-    }
+    const summaryText =
+      openedNames.length > 0
+        ? `Abrió ${openedNames.join(", ")} en oportunidad real. Liquidez protegida.${waitingHint ? ` ${waitingHint}` : ""}`
+        : `100% en liquidez: sin precios objetivo activos hoy.${waitingHint ? ` ${waitingHint}` : ""}`;
+
+    await prisma.paperAccount.update({
+      where: { id: created.id },
+      data: {
+        lastDecisionAt: new Date(),
+        lastDecisionSummary: summaryText,
+      },
+    });
 
     const portfolio = await syncPaperPortfolio({ accountId: created.id, syncPrices: false });
     const leaderboard = await syncAllPortfolios({ syncPrices: false });

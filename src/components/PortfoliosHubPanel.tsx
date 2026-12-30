@@ -3,12 +3,14 @@
 import React, { useState } from "react";
 import {
   ArrowUpRight,
-  CalendarClock,
   Loader2,
   Plus,
   RefreshCw,
+  ShieldCheck,
+  Sparkles,
   Trash2,
   Trophy,
+  Wallet,
 } from "lucide-react";
 import type {
   PortfolioLeaderboardCard,
@@ -16,6 +18,8 @@ import type {
 } from "@/lib/paper/portfolio";
 import {
   CATEGORY_META,
+  INVESTOR_STRATEGIES,
+  InvestorStrategyId,
   PortfolioCategory,
   RISK_PROFILE_DEFAULTS,
   RiskProfile,
@@ -30,7 +34,13 @@ interface PortfoliosHubPanelProps {
   onDeleteCustom: (accountId: string) => Promise<void>;
 }
 
-type HubTab = "ALL" | "PRESETS" | "CUSTOM" | "HISTORY";
+type HubTab =
+  | "ALL"
+  | "CONSERVATIVE"
+  | "QUALITY"
+  | "GROWTH"
+  | "CUSTOM"
+  | "HISTORY";
 
 function fmtUsd(v: number): string {
   return `$${Math.abs(v).toLocaleString("en-US", {
@@ -55,8 +65,8 @@ function MiniSparkline({ values, positive }: { values: number[]; positive: boole
   const min = Math.min(...pts);
   const max = Math.max(...pts);
   const span = max - min || 1;
-  const w = 120;
-  const h = 32;
+  const w = 104;
+  const h = 30;
   const coords = pts
     .map((v, i) => {
       const x = (i / (pts.length - 1)) * w;
@@ -94,17 +104,42 @@ export function PortfoliosHubPanel({
     return (
       <div className="mx-auto flex max-w-6xl items-center justify-center py-24 text-xs text-[#93a4bd]">
         <Loader2 className="mr-2 h-5 w-5 animate-spin text-emerald-400" />
-        Cargando carteras autónomas 24/7...
+        Cargando carteras modelo y oportunidades...
       </div>
     );
   }
 
   const { cycle, portfolios, annualHistory } = leaderboard;
-  const presets = portfolios.filter((p) => p.isPreset);
+  const conservativeList = portfolios.filter(
+    (p) => p.riskProfile === "CONSERVADOR" || p.category === "BONDS",
+  );
+  const qualityList = portfolios.filter(
+    (p) =>
+      p.category === "DIVIDENDS" ||
+      p.category === "SP500_BONDS" ||
+      p.category === "GOLD" ||
+      p.investorStrategy === "BUFFETT_VALUE" ||
+      p.investorStrategy === "DALIO_ALL_WEATHER",
+  );
+  const growthList = portfolios.filter(
+    (p) =>
+      p.category === "TECH" ||
+      p.category === "AI" ||
+      p.category === "CRYPTO" ||
+      p.riskProfile === "AGRESIVO",
+  );
   const customs = portfolios.filter((p) => !p.isPreset);
 
   const visibleList: PortfolioLeaderboardCard[] =
-    tab === "PRESETS" ? presets : tab === "CUSTOM" ? customs : portfolios;
+    tab === "CONSERVATIVE"
+      ? conservativeList
+      : tab === "QUALITY"
+        ? qualityList
+        : tab === "GROWTH"
+          ? growthList
+          : tab === "CUSTOM"
+            ? customs
+            : portfolios;
 
   const handleDelete = async (e: React.MouseEvent, id: string, name: string) => {
     e.stopPropagation();
@@ -118,83 +153,87 @@ export function PortfoliosHubPanel({
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 p-4 py-6 lg:p-8">
-      {/* Header */}
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-lg font-semibold tracking-tight text-[#f1f5f9]">
-            Carteras Autónomas 24/7
-          </h1>
-          <p className="mt-0.5 text-xs text-[#617189]">
-            Cada cartera decide sola cuándo comprar, vender o rotar 24/7 buscando el máximo % anual.
-          </p>
-        </div>
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 p-4 py-6 lg:p-8">
+      {/* Executive Investor Hero */}
+      <div className="relative overflow-hidden rounded-2xl border border-[#1a2436] bg-[#0b111d] p-6 lg:p-7">
+        <div className="pointer-events-none absolute -right-20 -top-20 h-64 w-64 rounded-full bg-emerald-500/8 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-24 left-1/3 h-48 w-48 rounded-full bg-cyan-500/6 blur-3xl" />
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void onRebalanceNow()}
-            disabled={rebalancing}
-            className="inline-flex items-center gap-2 rounded-xl border border-[#1f2b40] bg-[#0d1320] px-3.5 py-2 text-xs font-medium text-[#cbd5e1] transition hover:border-cyan-500/40 hover:text-cyan-200 disabled:opacity-50"
-          >
-            {rebalancing ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-cyan-400" />
-            ) : (
-              <RefreshCw className="h-3.5 w-3.5" />
-            )}
-            Evaluar 24/7 ahora
-          </button>
-
-          <button
-            type="button"
-            onClick={onOpenBuilder}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-[#04110b] transition hover:bg-emerald-400"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            Armar mi Cartera
-          </button>
-        </div>
-      </div>
-
-      {/* Annual Competition Progress Banner */}
-      <div className="rounded-2xl border border-[#1a2436] bg-[#0b111d] p-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-300">
-              <CalendarClock className="h-4 w-4" />
+        <div className="relative flex flex-wrap items-center justify-between gap-5">
+          <div className="max-w-2xl">
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-300">
+              <ShieldCheck className="h-3.5 w-3.5" />
+              Estrategias Profesionales · Liquidez Protegida · Simulación Multi-Año
             </div>
-            <div>
-              <div className="font-semibold text-[#e6edf7]">
-                Competencia Anual {cycle.year}
-              </div>
-              <div className="text-[11px] text-[#617189]">
-                Día {cycle.dayOfYear}/{cycle.totalDaysInYear} · Faltan{" "}
-                <span className="font-mono text-amber-300">{cycle.daysRemaining} días</span> para
-                el cierre anual (31/12) y reinicio automático en $10,000.
-              </div>
-            </div>
+            <h1 className="mt-3 text-xl font-bold tracking-tight text-[#f1f5f9] lg:text-2xl">
+              Armá tu cartera según tus preferencias. Comprá solo cuando hay oportunidad.
+            </h1>
+            <p className="mt-2 text-xs leading-relaxed text-[#93a4bd] lg:text-[13px]">
+              Estudiamos acciones, bonos del Tesoro, ETFs, oro y cripto con soportes, resistencias,
+              patrones de los últimos años y criterios de inversores profesionales (Buffett, Minervini,
+              Dalio y Antonacci). Tu cartera conserva liquidez y te explica exactamente qué precio busca.
+            </p>
           </div>
 
-          <span className="font-mono text-xs font-semibold text-emerald-400 tabular-nums">
-            {cycle.progressPct.toFixed(1)}% del año
-          </span>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={onOpenBuilder}
+              className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-semibold text-[#04110b] transition hover:bg-emerald-400"
+            >
+              <Plus className="h-4 w-4" />
+              Armar mi Cartera
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void onRebalanceNow()}
+              disabled={rebalancing}
+              className="inline-flex items-center gap-2 rounded-xl border border-[#1f2b40] bg-[#0d1320] px-3.5 py-2.5 text-xs font-medium text-[#cbd5e1] transition hover:border-cyan-500/40 hover:text-cyan-200 disabled:opacity-50"
+            >
+              {rebalancing ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-cyan-400" />
+              ) : (
+                <RefreshCw className="h-3.5 w-3.5" />
+              )}
+              Buscar oportunidades ahora
+            </button>
+          </div>
         </div>
 
-        <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-[#1a2436]">
-          <div
-            className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-cyan-400 transition-all"
-            style={{ width: `${Math.min(100, Math.max(1, cycle.progressPct))}%` }}
+        {/* 3 concise value pillars */}
+        <div className="relative mt-5 grid grid-cols-1 gap-3 border-t border-[#1a2436] pt-4 sm:grid-cols-3">
+          <MiniPillar
+            icon={<Wallet className="h-3.5 w-3.5 text-amber-300" />}
+            title="Nunca te quedás sin efectivo"
+            text="Mantenemos reserva de liquidez mínima (15%–30%) esperando descuentos reales."
+          />
+          <MiniPillar
+            icon={<Sparkles className="h-3.5 w-3.5 text-emerald-300" />}
+            title="Precios objetivo explicados"
+            text="Cada activo muestra su zona de compra, soporte, resistencia y por qué esperar."
+          />
+          <MiniPillar
+            icon={<Trophy className="h-3.5 w-3.5 text-cyan-300" />}
+            title="Simulación 1A / 2A / 3A"
+            text="Probá cómo habría rendido tu cartera frente a Buy & Hold antes y después de editarla."
           />
         </div>
       </div>
 
-      {/* Filter Tabs */}
+      {/* Category / Profile Filters */}
       <div className="flex flex-wrap items-center gap-1.5">
         <TabButton active={tab === "ALL"} onClick={() => setTab("ALL")}>
           Todas ({portfolios.length})
         </TabButton>
-        <TabButton active={tab === "PRESETS"} onClick={() => setTab("PRESETS")}>
-          Principales ({presets.length})
+        <TabButton active={tab === "CONSERVATIVE"} onClick={() => setTab("CONSERVATIVE")}>
+          Conservadoras &amp; Bonos ({conservativeList.length})
+        </TabButton>
+        <TabButton active={tab === "QUALITY"} onClick={() => setTab("QUALITY")}>
+          Calidad &amp; Refugio ({qualityList.length})
+        </TabButton>
+        <TabButton active={tab === "GROWTH"} onClick={() => setTab("GROWTH")}>
+          Crecimiento, IA &amp; Cripto ({growthList.length})
         </TabButton>
         <TabButton active={tab === "CUSTOM"} onClick={() => setTab("CUSTOM")}>
           Mis Carteras ({customs.length})
@@ -204,13 +243,13 @@ export function PortfoliosHubPanel({
         </TabButton>
       </div>
 
-      {/* Body */}
+      {/* Cards or Annual History */}
       {tab === "HISTORY" ? (
         <div className="rounded-2xl border border-[#1a2436] bg-[#0b111d] p-5">
           <div className="mb-3 flex items-center gap-2">
             <Trophy className="h-4 w-4 text-amber-300" />
             <h2 className="text-sm font-semibold text-[#e6edf7]">
-              Resultados Históricos Anuales
+              Resultados Históricos Anuales (Ciclo {cycle.year} en curso · día {cycle.dayOfYear}/{cycle.totalDaysInYear})
             </h2>
           </div>
 
@@ -220,8 +259,8 @@ export function PortfoliosHubPanel({
                 Todavía no cerró el ciclo {cycle.year}.
               </p>
               <p className="mt-1 text-[11px] text-[#617189]">
-                Cada 31 de diciembre a las 00:00 UTC, el sistema cierra posiciones, archiva el
-                ranking ganador acá y reinicia todas las carteras en $10,000 para el año siguiente.
+                Al cerrar cada año, el sistema archiva el desempeño real de cada cartera acá y podés seguir
+                viendo la simulación histórica de 1, 2 y 3 años entrando a cualquier cartera.
               </p>
             </div>
           ) : (
@@ -274,10 +313,10 @@ export function PortfoliosHubPanel({
       ) : visibleList.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-[#26334a] bg-[#0b111d] px-6 py-16 text-center">
           <p className="text-xs font-medium text-[#cbd5e1]">
-            Todavía no creaste carteras personalizadas.
+            Todavía no armaste una cartera personalizada.
           </p>
           <p className="mt-1 text-[11px] text-[#617189]">
-            Combiná Tecnológicas, S&amp;P 500, Bonos, Oro, IA o Cripto en segundos.
+            Elegí bonos, dividendos, S&amp;P 500, Big Tech, oro o cripto y previsualizá su simulación antes de crearla.
           </p>
           <button
             type="button"
@@ -291,13 +330,17 @@ export function PortfoliosHubPanel({
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
           {visibleList.map((p) => {
-            const rankIdx = portfolios.findIndex((x) => x.id === p.id) + 1;
             const cat =
               CATEGORY_META[p.category as PortfolioCategory] ?? CATEGORY_META.CUSTOM;
             const risk =
               RISK_PROFILE_DEFAULTS[p.riskProfile as RiskProfile] ??
               RISK_PROFILE_DEFAULTS.MODERADO;
+            const strat =
+              INVESTOR_STRATEGIES[p.investorStrategy as InvestorStrategyId] ??
+              INVESTOR_STRATEGIES.BALANCED_QUANT;
             const isUp = p.summary.totalReturnPct >= 0;
+            const cashPct = Math.min(100, Math.max(0, p.summary.cashPct ?? 100));
+            const investedPct = Math.max(0, 100 - cashPct);
 
             return (
               <div
@@ -311,23 +354,23 @@ export function PortfoliosHubPanel({
                 className="group flex cursor-pointer flex-col justify-between gap-4 rounded-2xl border border-[#1a2436] bg-[#0b111d] p-5 text-left transition hover:border-emerald-500/40"
               >
                 <div>
-                  {/* Rank + Badges + Delete */}
+                  {/* Top Badges */}
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span
-                        className={`rounded-md px-1.5 py-0.5 font-mono text-[10px] font-bold ${
-                          rankIdx === 1
-                            ? "bg-amber-500/20 text-amber-200"
-                            : "bg-[#121a2b] text-[#93a4bd]"
-                        }`}
+                        className={`rounded-md border px-1.5 py-0.5 text-[10px] font-medium ${risk.badgeClass}`}
                       >
-                        #{rankIdx}
-                      </span>
-                      <span className={`rounded-md border px-1.5 py-0.5 text-[10px] font-medium ${cat.badgeClass}`}>
-                        {cat.label}
-                      </span>
-                      <span className={`rounded-md border px-1.5 py-0.5 text-[10px] font-medium ${risk.badgeClass}`}>
                         {risk.label}
+                      </span>
+                      <span
+                        className={`rounded-md border px-1.5 py-0.5 text-[10px] font-medium ${strat.badgeClass}`}
+                      >
+                        {strat.shortLabel}
+                      </span>
+                      <span
+                        className={`rounded-md border px-1.5 py-0.5 text-[10px] font-medium ${cat.badgeClass}`}
+                      >
+                        {cat.label}
                       </span>
                     </div>
 
@@ -351,7 +394,7 @@ export function PortfoliosHubPanel({
                     </div>
                   </div>
 
-                  {/* Name & Desc */}
+                  {/* Name & Description */}
                   <div className="mt-3">
                     <h3 className="text-sm font-semibold text-[#f1f5f9]">{p.name}</h3>
                     <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-[#617189]">
@@ -359,11 +402,11 @@ export function PortfoliosHubPanel({
                     </p>
                   </div>
 
-                  {/* Hero YTD % + Sparkline */}
+                  {/* Equity + Return % + Sparkline */}
                   <div className="mt-4 flex items-end justify-between gap-3">
                     <div>
                       <div className="text-[10px] uppercase tracking-wider text-[#617189]">
-                        Retorno {p.cycleYear}
+                        Seguimiento en vivo
                       </div>
                       <div
                         className={`mt-0.5 font-mono text-2xl font-bold tracking-tight tabular-nums ${
@@ -381,21 +424,37 @@ export function PortfoliosHubPanel({
                     <MiniSparkline values={p.sparkline} positive={isUp} />
                   </div>
 
-                  {/* Rules & Assets */}
-                  <div className="mt-3.5 flex flex-wrap gap-1">
-                    <span className="rounded bg-[#121a2b] px-1.5 py-0.5 font-mono text-[9px] text-amber-300">
-                      {p.maxLeverage === 1 ? "Spot x1" : `Hasta x${p.maxLeverage}`}
-                    </span>
-                    <span className="rounded bg-[#121a2b] px-1.5 py-0.5 font-mono text-[9px] text-[#93a4bd]">
-                      {p.allowShorts ? "Long+Short" : "Solo Long"}
-                    </span>
+                  {/* Cash Liquidity vs Invested Bar */}
+                  <div className="mt-3.5 rounded-xl bg-[#080d17] px-3 py-2">
+                    <div className="mb-1 flex items-center justify-between font-mono text-[10px]">
+                      <span className="text-amber-200">
+                        Liquidez {cashPct.toFixed(0)}% (piso {p.minCashReservePct}%)
+                      </span>
+                      <span className="text-emerald-300">
+                        Invertido {investedPct.toFixed(0)}%
+                      </span>
+                    </div>
+                    <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-[#1a2436]">
+                      <div
+                        className="h-full bg-emerald-500 transition-all"
+                        style={{ width: `${investedPct}%` }}
+                      />
+                      <div
+                        className="h-full bg-amber-400/70 transition-all"
+                        style={{ width: `${cashPct}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Assets preview */}
+                  <div className="mt-3 flex flex-wrap gap-1">
                     {p.symbols.length === 0 ? (
                       <span className="rounded bg-[#121a2b] px-1.5 py-0.5 font-mono text-[9px] text-cyan-300">
-                        Todos (64 activos)
+                        Selección global diversificada
                       </span>
                     ) : (
                       <>
-                        {p.symbols.slice(0, 5).map((sym) => (
+                        {p.symbols.slice(0, 6).map((sym) => (
                           <span
                             key={sym}
                             className="rounded bg-[#0d1320] px-1.5 py-0.5 font-mono text-[9px] text-[#93a4bd]"
@@ -403,9 +462,9 @@ export function PortfoliosHubPanel({
                             {sym}
                           </span>
                         ))}
-                        {p.symbols.length > 5 && (
+                        {p.symbols.length > 6 && (
                           <span className="rounded bg-[#0d1320] px-1.5 py-0.5 font-mono text-[9px] text-[#617189]">
-                            +{p.symbols.length - 5}
+                            +{p.symbols.length - 6}
                           </span>
                         )}
                       </>
@@ -413,42 +472,17 @@ export function PortfoliosHubPanel({
                   </div>
                 </div>
 
-                {/* Footer stats + last decision */}
-                <div className="space-y-2.5 border-t border-[#1a2436] pt-3">
-                  <div className="grid grid-cols-3 gap-2 font-mono text-[11px] tabular-nums">
-                    <div>
-                      <div className="text-[9px] uppercase text-[#617189]">Abiertas</div>
-                      <div className="text-[#e6edf7]">
-                        {p.summary.openCount}/{p.maxOpenPositions}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-[9px] uppercase text-[#617189]">Win Rate</div>
-                      <div className="text-[#e6edf7]">
-                        {p.summary.closedCount > 0
-                          ? `${p.summary.winRatePct.toFixed(0)}%`
-                          : "—"}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-[9px] uppercase text-[#617189]">Max DD</div>
-                      <div className="text-rose-400">
-                        -{p.summary.maxDrawdownPct.toFixed(2)}%
-                      </div>
-                    </div>
+                {/* Footer CTA */}
+                <div className="space-y-2 border-t border-[#1a2436] pt-3">
+                  <div className="flex items-center justify-between text-[10px] text-[#617189]">
+                    <span className="truncate pr-2 text-[#93a4bd]">
+                      {p.lastDecisionSummary || "Esperando oportunidades de compra..."}
+                    </span>
+                    <span className="shrink-0 font-mono">{fmtRelativeTime(p.lastDecisionAt)}</span>
                   </div>
-
-                  <div className="rounded-lg bg-[#080d17] px-2.5 py-1.5 text-[10px]">
-                    <div className="flex items-center justify-between gap-2 text-[#617189]">
-                      <span className="inline-flex items-center gap-1 font-medium text-emerald-400/90">
-                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                        Auto 24/7
-                      </span>
-                      <span className="font-mono">{fmtRelativeTime(p.lastDecisionAt)}</span>
-                    </div>
-                    <p className="mt-0.5 truncate text-[#93a4bd]">
-                      {p.lastDecisionSummary || "Esperando próxima evaluación..."}
-                    </p>
+                  <div className="flex items-center justify-between text-[11px] font-medium text-emerald-300">
+                    <span>Ver oportunidades y simulación</span>
+                    <span className="transition group-hover:translate-x-0.5">→</span>
                   </div>
                 </div>
               </div>
@@ -456,6 +490,28 @@ export function PortfoliosHubPanel({
           })}
         </div>
       )}
+    </div>
+  );
+}
+
+function MiniPillar({
+  icon,
+  title,
+  text,
+}: {
+  icon: React.ReactNode;
+  title: string;
+  text: string;
+}) {
+  return (
+    <div className="flex items-start gap-2.5 text-xs">
+      <div className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border border-[#1f2b40] bg-[#080d17]">
+        {icon}
+      </div>
+      <div>
+        <div className="font-semibold text-[#e6edf7]">{title}</div>
+        <div className="mt-0.5 text-[11px] text-[#617189]">{text}</div>
+      </div>
     </div>
   );
 }
