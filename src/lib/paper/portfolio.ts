@@ -282,41 +282,45 @@ export async function ensurePresetPortfolios(): Promise<void> {
     });
     if (existing) continue;
 
-    await prisma.paperAccount.create({
-      data: {
-        id: preset.id,
-        name: preset.name,
-        description: preset.description,
-        category: preset.category,
-        riskProfile: preset.riskProfile,
-        isPreset: true,
-        symbolsJson: JSON.stringify(preset.symbols),
-        allowShorts: preset.allowShorts,
-        cycleYear: currentYear,
-        cycleStartedAt: new Date(),
-        yearStartEquity: preset.initialBalance,
-        initialBalance: preset.initialBalance,
-        cashBalance: preset.initialBalance,
-        autoFollowEnabled: true,
-        allocationPct: preset.allocationPct,
-        maxOpenPositions: preset.maxOpenPositions,
-        feePct: 0.1,
-        maxLeverage: preset.maxLeverage,
-        autoLeverage: preset.autoLeverage,
-        executionMode: "PAPER",
-        lastDecisionSummary: "Activa 24/7 — esperando próxima evaluación de mercado.",
-      },
-    });
+    try {
+      await prisma.paperAccount.create({
+        data: {
+          id: preset.id,
+          name: preset.name,
+          description: preset.description,
+          category: preset.category,
+          riskProfile: preset.riskProfile,
+          isPreset: true,
+          symbolsJson: JSON.stringify(preset.symbols),
+          allowShorts: preset.allowShorts,
+          cycleYear: currentYear,
+          cycleStartedAt: new Date(),
+          yearStartEquity: preset.initialBalance,
+          initialBalance: preset.initialBalance,
+          cashBalance: preset.initialBalance,
+          autoFollowEnabled: true,
+          allocationPct: preset.allocationPct,
+          maxOpenPositions: preset.maxOpenPositions,
+          feePct: 0.1,
+          maxLeverage: preset.maxLeverage,
+          autoLeverage: preset.autoLeverage,
+          executionMode: "PAPER",
+          lastDecisionSummary: "Activa 24/7 — esperando próxima evaluación de mercado.",
+        },
+      });
 
-    await prisma.paperEquitySnapshot.create({
-      data: {
-        accountId: preset.id,
-        equityUsd: preset.initialBalance,
-        cashUsd: preset.initialBalance,
-        unrealizedPnlUsd: 0,
-        openPositions: 0,
-      },
-    });
+      await prisma.paperEquitySnapshot.create({
+        data: {
+          accountId: preset.id,
+          equityUsd: preset.initialBalance,
+          cashUsd: preset.initialBalance,
+          unrealizedPnlUsd: 0,
+          openPositions: 0,
+        },
+      });
+    } catch {
+      // Another concurrent cold-start request already created this preset safely
+    }
   }
 }
 
@@ -533,118 +537,131 @@ export async function openPaperPosition(
   input: OpenPaperPositionInput,
   accountId = DEFAULT_ACCOUNT_ID,
 ) {
-  const account = await ensurePaperAccount(accountId);
+  await ensurePaperAccount(accountId);
   const symbol = input.symbol.trim().toUpperCase();
-
-  if (input.signalKey) {
-    const dupKey = await prisma.paperPosition.findUnique({
-      where: { accountId_signalKey: { accountId: account.id, signalKey: input.signalKey } },
-    });
-    if (dupKey) {
-      throw new Error("Esta señal ya fue operada anteriormente en esta cartera.");
-    }
-  }
-
-  const openPositions = await prisma.paperPosition.findMany({
-    where: { accountId: account.id, status: "OPEN" },
-  });
-
-  if (openPositions.some((p) => p.symbol === symbol)) {
-    throw new Error(`Ya tenés una posición abierta en ${symbol} en esta cartera.`);
-  }
-
-  if (openPositions.length >= account.maxOpenPositions) {
-    throw new Error(
-      `Límite alcanzado (${account.maxOpenPositions} posiciones abiertas simultáneas).`,
-    );
-  }
-
-  let currentInvested = 0;
-  for (const p of openPositions) {
-    currentInvested += Math.max(0, p.allocatedUsd + p.unrealizedPnlUsd);
-  }
-  const currentEquity = account.cashBalance + currentInvested;
-  const targetMargin = currentEquity * (account.allocationPct / 100);
-  const allocatedUsd = Math.min(account.cashBalance, targetMargin);
-
-  if (allocatedUsd < 20) {
-    throw new Error("Saldo disponible insuficiente para abrir una nueva posición demo.");
-  }
-
-  const requestedLev = account.autoLeverage ? (input.leverage ?? 1) : account.maxLeverage;
-  const effectiveLev = Math.max(1, Math.min(account.maxLeverage, Math.round(requestedLev)));
-  const notionalUsd = allocatedUsd * effectiveLev;
-  const feeRate = account.feePct / 100;
-  const entryFeeUsd = notionalUsd * feeRate;
-  const quantity = notionalUsd / input.entryPrice;
-  const liquidationPrice =
-    effectiveLev <= 1
-      ? null
-      : computeLiquidationPrice(input.side, input.entryPrice, effectiveLev);
-
   const broker = getActiveBroker("PAPER");
-  const fill = await broker.openOrder({
-    signalKey: input.signalKey,
-    symbol,
-    market: input.market,
-    side: input.side,
-    entryPrice: input.entryPrice,
-    stopLoss: input.stopLoss,
-    takeProfit: input.takeProfit,
-    allocatedUsd,
-    quantity,
-  });
-
-  const val = computePositionValuation({
-    side: input.side,
-    entryPrice: fill.filledPrice,
-    markPrice: fill.filledPrice,
-    quantity,
-    allocatedUsd,
-    entryFeeUsd,
-    feePct: account.feePct,
-  });
-
   const defaultVenue = input.market === "CRYPTO" ? "BINANCE_24_7" : "HYPERLIQUID_24_7";
 
-  const created = await prisma.paperPosition.create({
-    data: {
-      accountId: account.id,
-      signalKey: input.signalKey ?? null,
-      symbol,
-      market: input.market,
-      timeframe: input.timeframe,
-      patternId: input.patternId,
-      patternName: input.patternName,
-      side: input.side,
-      status: "OPEN",
-      entryPrice: fill.filledPrice,
-      currentPrice: fill.filledPrice,
-      stopLoss: input.stopLoss,
-      takeProfit: input.takeProfit,
-      quantity,
-      leverage: effectiveLev,
-      liquidationPrice,
-      priceVenue: input.priceVenue ?? defaultVenue,
-      signalScore: input.signalScore ?? 0,
-      notionalUsd,
-      allocatedUsd,
-      entryFeeUsd,
-      unrealizedPnlUsd: val.unrealizedPnlUsd,
-      unrealizedPnlPct: val.unrealizedPnlPct,
-      sourceWinRatePct: input.sourceWinRatePct ?? 0,
-      sourceWilsonPct: input.sourceWilsonPct ?? 0,
-    },
-  });
+  const created = await prisma.$transaction(
+    async (tx) => {
+      // Acquire portable row-level write lock on PaperAccount (serializes concurrent serverless calls)
+      const account = await tx.paperAccount.update({
+        where: { id: accountId },
+        data: { updatedAt: new Date() },
+      });
 
-  await prisma.paperAccount.update({
-    where: { id: account.id },
-    data: {
-      cashBalance: Math.max(0, Math.round((account.cashBalance - allocatedUsd) * 100) / 100),
-    },
-  });
+      if (input.signalKey) {
+        const dupKey = await tx.paperPosition.findUnique({
+          where: { accountId_signalKey: { accountId: account.id, signalKey: input.signalKey } },
+        });
+        if (dupKey) {
+          throw new Error("Esta señal ya fue operada anteriormente en esta cartera.");
+        }
+      }
 
-  await computeCurrentEquityAndRecordSnapshot(account.id, true);
+      const openPositions = await tx.paperPosition.findMany({
+        where: { accountId: account.id, status: "OPEN" },
+      });
+
+      if (openPositions.some((p) => p.symbol === symbol)) {
+        throw new Error(`Ya tenés una posición abierta en ${symbol} en esta cartera.`);
+      }
+
+      if (openPositions.length >= account.maxOpenPositions) {
+        throw new Error(
+          `Límite alcanzado (${account.maxOpenPositions} posiciones abiertas simultáneas).`,
+        );
+      }
+
+      let currentInvested = 0;
+      for (const p of openPositions) {
+        currentInvested += Math.max(0, p.allocatedUsd + p.unrealizedPnlUsd);
+      }
+      const currentEquity = account.cashBalance + currentInvested;
+      const targetMargin = currentEquity * (account.allocationPct / 100);
+      const allocatedUsd =
+        Math.round(Math.min(account.cashBalance, targetMargin) * 100) / 100;
+
+      if (allocatedUsd < 20) {
+        throw new Error("Saldo disponible insuficiente para abrir una nueva posición demo.");
+      }
+
+      const requestedLev = account.autoLeverage ? (input.leverage ?? 1) : account.maxLeverage;
+      const effectiveLev = Math.max(1, Math.min(account.maxLeverage, Math.round(requestedLev)));
+      const notionalUsd = allocatedUsd * effectiveLev;
+      const feeRate = account.feePct / 100;
+      const entryFeeUsd = notionalUsd * feeRate;
+      const quantity = notionalUsd / input.entryPrice;
+      const liquidationPrice =
+        effectiveLev <= 1
+          ? null
+          : computeLiquidationPrice(input.side, input.entryPrice, effectiveLev);
+
+      const fill = await broker.openOrder({
+        signalKey: input.signalKey,
+        symbol,
+        market: input.market,
+        side: input.side,
+        entryPrice: input.entryPrice,
+        stopLoss: input.stopLoss,
+        takeProfit: input.takeProfit,
+        allocatedUsd,
+        quantity,
+      });
+
+      const val = computePositionValuation({
+        side: input.side,
+        entryPrice: fill.filledPrice,
+        markPrice: fill.filledPrice,
+        quantity,
+        allocatedUsd,
+        entryFeeUsd,
+        feePct: account.feePct,
+      });
+
+      // Atomic conditional cash decrement (never allows negative balance or phantom equity)
+      const dec = await tx.paperAccount.updateMany({
+        where: { id: account.id, cashBalance: { gte: allocatedUsd } },
+        data: { cashBalance: { decrement: allocatedUsd } },
+      });
+      if (dec.count === 0) {
+        throw new Error("Saldo disponible insuficiente para abrir esta posición.");
+      }
+
+      return tx.paperPosition.create({
+        data: {
+          accountId: account.id,
+          signalKey: input.signalKey ?? null,
+          symbol,
+          market: input.market,
+          timeframe: input.timeframe,
+          patternId: input.patternId,
+          patternName: input.patternName,
+          side: input.side,
+          status: "OPEN",
+          entryPrice: fill.filledPrice,
+          currentPrice: fill.filledPrice,
+          stopLoss: input.stopLoss,
+          takeProfit: input.takeProfit,
+          quantity,
+          leverage: effectiveLev,
+          liquidationPrice,
+          priceVenue: input.priceVenue ?? defaultVenue,
+          signalScore: input.signalScore ?? 0,
+          notionalUsd,
+          allocatedUsd,
+          entryFeeUsd,
+          unrealizedPnlUsd: val.unrealizedPnlUsd,
+          unrealizedPnlPct: val.unrealizedPnlPct,
+          sourceWinRatePct: input.sourceWinRatePct ?? 0,
+          sourceWilsonPct: input.sourceWilsonPct ?? 0,
+        },
+      });
+    },
+    { maxWait: 10_000, timeout: 15_000 },
+  );
+
+  await computeCurrentEquityAndRecordSnapshot(accountId, true);
   return created;
 }
 
@@ -653,56 +670,79 @@ export async function closePaperPosition(
   exitPrice: number,
   closeReason: CloseReason,
 ) {
-  const pos = await prisma.paperPosition.findUnique({ where: { id: positionId } });
-  if (!pos || pos.status !== "OPEN") {
+  const existing = await prisma.paperPosition.findUnique({ where: { id: positionId } });
+  if (!existing || existing.status !== "OPEN") {
     throw new Error("La posición no existe o ya fue cerrada.");
   }
 
-  const account = await ensurePaperAccount(pos.accountId);
   const broker = getActiveBroker("PAPER");
-  const fill = await broker.closeOrder(
-    pos.symbol,
-    pos.side as "LONG" | "SHORT",
-    pos.quantity,
-    exitPrice,
+  const updated = await prisma.$transaction(
+    async (tx) => {
+      // Lock account row first
+      const account = await tx.paperAccount.update({
+        where: { id: existing.accountId },
+        data: { updatedAt: new Date() },
+      });
+
+      const pos = await tx.paperPosition.findUnique({ where: { id: positionId } });
+      if (!pos || pos.status !== "OPEN") {
+        throw new Error("La posición ya fue cerrada.");
+      }
+
+      const fill = await broker.closeOrder(
+        pos.symbol,
+        pos.side as "LONG" | "SHORT",
+        pos.quantity,
+        exitPrice,
+      );
+
+      const feeRate = account.feePct / 100;
+      const grossPnl =
+        pos.side === "LONG"
+          ? (fill.filledPrice - pos.entryPrice) * pos.quantity
+          : (pos.entryPrice - fill.filledPrice) * pos.quantity;
+      const exitFeeUsd = pos.quantity * fill.filledPrice * feeRate;
+      const rawRealized =
+        closeReason === "LIQUIDATED"
+          ? -pos.allocatedUsd
+          : grossPnl - pos.entryFeeUsd - exitFeeUsd;
+      const realizedPnlUsd = Math.max(-pos.allocatedUsd, rawRealized);
+      const realizedPnlPct =
+        pos.allocatedUsd > 0 ? (realizedPnlUsd / pos.allocatedUsd) * 100 : 0;
+      const returnedCash =
+        Math.round(Math.max(0, pos.allocatedUsd + realizedPnlUsd) * 100) / 100;
+
+      // Atomic conditional status transition prevents double-closing / double-refunding
+      const closed = await tx.paperPosition.updateMany({
+        where: { id: pos.id, status: "OPEN" },
+        data: {
+          status: "CLOSED",
+          currentPrice: fill.filledPrice,
+          exitPrice: fill.filledPrice,
+          exitFeeUsd,
+          unrealizedPnlUsd: 0,
+          unrealizedPnlPct: 0,
+          realizedPnlUsd: Math.round(realizedPnlUsd * 100) / 100,
+          realizedPnlPct: Math.round(realizedPnlPct * 100) / 100,
+          closeReason,
+          closedAt: new Date(),
+        },
+      });
+      if (closed.count === 0) {
+        throw new Error("La posición ya fue cerrada.");
+      }
+
+      await tx.paperAccount.update({
+        where: { id: account.id },
+        data: { cashBalance: { increment: returnedCash } },
+      });
+
+      return tx.paperPosition.findUniqueOrThrow({ where: { id: pos.id } });
+    },
+    { maxWait: 10_000, timeout: 15_000 },
   );
 
-  const feeRate = account.feePct / 100;
-  const grossPnl =
-    pos.side === "LONG"
-      ? (fill.filledPrice - pos.entryPrice) * pos.quantity
-      : (pos.entryPrice - fill.filledPrice) * pos.quantity;
-  const exitFeeUsd = pos.quantity * fill.filledPrice * feeRate;
-  const rawRealized =
-    closeReason === "LIQUIDATED" ? -pos.allocatedUsd : grossPnl - pos.entryFeeUsd - exitFeeUsd;
-  const realizedPnlUsd = Math.max(-pos.allocatedUsd, rawRealized);
-  const realizedPnlPct = pos.allocatedUsd > 0 ? (realizedPnlUsd / pos.allocatedUsd) * 100 : 0;
-  const returnedCash = Math.max(0, pos.allocatedUsd + realizedPnlUsd);
-
-  const updated = await prisma.paperPosition.update({
-    where: { id: pos.id },
-    data: {
-      status: "CLOSED",
-      currentPrice: fill.filledPrice,
-      exitPrice: fill.filledPrice,
-      exitFeeUsd,
-      unrealizedPnlUsd: 0,
-      unrealizedPnlPct: 0,
-      realizedPnlUsd: Math.round(realizedPnlUsd * 100) / 100,
-      realizedPnlPct: Math.round(realizedPnlPct * 100) / 100,
-      closeReason,
-      closedAt: new Date(),
-    },
-  });
-
-  await prisma.paperAccount.update({
-    where: { id: account.id },
-    data: {
-      cashBalance: Math.round((account.cashBalance + returnedCash) * 100) / 100,
-    },
-  });
-
-  await computeCurrentEquityAndRecordSnapshot(account.id, true);
+  await computeCurrentEquityAndRecordSnapshot(existing.accountId, true);
   return updated;
 }
 
