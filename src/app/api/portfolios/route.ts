@@ -141,10 +141,8 @@ export async function POST(req: NextRequest) {
       await runAutonomousPortfoliosEngine([], regimes, created.id);
     }
 
-    const [portfolio, leaderboard] = await Promise.all([
-      syncPaperPortfolio({ accountId: created.id, syncPrices: false }),
-      syncAllPortfolios({ syncPrices: false }),
-    ]);
+    const portfolio = await syncPaperPortfolio({ accountId: created.id, syncPrices: false });
+    const leaderboard = await syncAllPortfolios({ syncPrices: false });
 
     return NextResponse.json({ portfolio, leaderboard }, { status: 201 });
   } catch (err) {

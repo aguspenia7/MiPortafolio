@@ -827,27 +827,25 @@ export async function syncPaperPortfolio(options: {
     }
   }
 
-  const [closedRows, snapshotRows, decisionRows, annualRows] = await Promise.all([
-    prisma.paperPosition.findMany({
-      where: { accountId: account.id, status: "CLOSED" },
-      orderBy: { closedAt: "desc" },
-      take: 100,
-    }),
-    prisma.paperEquitySnapshot.findMany({
-      where: { accountId: account.id },
-      orderBy: { recordedAt: "asc" },
-      take: 400,
-    }),
-    prisma.portfolioDecisionLog.findMany({
-      where: { accountId: account.id },
-      orderBy: { createdAt: "desc" },
-      take: 25,
-    }),
-    prisma.portfolioAnnualResult.findMany({
-      where: { accountId: account.id },
-      orderBy: { year: "desc" },
-    }),
-  ]);
+  const closedRows = await prisma.paperPosition.findMany({
+    where: { accountId: account.id, status: "CLOSED" },
+    orderBy: { closedAt: "desc" },
+    take: 100,
+  });
+  const snapshotRows = await prisma.paperEquitySnapshot.findMany({
+    where: { accountId: account.id },
+    orderBy: { recordedAt: "asc" },
+    take: 400,
+  });
+  const decisionRows = await prisma.portfolioDecisionLog.findMany({
+    where: { accountId: account.id },
+    orderBy: { createdAt: "desc" },
+    take: 25,
+  });
+  const annualRows = await prisma.portfolioAnnualResult.findMany({
+    where: { accountId: account.id },
+    orderBy: { year: "desc" },
+  });
 
   let investedValue = 0;
   let totalNotionalUsd = 0;
@@ -1100,26 +1098,24 @@ export async function syncAllPortfolios(
     }
   }
 
-  const [freshAccounts, openRows, closedRows, allSnapshots, annualRows] = await Promise.all([
-    prisma.paperAccount.findMany({
-      orderBy: [{ isPreset: "desc" }, { createdAt: "asc" }],
-    }),
-    prisma.paperPosition.findMany({
-      where: { status: "OPEN" },
-      orderBy: { openedAt: "desc" },
-    }),
-    prisma.paperPosition.findMany({
-      where: { status: "CLOSED" },
-      orderBy: { closedAt: "desc" },
-    }),
-    prisma.paperEquitySnapshot.findMany({
-      orderBy: { recordedAt: "asc" },
-      take: 2500,
-    }),
-    prisma.portfolioAnnualResult.findMany({
-      orderBy: [{ year: "desc" }, { returnPct: "desc" }],
-    }),
-  ]);
+  const freshAccounts = await prisma.paperAccount.findMany({
+    orderBy: [{ isPreset: "desc" }, { createdAt: "asc" }],
+  });
+  const openRows = await prisma.paperPosition.findMany({
+    where: { status: "OPEN" },
+    orderBy: { openedAt: "desc" },
+  });
+  const closedRows = await prisma.paperPosition.findMany({
+    where: { status: "CLOSED" },
+    orderBy: { closedAt: "desc" },
+  });
+  const allSnapshots = await prisma.paperEquitySnapshot.findMany({
+    orderBy: { recordedAt: "asc" },
+    take: 2500,
+  });
+  const annualRows = await prisma.portfolioAnnualResult.findMany({
+    orderBy: [{ year: "desc" }, { returnPct: "desc" }],
+  });
 
   const accountMap = new Map(freshAccounts.map((a) => [a.id, a]));
   const openByAcc = new Map<string, typeof openRows>();

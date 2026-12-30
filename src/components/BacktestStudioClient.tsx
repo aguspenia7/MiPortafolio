@@ -102,13 +102,19 @@ export function BacktestStudioClient() {
   );
 
   useEffect(() => {
-    void syncPortfolio(false, selectedAccountId);
-    void fetchLeaderboard(false);
+    let cancelled = false;
+    const poll = async () => {
+      await syncPortfolio(false, selectedAccountId);
+      if (!cancelled) await fetchLeaderboard(false);
+    };
+    void poll();
     const id = setInterval(() => {
-      void syncPortfolio(false, selectedAccountId);
-      void fetchLeaderboard(false);
-    }, 30_000);
-    return () => clearInterval(id);
+      void poll();
+    }, 45_000);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
   }, [syncPortfolio, fetchLeaderboard, selectedAccountId]);
 
   const handleSelectPortfolio = useCallback(
@@ -274,7 +280,8 @@ export function BacktestStudioClient() {
       lastDecisionSummary: string | null;
     }) => {
       setSelectedAccountId(meta.id);
-      await Promise.all([fetchLeaderboard(false), syncPortfolio(false, meta.id)]);
+      await syncPortfolio(false, meta.id);
+      await fetchLeaderboard(false);
       setView("PORTFOLIO");
       showToast(
         `Cartera "${meta.name}" activada 24/7 (${meta.openPositionsCount} posición(es) inicial(es)).`,
@@ -345,7 +352,8 @@ export function BacktestStudioClient() {
 
   const handleRefreshAll = useCallback(async () => {
     setExternalScanTrigger((v) => v + 1);
-    await Promise.all([syncPortfolio(true, selectedAccountId), fetchLeaderboard(true)]);
+    await syncPortfolio(true, selectedAccountId);
+    await fetchLeaderboard(false);
   }, [syncPortfolio, fetchLeaderboard, selectedAccountId]);
 
   const equity = portfolio?.summary.equityUsd ?? 10000;
