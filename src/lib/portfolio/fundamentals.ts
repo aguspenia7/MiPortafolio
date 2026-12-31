@@ -2,6 +2,7 @@ import { AssetClass, classifyAssetType } from "@/lib/paper/presets";
 import { MarketType } from "@/lib/types";
 
 export type QualityTier = "A+" | "A" | "B";
+export type PayoutFrequency = "MENSUAL" | "TRIMESTRAL" | "SEMESTRAL" | "NINGUNO";
 
 export interface AssetFundamentalProfile {
   symbol: string;
@@ -14,6 +15,12 @@ export interface AssetFundamentalProfile {
   /** Historical drawdown range from 52w high where accumulation becomes compelling */
   idealDipMinPct: number;
   idealDipMaxPct: number;
+  /** Estimated forward annual dividend/coupon yield (%) */
+  dividendYieldPct: number;
+  /** Historical 5-year annualized dividend growth rate (%) */
+  dividendGrowth5yPct: number;
+  /** Distribution cadence */
+  payoutFrequency: PayoutFrequency;
   /** Concise Spanish role label explaining how this holding acts in a portfolio */
   investorRole: string;
   /** Key long-term compounding catalysts */
@@ -34,6 +41,9 @@ const KNOWN_PROFILES: Record<string, Omit<AssetFundamentalProfile, "symbol">> = 
     qualityBonus: 12,
     idealDipMinPct: 12,
     idealDipMaxPct: 30,
+    dividendYieldPct: 0.03,
+    dividendGrowth5yPct: 12,
+    payoutFrequency: "TRIMESTRAL",
     investorRole: "Compounder de crecimiento",
     growthDrivers: [
       "Ecosistema CUDA y dominio en GPUs para centros de datos de IA",
@@ -51,6 +61,9 @@ const KNOWN_PROFILES: Record<string, Omit<AssetFundamentalProfile, "symbol">> = 
     qualityBonus: 10,
     idealDipMinPct: 10,
     idealDipMaxPct: 24,
+    dividendYieldPct: 1.1,
+    dividendGrowth5yPct: 14,
+    payoutFrequency: "TRIMESTRAL",
     investorRole: "Líder de calidad + flujo de caja",
     growthDrivers: [
       "Chips custom (ASIC/XPU) y networking para grandes nubes de IA",
@@ -68,6 +81,9 @@ const KNOWN_PROFILES: Record<string, Omit<AssetFundamentalProfile, "symbol">> = 
     qualityBonus: 10,
     idealDipMinPct: 11,
     idealDipMaxPct: 25,
+    dividendYieldPct: 1.4,
+    dividendGrowth5yPct: 9,
+    payoutFrequency: "TRIMESTRAL",
     investorRole: "Monopolio tecnológico core",
     growthDrivers: [
       "Manufactura exclusiva en nodos más avanzados (3nm/2nm) y empaquetado CoWoS",
@@ -85,6 +101,9 @@ const KNOWN_PROFILES: Record<string, Omit<AssetFundamentalProfile, "symbol">> = 
     qualityBonus: 10,
     idealDipMinPct: 12,
     idealDipMaxPct: 28,
+    dividendYieldPct: 0.9,
+    dividendGrowth5yPct: 18,
+    payoutFrequency: "TRIMESTRAL",
     investorRole: "Foso competitivo irreemplazable",
     growthDrivers: [
       "Único proveedor mundial de máquinas EUV y High-NA EUV",
@@ -102,6 +121,9 @@ const KNOWN_PROFILES: Record<string, Omit<AssetFundamentalProfile, "symbol">> = 
     qualityBonus: 6,
     idealDipMinPct: 16,
     idealDipMaxPct: 34,
+    dividendYieldPct: 0,
+    dividendGrowth5yPct: 0,
+    payoutFrequency: "NINGUNO",
     investorRole: "Retador cíclico de IA",
     growthDrivers: [
       "Ganancia sostenida de cuota en CPUs EPYC para servidores",
@@ -119,6 +141,9 @@ const KNOWN_PROFILES: Record<string, Omit<AssetFundamentalProfile, "symbol">> = 
     qualityBonus: 5,
     idealDipMinPct: 15,
     idealDipMaxPct: 32,
+    dividendYieldPct: 0,
+    dividendGrowth5yPct: 0,
+    payoutFrequency: "NINGUNO",
     investorRole: "Crecimiento en regalías",
     growthDrivers: [
       "Mayor tasa de regalías con arquitectura v9 en smartphones",
@@ -136,6 +161,9 @@ const KNOWN_PROFILES: Record<string, Omit<AssetFundamentalProfile, "symbol">> = 
     qualityBonus: 5,
     idealDipMinPct: 16,
     idealDipMaxPct: 35,
+    dividendYieldPct: 0.4,
+    dividendGrowth5yPct: 5,
+    payoutFrequency: "TRIMESTRAL",
     investorRole: "Cíclica de memoria IA",
     growthDrivers: [
       "Demanda explosiva de memoria HBM3E/HBM4 para GPUs de IA",
@@ -153,6 +181,9 @@ const KNOWN_PROFILES: Record<string, Omit<AssetFundamentalProfile, "symbol">> = 
     qualityBonus: 5,
     idealDipMinPct: 16,
     idealDipMaxPct: 35,
+    dividendYieldPct: 0,
+    dividendGrowth5yPct: 0,
+    payoutFrequency: "NINGUNO",
     investorRole: "Crecimiento táctico de software",
     growthDrivers: [
       "Expansión comercial rápida de su plataforma AIP",
@@ -170,6 +201,9 @@ const KNOWN_PROFILES: Record<string, Omit<AssetFundamentalProfile, "symbol">> = 
     qualityBonus: 0,
     idealDipMinPct: 22,
     idealDipMaxPct: 42,
+    dividendYieldPct: 0,
+    dividendGrowth5yPct: 0,
+    payoutFrequency: "NINGUNO",
     investorRole: "Táctica de alta volatilidad",
     growthDrivers: [
       "Rapidez de salida al mercado en racks con refrigeración líquida",
@@ -187,6 +221,9 @@ const KNOWN_PROFILES: Record<string, Omit<AssetFundamentalProfile, "symbol">> = 
     qualityBonus: 5,
     idealDipMinPct: 18,
     idealDipMaxPct: 36,
+    dividendYieldPct: 0,
+    dividendGrowth5yPct: 0,
+    payoutFrequency: "NINGUNO",
     investorRole: "Innovación de alta volatilidad",
     growthDrivers: [
       "Escala en almacenamiento energético (Megapack) y software FSD",
@@ -206,6 +243,9 @@ const KNOWN_PROFILES: Record<string, Omit<AssetFundamentalProfile, "symbol">> = 
     qualityBonus: 12,
     idealDipMinPct: 8,
     idealDipMaxPct: 20,
+    dividendYieldPct: 0.7,
+    dividendGrowth5yPct: 10,
+    payoutFrequency: "TRIMESTRAL",
     investorRole: "Ancla compounder core",
     growthDrivers: [
       "Crecimiento estructural de Azure y cargas de IA empresarial",
@@ -223,6 +263,9 @@ const KNOWN_PROFILES: Record<string, Omit<AssetFundamentalProfile, "symbol">> = 
     qualityBonus: 11,
     idealDipMinPct: 8,
     idealDipMaxPct: 20,
+    dividendYieldPct: 0.5,
+    dividendGrowth5yPct: 4.5,
+    payoutFrequency: "TRIMESTRAL",
     investorRole: "Ancla defensiva de calidad",
     growthDrivers: [
       "Expansión de Servicios de alto margen sobre más de 2.200M de dispositivos",
@@ -240,6 +283,9 @@ const KNOWN_PROFILES: Record<string, Omit<AssetFundamentalProfile, "symbol">> = 
     qualityBonus: 11,
     idealDipMinPct: 9,
     idealDipMaxPct: 22,
+    dividendYieldPct: 0.4,
+    dividendGrowth5yPct: 5,
+    payoutFrequency: "TRIMESTRAL",
     investorRole: "Compounder de valor y calidad",
     growthDrivers: [
       "Búsqueda y YouTube combinados con IA generativa (Gemini)",
@@ -257,6 +303,9 @@ const KNOWN_PROFILES: Record<string, Omit<AssetFundamentalProfile, "symbol">> = 
     qualityBonus: 11,
     idealDipMinPct: 10,
     idealDipMaxPct: 24,
+    dividendYieldPct: 0,
+    dividendGrowth5yPct: 0,
+    payoutFrequency: "NINGUNO",
     investorRole: "Compounder de escala global",
     growthDrivers: [
       "AWS liderando infraestructura en la nube e IA corporativa",
@@ -274,6 +323,9 @@ const KNOWN_PROFILES: Record<string, Omit<AssetFundamentalProfile, "symbol">> = 
     qualityBonus: 10,
     idealDipMinPct: 12,
     idealDipMaxPct: 26,
+    dividendYieldPct: 0.4,
+    dividendGrowth5yPct: 5,
+    payoutFrequency: "TRIMESTRAL",
     investorRole: "Compounder de alto retorno",
     growthDrivers: [
       "IA publicitaria aumentando conversión y precios en Instagram/Reels",
@@ -291,6 +343,9 @@ const KNOWN_PROFILES: Record<string, Omit<AssetFundamentalProfile, "symbol">> = 
     qualityBonus: 7,
     idealDipMinPct: 12,
     idealDipMaxPct: 26,
+    dividendYieldPct: 0,
+    dividendGrowth5yPct: 0,
+    payoutFrequency: "NINGUNO",
     investorRole: "Líder de crecimiento en medios",
     growthDrivers: [
       "Escalado global del plan con publicidad y eventos en vivo",
@@ -308,6 +363,9 @@ const KNOWN_PROFILES: Record<string, Omit<AssetFundamentalProfile, "symbol">> = 
     qualityBonus: 7,
     idealDipMinPct: 10,
     idealDipMaxPct: 24,
+    dividendYieldPct: 1.0,
+    dividendGrowth5yPct: 11,
+    payoutFrequency: "TRIMESTRAL",
     investorRole: "Infraestructura cloud en expansión",
     growthDrivers: [
       "Fuerte backlog de contratos de entrenamiento IA en OCI",
@@ -325,6 +383,9 @@ const KNOWN_PROFILES: Record<string, Omit<AssetFundamentalProfile, "symbol">> = 
     qualityBonus: 9,
     idealDipMinPct: 11,
     idealDipMaxPct: 25,
+    dividendYieldPct: 0,
+    dividendGrowth5yPct: 0,
+    payoutFrequency: "NINGUNO",
     investorRole: "Compounder SaaS empresarial",
     growthDrivers: [
       "Plataforma líder de automatización de flujos de IT y operaciones",
@@ -342,6 +403,9 @@ const KNOWN_PROFILES: Record<string, Omit<AssetFundamentalProfile, "symbol">> = 
     qualityBonus: 6,
     idealDipMinPct: 9,
     idealDipMaxPct: 20,
+    dividendYieldPct: 3.4,
+    dividendGrowth5yPct: 1.5,
+    payoutFrequency: "TRIMESTRAL",
     investorRole: "Valor defensivo + dividendo",
     growthDrivers: [
       "Red Hat y nube híbrida impulsando software de mayor margen",
@@ -359,6 +423,9 @@ const KNOWN_PROFILES: Record<string, Omit<AssetFundamentalProfile, "symbol">> = 
     qualityBonus: 6,
     idealDipMinPct: 14,
     idealDipMaxPct: 30,
+    dividendYieldPct: 0,
+    dividendGrowth5yPct: 0,
+    payoutFrequency: "NINGUNO",
     investorRole: "Crecimiento en ciberseguridad",
     growthDrivers: [
       "Consolidación de plataformas de seguridad cloud en clientes enterprise",
@@ -376,6 +443,9 @@ const KNOWN_PROFILES: Record<string, Omit<AssetFundamentalProfile, "symbol">> = 
     qualityBonus: 6,
     idealDipMinPct: 12,
     idealDipMaxPct: 26,
+    dividendYieldPct: 0,
+    dividendGrowth5yPct: 0,
+    payoutFrequency: "NINGUNO",
     investorRole: "Líder defensivo tech",
     growthDrivers: [
       "Estrategia de plataforma única que reduce costos para grandes empresas",
@@ -393,6 +463,9 @@ const KNOWN_PROFILES: Record<string, Omit<AssetFundamentalProfile, "symbol">> = 
     qualityBonus: 11,
     idealDipMinPct: 7,
     idealDipMaxPct: 17,
+    dividendYieldPct: 0,
+    dividendGrowth5yPct: 0,
+    payoutFrequency: "NINGUNO",
     investorRole: "Fortaleza patrimonial core",
     growthDrivers: [
       "Seguros, ferrocarriles, energía y cartera de acciones blue chip",
@@ -410,6 +483,9 @@ const KNOWN_PROFILES: Record<string, Omit<AssetFundamentalProfile, "symbol">> = 
     qualityBonus: 9,
     idealDipMinPct: 6,
     idealDipMaxPct: 15,
+    dividendYieldPct: 3.1,
+    dividendGrowth5yPct: 4.0,
+    payoutFrequency: "TRIMESTRAL",
     investorRole: "Defensiva + dividendo creciente",
     growthDrivers: [
       "Poder de fijación de precios global con modelo asset-light",
@@ -427,6 +503,9 @@ const KNOWN_PROFILES: Record<string, Omit<AssetFundamentalProfile, "symbol">> = 
     qualityBonus: 7,
     idealDipMinPct: 7,
     idealDipMaxPct: 16,
+    dividendYieldPct: 3.2,
+    dividendGrowth5yPct: 5.5,
+    payoutFrequency: "TRIMESTRAL",
     investorRole: "Estabilidad en salud",
     growthDrivers: [
       "Foco puro en innovación farmacéutica y tecnología médica (MedTech)",
@@ -444,6 +523,9 @@ const KNOWN_PROFILES: Record<string, Omit<AssetFundamentalProfile, "symbol">> = 
     qualityBonus: 9,
     idealDipMinPct: 6,
     idealDipMaxPct: 15,
+    dividendYieldPct: 2.5,
+    dividendGrowth5yPct: 6.0,
+    payoutFrequency: "TRIMESTRAL",
     investorRole: "Ancla defensiva de cartera",
     growthDrivers: [
       "Marcas líderes esenciales en higiene y hogar con demanda inelástica",
@@ -461,6 +543,9 @@ const KNOWN_PROFILES: Record<string, Omit<AssetFundamentalProfile, "symbol">> = 
     qualityBonus: 10,
     idealDipMinPct: 8,
     idealDipMaxPct: 19,
+    dividendYieldPct: 2.3,
+    dividendGrowth5yPct: 6.5,
+    payoutFrequency: "TRIMESTRAL",
     investorRole: "Líder financiero de calidad",
     growthDrivers: [
       "Diversificación entre banca minorista, inversión y gestión patrimonial",
@@ -478,6 +563,9 @@ const KNOWN_PROFILES: Record<string, Omit<AssetFundamentalProfile, "symbol">> = 
     qualityBonus: 11,
     idealDipMinPct: 7,
     idealDipMaxPct: 18,
+    dividendYieldPct: 0.8,
+    dividendGrowth5yPct: 15.0,
+    payoutFrequency: "TRIMESTRAL",
     investorRole: "Peaje global compounder",
     growthDrivers: [
       "Migración secular del efectivo a pagos digitales en todo el mundo",
@@ -486,6 +574,248 @@ const KNOWN_PROFILES: Record<string, Omit<AssetFundamentalProfile, "symbol">> = 
     keyRisk: "Regulación de comisiones y redes locales de pago en tiempo real.",
     capabilitySummary:
       "Red global de pagos digitales con márgenes excepcionales que crece junto al consumo y la inflación mundial.",
+  },
+
+  // --- Dividendos & Renta Pasiva ---
+  O: {
+    companyName: "Realty Income",
+    sector: "REIT Renta Mensual",
+    assetClass: "STOCK",
+    qualityTier: "A+",
+    qualityBonus: 9,
+    idealDipMinPct: 8,
+    idealDipMaxPct: 20,
+    dividendYieldPct: 5.5,
+    dividendGrowth5yPct: 3.2,
+    payoutFrequency: "MENSUAL",
+    investorRole: "Renta mensual inmobiliaria",
+    growthDrivers: [
+      "Más de 15.000 propiedades comerciales con contratos triple-net a largo plazo",
+      "Más de 30 años pagando y subiendo dividendos todos los meses",
+    ],
+    keyRisk: "Sensibilidad del precio a tasas de interés altas de largo plazo.",
+    capabilitySummary:
+      "Conocida como 'The Monthly Dividend Company': líder mundial en REITs comerciales con pago mensual predecible.",
+  },
+  VYM: {
+    companyName: "Vanguard High Dividend",
+    sector: "Dividendos USA",
+    assetClass: "ETF",
+    qualityTier: "A+",
+    qualityBonus: 9,
+    idealDipMinPct: 6,
+    idealDipMaxPct: 16,
+    dividendYieldPct: 2.9,
+    dividendGrowth5yPct: 6.0,
+    payoutFrequency: "TRIMESTRAL",
+    investorRole: "Base amplia de dividendos",
+    growthDrivers: [
+      "Más de 500 empresas americanas pagadoras de dividendo superior al promedio",
+      "Comisión ultrabaja (0.06%) y fuerte diversificación sectorial",
+    ],
+    keyRisk: "Menor exposición a tecnología de hipercrecimiento.",
+    capabilitySummary:
+      "ETF diversificado de Vanguard ideal para cobrar dividendos crecientes con riesgo acotado.",
+  },
+  VIG: {
+    companyName: "Vanguard Div. Appreciation",
+    sector: "Dividendos Crecientes",
+    assetClass: "ETF",
+    qualityTier: "A+",
+    qualityBonus: 10,
+    idealDipMinPct: 6,
+    idealDipMaxPct: 16,
+    dividendYieldPct: 1.8,
+    dividendGrowth5yPct: 8.8,
+    payoutFrequency: "TRIMESTRAL",
+    investorRole: "Crecimiento del dividendo",
+    growthDrivers: [
+      "Solo incluye empresas con 10+ años seguidos aumentando dividendos",
+      "Equilibrio superior entre apreciación de capital y renta creciente",
+    ],
+    keyRisk: "Yield inicial más moderado que fondos de opciones o REITs.",
+    capabilitySummary:
+      "Selecciona las empresas americanas más consistentes en subir su dividendo año tras año.",
+  },
+  JEPI: {
+    companyName: "JPMorgan Equity Premium",
+    sector: "Renta Mensual Opciones",
+    assetClass: "ETF",
+    qualityTier: "A",
+    qualityBonus: 7,
+    idealDipMinPct: 5,
+    idealDipMaxPct: 14,
+    dividendYieldPct: 7.4,
+    dividendGrowth5yPct: 0,
+    payoutFrequency: "MENSUAL",
+    investorRole: "Flujo mensual defensivo",
+    growthDrivers: [
+      "Acciones defensivas del S&P 500 combinadas con venta cubierta de calls",
+      "Genera ingresos mensuales altos con menor volatilidad que el índice",
+    ],
+    keyRisk: "Limita parte de las subas bruscas en mercados alcistas explosivos.",
+    capabilitySummary:
+      "ETF institucional de JPMorgan pensado para generar flujo mensual atractivo amortiguando caídas del mercado.",
+  },
+  JEPQ: {
+    companyName: "JPMorgan Nasdaq Premium",
+    sector: "Renta Mensual Tech",
+    assetClass: "ETF",
+    qualityTier: "A",
+    qualityBonus: 6,
+    idealDipMinPct: 8,
+    idealDipMaxPct: 20,
+    dividendYieldPct: 9.6,
+    dividendGrowth5yPct: 0,
+    payoutFrequency: "MENSUAL",
+    investorRole: "Alto flujo mensual tech",
+    growthDrivers: [
+      "Exposición al Nasdaq-100 monetizando volatilidad tecnológica con opciones",
+      "Distribuciones mensuales elevadas mientras conserva exposición parcial al alza",
+    ],
+    keyRisk: "Distribuciones variables y caídas alineadas a correcciones tech.",
+    capabilitySummary:
+      "Combina empresas del Nasdaq-100 con estrategia de prima de opciones para pagar un dividendo mensual cercano al 9–10%.",
+  },
+  MAIN: {
+    companyName: "Main Street Capital",
+    sector: "BDC Renta Mensual",
+    assetClass: "STOCK",
+    qualityTier: "A",
+    qualityBonus: 7,
+    idealDipMinPct: 9,
+    idealDipMaxPct: 22,
+    dividendYieldPct: 6.4,
+    dividendGrowth5yPct: 4.5,
+    payoutFrequency: "MENSUAL",
+    investorRole: "Financiamiento pyme mensual",
+    growthDrivers: [
+      "Cartera diversificada de préstamos senior a empresas americanas rentables",
+      "Historial destacado de dividendos mensuales + pagos especiales",
+    ],
+    keyRisk: "Mayor riesgo crediticio y caída de precio durante recesiones.",
+    capabilitySummary:
+      "BDC líder administrada internamente con historial ejemplar de dividendos mensuales sostenibles.",
+  },
+  ARCC: {
+    companyName: "Ares Capital",
+    sector: "BDC Crédito Privado",
+    assetClass: "STOCK",
+    qualityTier: "A",
+    qualityBonus: 6,
+    idealDipMinPct: 9,
+    idealDipMaxPct: 22,
+    dividendYieldPct: 9.0,
+    dividendGrowth5yPct: 2.8,
+    payoutFrequency: "TRIMESTRAL",
+    investorRole: "Renta alta crédito privado",
+    growthDrivers: [
+      "El mayor BDC de EE.UU. respaldado por Ares Management en deuda senior",
+      "Tasa flotante que se beneficia en entornos de tasas moderadas/altas",
+    ],
+    keyRisk: "Aumento de impagos si hay una recesión económica prolongada.",
+    capabilitySummary:
+      "Referente en crédito privado estadounidense ofreciendo rendimientos anuales cercanos al 9%.",
+  },
+  MO: {
+    companyName: "Altria Group",
+    sector: "Consumo Alto Dividendo",
+    assetClass: "STOCK",
+    qualityTier: "A",
+    qualityBonus: 5,
+    idealDipMinPct: 8,
+    idealDipMaxPct: 20,
+    dividendYieldPct: 7.8,
+    dividendGrowth5yPct: 4.1,
+    payoutFrequency: "TRIMESTRAL",
+    investorRole: "Vaca lechera de dividendos",
+    growthDrivers: [
+      "Altos márgenes y poder de fijación de precios sosteniendo flujo de caja",
+      "Más de 50 años incrementando dividendos (Dividend King)",
+    ],
+    keyRisk: "Caída estructural en volumen de cigarrillos tradicionales y regulación.",
+    capabilitySummary:
+      "Empresa madura con generación de caja enorme destinada casi por completo a pagar un alto dividendo trimestral.",
+  },
+  QYLD: {
+    companyName: "Global X Nasdaq Covered",
+    sector: "Renta Extrema Opciones",
+    assetClass: "ETF",
+    qualityTier: "B",
+    qualityBonus: 1,
+    idealDipMinPct: 9,
+    idealDipMaxPct: 22,
+    dividendYieldPct: 11.8,
+    dividendGrowth5yPct: -1.5,
+    payoutFrequency: "MENSUAL",
+    investorRole: "Flujo extremo covered call",
+    growthDrivers: [
+      "Vende calls ATM sobre el Nasdaq-100 generando liquidez mensual máxima",
+      "Rinde más en mercados laterales con alta volatilidad",
+    ],
+    keyRisk: "Erosión gradual del capital (NAV) en rallys y recuperación lenta tras caídas.",
+    capabilitySummary:
+      "Maximiza el dividendo mensual sacrificando casi todo el crecimiento del capital; usar solo con conciencia del riesgo.",
+  },
+  XYLD: {
+    companyName: "Global X S&P Covered",
+    sector: "Renta Extrema Opciones",
+    assetClass: "ETF",
+    qualityTier: "B",
+    qualityBonus: 1,
+    idealDipMinPct: 8,
+    idealDipMaxPct: 20,
+    dividendYieldPct: 10.5,
+    dividendGrowth5yPct: -1.0,
+    payoutFrequency: "MENSUAL",
+    investorRole: "Flujo extremo S&P 500",
+    growthDrivers: [
+      "Generación agresiva de primas mensuales sobre el índice S&P 500",
+      "Ideal en escenarios laterales donde el índice no rompe máximos",
+    ],
+    keyRisk: "Riesgo de pérdida real de capital frente a mantener SPY/SCHD a largo plazo.",
+    capabilitySummary:
+      "Paga flujos mensuales de dos dígitos vendiendo el potencial alcista del S&P 500.",
+  },
+  AGNC: {
+    companyName: "AGNC Investment",
+    sector: "mREIT Apalancado",
+    assetClass: "STOCK",
+    qualityTier: "B",
+    qualityBonus: 0,
+    idealDipMinPct: 14,
+    idealDipMaxPct: 30,
+    dividendYieldPct: 14.2,
+    dividendGrowth5yPct: -3.0,
+    payoutFrequency: "MENSUAL",
+    investorRole: "Yield extremo apalancado",
+    growthDrivers: [
+      "Invierte en bonos hipotecarios agency con apalancamiento financiero",
+      "Dividendo mensual superior al 13%–14% en escenarios de curva normal",
+    ],
+    keyRisk: "Historial de recortes de dividendo y fuerte caída de NAV ante subas de tasas.",
+    capabilitySummary:
+      "Instrumento especulativo de altísimo dividendo mensual: solo apto para perfil extremista que acepta caídas severas de capital.",
+  },
+  PBR: {
+    companyName: "Petrobras ADR",
+    sector: "Energía Emergente",
+    assetClass: "STOCK",
+    qualityTier: "B",
+    qualityBonus: 1,
+    idealDipMinPct: 14,
+    idealDipMaxPct: 32,
+    dividendYieldPct: 13.5,
+    dividendGrowth5yPct: 0,
+    payoutFrequency: "TRIMESTRAL",
+    investorRole: "Yield extremo energético",
+    growthDrivers: [
+      "Yacimientos presal de bajo costo de extracción y enorme caja operativa",
+      "Capacidad de pagar dividendos extraordinarios cuando el crudo acompaña",
+    ],
+    keyRisk: "Riesgo político, estatal, cambiario y volatilidad extrema del petróleo.",
+    capabilitySummary:
+      "Energética estatal brasileña capaz de pagar dividendos enormes pero con alto riesgo político y cíclico.",
   },
 
   // --- ETFs de Índices & Dividendos ---
@@ -497,6 +827,9 @@ const KNOWN_PROFILES: Record<string, Omit<AssetFundamentalProfile, "symbol">> = 
     qualityBonus: 10,
     idealDipMinPct: 6,
     idealDipMaxPct: 16,
+    dividendYieldPct: 1.3,
+    dividendGrowth5yPct: 5.5,
+    payoutFrequency: "TRIMESTRAL",
     investorRole: "Columna vertebral del mercado",
     growthDrivers: [
       "Exposición directa a las 500 mayores empresas de EE.UU. auto-depurándose",
@@ -514,6 +847,9 @@ const KNOWN_PROFILES: Record<string, Omit<AssetFundamentalProfile, "symbol">> = 
     qualityBonus: 10,
     idealDipMinPct: 8,
     idealDipMaxPct: 20,
+    dividendYieldPct: 0.6,
+    dividendGrowth5yPct: 9.0,
+    payoutFrequency: "TRIMESTRAL",
     investorRole: "Motor de crecimiento diversificado",
     growthDrivers: [
       "Concentra las 100 líderes tecnológicas y de innovación de EE.UU.",
@@ -531,6 +867,9 @@ const KNOWN_PROFILES: Record<string, Omit<AssetFundamentalProfile, "symbol">> = 
     qualityBonus: 7,
     idealDipMinPct: 6,
     idealDipMaxPct: 15,
+    dividendYieldPct: 1.7,
+    dividendGrowth5yPct: 5.0,
+    payoutFrequency: "MENSUAL",
     investorRole: "Blue chips consolidadas",
     growthDrivers: [
       "30 empresas industriales, financieras y de consumo líderes",
@@ -548,6 +887,9 @@ const KNOWN_PROFILES: Record<string, Omit<AssetFundamentalProfile, "symbol">> = 
     qualityBonus: 5,
     idealDipMinPct: 10,
     idealDipMaxPct: 22,
+    dividendYieldPct: 1.4,
+    dividendGrowth5yPct: 3.0,
+    payoutFrequency: "TRIMESTRAL",
     investorRole: "Acelerador cíclico doméstico",
     growthDrivers: [
       "Alta sensibilidad positiva a ciclos de baja de tasas y crecimiento USA",
@@ -565,6 +907,9 @@ const KNOWN_PROFILES: Record<string, Omit<AssetFundamentalProfile, "symbol">> = 
     qualityBonus: 9,
     idealDipMinPct: 6,
     idealDipMaxPct: 15,
+    dividendYieldPct: 3.6,
+    dividendGrowth5yPct: 10.5,
+    payoutFrequency: "TRIMESTRAL",
     investorRole: "Renta y calidad de dividendos",
     growthDrivers: [
       "Filtro estricto de flujo de caja, ROE y sostenibilidad de dividendos",
@@ -584,6 +929,9 @@ const KNOWN_PROFILES: Record<string, Omit<AssetFundamentalProfile, "symbol">> = 
     qualityBonus: 8,
     idealDipMinPct: 1.5,
     idealDipMaxPct: 4,
+    dividendYieldPct: 4.3,
+    dividendGrowth5yPct: 0,
+    payoutFrequency: "MENSUAL",
     investorRole: "Reserva líquida de seguridad",
     growthDrivers: [
       "Pago mensual respaldado por deuda soberana de EE.UU. de corto plazo",
@@ -601,6 +949,9 @@ const KNOWN_PROFILES: Record<string, Omit<AssetFundamentalProfile, "symbol">> = 
     qualityBonus: 8,
     idealDipMinPct: 4,
     idealDipMaxPct: 10,
+    dividendYieldPct: 4.1,
+    dividendGrowth5yPct: 0,
+    payoutFrequency: "MENSUAL",
     investorRole: "Estabilizador macro de cartera",
     growthDrivers: [
       "Apreciación de precio si bajan las tasas de referencia de la Fed",
@@ -618,6 +969,9 @@ const KNOWN_PROFILES: Record<string, Omit<AssetFundamentalProfile, "symbol">> = 
     qualityBonus: 6,
     idealDipMinPct: 6,
     idealDipMaxPct: 16,
+    dividendYieldPct: 4.5,
+    dividendGrowth5yPct: 0,
+    payoutFrequency: "MENSUAL",
     investorRole: "Cobertura de duración larga",
     growthDrivers: [
       "Potente suba de capital en ciclos de recorte profundo de tasas",
@@ -635,6 +989,9 @@ const KNOWN_PROFILES: Record<string, Omit<AssetFundamentalProfile, "symbol">> = 
     qualityBonus: 8,
     idealDipMinPct: 3,
     idealDipMaxPct: 8,
+    dividendYieldPct: 4.4,
+    dividendGrowth5yPct: 0,
+    payoutFrequency: "MENSUAL",
     investorRole: "Base diversificada de renta fija",
     growthDrivers: [
       "Amplia canasta de Tesoros, hipotecarios y corporativos IG de EE.UU.",
@@ -652,6 +1009,9 @@ const KNOWN_PROFILES: Record<string, Omit<AssetFundamentalProfile, "symbol">> = 
     qualityBonus: 7,
     idealDipMinPct: 4,
     idealDipMaxPct: 10,
+    dividendYieldPct: 5.1,
+    dividendGrowth5yPct: 0,
+    payoutFrequency: "MENSUAL",
     investorRole: "Renta corporativa IG",
     growthDrivers: [
       "Mayor tasa que los bonos del Tesoro con empresas sólidas",
@@ -661,6 +1021,26 @@ const KNOWN_PROFILES: Record<string, Omit<AssetFundamentalProfile, "symbol">> = 
     capabilitySummary:
       "Deuda de empresas sólidas con grado de inversión: mayor tasa que el Tesoro con riesgo moderado.",
   },
+  HYG: {
+    companyName: "Bonos High Yield USA",
+    sector: "Renta Fija Alto Rendimiento",
+    assetClass: "BOND",
+    qualityTier: "A",
+    qualityBonus: 4,
+    idealDipMinPct: 5,
+    idealDipMaxPct: 14,
+    dividendYieldPct: 5.8,
+    dividendGrowth5yPct: 0,
+    payoutFrequency: "MENSUAL",
+    investorRole: "Renta fija de alto cupón",
+    growthDrivers: [
+      "Cupón mensual superior al grado de inversión con empresas corporativas USA",
+      "Menor duración frente a tasas largas que TLT",
+    ],
+    keyRisk: "Mayor caída que bonos del Tesoro si suben los impagos en recesión.",
+    capabilitySummary:
+      "ETF líder de bonos corporativos high yield para potenciar ingresos mensuales aceptando mayor riesgo de crédito.",
+  },
   TIP: {
     companyName: "Bonos Protegidos Inflación",
     sector: "TIPS USA",
@@ -669,6 +1049,9 @@ const KNOWN_PROFILES: Record<string, Omit<AssetFundamentalProfile, "symbol">> = 
     qualityBonus: 8,
     idealDipMinPct: 3,
     idealDipMaxPct: 8,
+    dividendYieldPct: 3.8,
+    dividendGrowth5yPct: 0,
+    payoutFrequency: "MENSUAL",
     investorRole: "Cobertura contra inflación",
     growthDrivers: [
       "Ajuste directo del capital por inflación CPI de EE.UU.",
@@ -686,6 +1069,9 @@ const KNOWN_PROFILES: Record<string, Omit<AssetFundamentalProfile, "symbol">> = 
     qualityBonus: 8,
     idealDipMinPct: 3,
     idealDipMaxPct: 8,
+    dividendYieldPct: 4.3,
+    dividendGrowth5yPct: 0,
+    payoutFrequency: "MENSUAL",
     investorRole: "Referencia institucional renta fija",
     growthDrivers: [
       "Estándar para carteras conservadoras y balanceadas 60/40",
@@ -705,6 +1091,9 @@ const KNOWN_PROFILES: Record<string, Omit<AssetFundamentalProfile, "symbol">> = 
     qualityBonus: 9,
     idealDipMinPct: 5,
     idealDipMaxPct: 14,
+    dividendYieldPct: 0,
+    dividendGrowth5yPct: 0,
+    payoutFrequency: "NINGUNO",
     investorRole: "Refugio patrimonial real",
     growthDrivers: [
       "Demanda sostenida de bancos centrales y protección ante deuda fiscal",
@@ -722,6 +1111,9 @@ const KNOWN_PROFILES: Record<string, Omit<AssetFundamentalProfile, "symbol">> = 
     qualityBonus: 5,
     idealDipMinPct: 9,
     idealDipMaxPct: 22,
+    dividendYieldPct: 0,
+    dividendGrowth5yPct: 0,
+    payoutFrequency: "NINGUNO",
     investorRole: "Cobertura + beta industrial",
     growthDrivers: [
       "Demanda creciente en paneles solares, electrónica y transición energética",
@@ -739,6 +1131,9 @@ const KNOWN_PROFILES: Record<string, Omit<AssetFundamentalProfile, "symbol">> = 
     qualityBonus: 5,
     idealDipMinPct: 9,
     idealDipMaxPct: 20,
+    dividendYieldPct: 0,
+    dividendGrowth5yPct: 0,
+    payoutFrequency: "NINGUNO",
     investorRole: "Insumo de electrificación e IA",
     growthDrivers: [
       "Cuello de botella en redes eléctricas, data centers y energías limpias",
@@ -756,6 +1151,9 @@ const KNOWN_PROFILES: Record<string, Omit<AssetFundamentalProfile, "symbol">> = 
     qualityBonus: 2,
     idealDipMinPct: 12,
     idealDipMaxPct: 25,
+    dividendYieldPct: 0,
+    dividendGrowth5yPct: 0,
+    payoutFrequency: "NINGUNO",
     investorRole: "Cobertura energética cíclica",
     growthDrivers: [
       "Protección ante shocks geopolíticos o inflacionarios de oferta",
@@ -773,6 +1171,9 @@ const KNOWN_PROFILES: Record<string, Omit<AssetFundamentalProfile, "symbol">> = 
     qualityBonus: 2,
     idealDipMinPct: 12,
     idealDipMaxPct: 25,
+    dividendYieldPct: 0,
+    dividendGrowth5yPct: 0,
+    payoutFrequency: "NINGUNO",
     investorRole: "Cobertura energética global",
     growthDrivers: [
       "Referencia internacional del crudo sensible a restricciones de oferta",
@@ -790,6 +1191,9 @@ const KNOWN_PROFILES: Record<string, Omit<AssetFundamentalProfile, "symbol">> = 
     qualityBonus: 0,
     idealDipMinPct: 18,
     idealDipMaxPct: 38,
+    dividendYieldPct: 0,
+    dividendGrowth5yPct: 0,
+    payoutFrequency: "NINGUNO",
     investorRole: "Táctica estacional extrema",
     growthDrivers: [
       "Exportaciones de GNL y mayor consumo eléctrico de data centers",
@@ -809,6 +1213,9 @@ const KNOWN_PROFILES: Record<string, Omit<AssetFundamentalProfile, "symbol">> = 
     qualityBonus: 9,
     idealDipMinPct: 14,
     idealDipMaxPct: 32,
+    dividendYieldPct: 0,
+    dividendGrowth5yPct: 0,
+    payoutFrequency: "NINGUNO",
     investorRole: "Reserva digital asimétrica",
     growthDrivers: [
       "Oferta fija de 21M y creciente adopción institucional vía ETFs spot",
@@ -826,6 +1233,9 @@ const KNOWN_PROFILES: Record<string, Omit<AssetFundamentalProfile, "symbol">> = 
     qualityBonus: 6,
     idealDipMinPct: 16,
     idealDipMaxPct: 36,
+    dividendYieldPct: 0,
+    dividendGrowth5yPct: 0,
+    payoutFrequency: "NINGUNO",
     investorRole: "Infraestructura cripto líder",
     growthDrivers: [
       "Ecosistema dominante en stablecoins, DeFi y tokenización RWA",
@@ -843,6 +1253,9 @@ const KNOWN_PROFILES: Record<string, Omit<AssetFundamentalProfile, "symbol">> = 
     qualityBonus: 5,
     idealDipMinPct: 18,
     idealDipMaxPct: 38,
+    dividendYieldPct: 0,
+    dividendGrowth5yPct: 0,
+    payoutFrequency: "NINGUNO",
     investorRole: "Crecimiento cripto de alta beta",
     growthDrivers: [
       "Alta velocidad y costos mínimos atrayendo volumen minorista y DeFi",
@@ -860,6 +1273,9 @@ const KNOWN_PROFILES: Record<string, Omit<AssetFundamentalProfile, "symbol">> = 
     qualityBonus: 4,
     idealDipMinPct: 14,
     idealDipMaxPct: 30,
+    dividendYieldPct: 0,
+    dividendGrowth5yPct: 0,
+    payoutFrequency: "NINGUNO",
     investorRole: "Ecosistema exchange & L1",
     growthDrivers: [
       "Utilidad directa en Binance y actividad sostenida en BNB Chain",
@@ -892,6 +1308,9 @@ export function getAssetProfile(
       qualityBonus: 7,
       idealDipMinPct: 3,
       idealDipMaxPct: 9,
+      dividendYieldPct: 4.0,
+      dividendGrowth5yPct: 0,
+      payoutFrequency: "MENSUAL",
       investorRole: "Estabilizador defensivo",
       growthDrivers: [
         "Cobro periódico de cupón con menor volatilidad que acciones",
@@ -912,6 +1331,9 @@ export function getAssetProfile(
       qualityBonus: 7,
       idealDipMinPct: 7,
       idealDipMaxPct: 18,
+      dividendYieldPct: 1.5,
+      dividendGrowth5yPct: 5.0,
+      payoutFrequency: "TRIMESTRAL",
       investorRole: "Base diversificada de largo plazo",
       growthDrivers: [
         "Diversificación instantánea que reduce el riesgo de una empresa aislada",
@@ -932,6 +1354,9 @@ export function getAssetProfile(
       qualityBonus: 2,
       idealDipMinPct: 18,
       idealDipMaxPct: 40,
+      dividendYieldPct: 0,
+      dividendGrowth5yPct: 0,
+      payoutFrequency: "NINGUNO",
       investorRole: "Posición asimétrica de riesgo",
       growthDrivers: [
         "Exposición opcional al crecimiento del ecosistema cripto",
@@ -952,6 +1377,9 @@ export function getAssetProfile(
       qualityBonus: 3,
       idealDipMinPct: 10,
       idealDipMaxPct: 22,
+      dividendYieldPct: 0,
+      dividendGrowth5yPct: 0,
+      payoutFrequency: "NINGUNO",
       investorRole: "Cobertura real inflacionaria",
       growthDrivers: [
         "Baja correlación con acciones tecnológicas en entornos de inflación",
@@ -972,6 +1400,9 @@ export function getAssetProfile(
     qualityBonus: 4,
     idealDipMinPct: 10,
     idealDipMaxPct: 24,
+    dividendYieldPct: 0.8,
+    dividendGrowth5yPct: 3.0,
+    payoutFrequency: "TRIMESTRAL",
     investorRole: "Acción individual selectiva",
     growthDrivers: [
       "Potencial de crecimiento operativo e innovación en su industria",

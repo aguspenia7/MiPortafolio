@@ -19,6 +19,8 @@ export interface Candle {
   low: number;
   close: number;
   volume: number;
+  /** Unadjusted closing price before dividend/coupon adjustment (1d Total Return) */
+  rawClose?: number;
 }
 
 export interface HistoricalCandlesResponse {

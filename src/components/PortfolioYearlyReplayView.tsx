@@ -153,6 +153,15 @@ export function PortfolioYearlyReplayView({
                 </span>
               </div>
 
+              {s.dividendReturnPct >= 0.05 && (
+                <div className="mt-1.5 font-mono text-[10.5px] tabular-nums text-[var(--text-secondary)]">
+                  Precio {fmtSignedPct(s.priceReturnPct)} ·{" "}
+                  <span className="font-medium text-[var(--positive)]">
+                    Div. +{s.dividendReturnPct.toFixed(1)}% ({fmtUsd(s.dividendReturnUsd)})
+                  </span>
+                </div>
+              )}
+
               <div className="mt-4 grid grid-cols-3 gap-3 border-t border-[var(--border-subtle)] pt-3 font-mono text-[11px] tabular-nums">
                 <div>
                   <div className="font-sans text-[10px] text-[var(--text-muted)]">
@@ -219,6 +228,9 @@ export function PortfolioYearlyReplayView({
             </p>
           </div>
           <span className="font-mono text-xs text-[var(--text-muted)]">
+            {sim.strategy.dividendReturnPct >= 0.05
+              ? `Precio ${fmtSignedPct(sim.strategy.priceReturnPct)} · Div. +${sim.strategy.dividendReturnPct.toFixed(1)}% · `
+              : ""}
             PF {sim.strategy.profitFactor >= 999 ? "∞" : sim.strategy.profitFactor.toFixed(2)} ·
             Liquidez prom. {sim.strategy.avgCashPct.toFixed(0)}%
           </span>

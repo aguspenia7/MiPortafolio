@@ -26,6 +26,7 @@ interface PortfoliosHubPanelProps {
   backfillingAnnual?: boolean;
   onSelectPortfolio: (accountId: string, opts?: { openHistoryYear?: number }) => void;
   onOpenBuilder: () => void;
+  onOpenDividends?: () => void;
   onRebalanceNow: () => Promise<void>;
   onDeleteCustom: (accountId: string) => Promise<void>;
 }
@@ -92,6 +93,7 @@ export function PortfoliosHubPanel({
   backfillingAnnual = false,
   onSelectPortfolio,
   onOpenBuilder,
+  onOpenDividends,
   onRebalanceNow,
   onDeleteCustom,
 }: PortfoliosHubPanelProps) {
@@ -194,6 +196,16 @@ export function PortfoliosHubPanel({
             <Plus className="h-4 w-4" />
             Armar mi Cartera
           </button>
+
+          {onOpenDividends && (
+            <button
+              type="button"
+              onClick={onOpenDividends}
+              className="inline-flex h-10 items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-4 text-xs font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)]"
+            >
+              Calculadora de Dividendos
+            </button>
+          )}
 
           <button
             type="button"

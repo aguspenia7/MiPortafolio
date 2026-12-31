@@ -77,6 +77,9 @@ export function normalizeCandles(raw: Candle[]): Candle[] {
       low: c.low,
       close: c.close,
       volume: Number.isFinite(c.volume) && c.volume >= 0 ? c.volume : 0,
+      ...(typeof c.rawClose === "number" && Number.isFinite(c.rawClose) && c.rawClose > 0
+        ? { rawClose: c.rawClose }
+        : {}),
     });
   }
 
@@ -133,6 +136,9 @@ interface YahooRestChartResponse {
           close?: Array<number | null>;
           volume?: Array<number | null>;
         }>;
+        adjclose?: Array<{
+          adjclose?: Array<number | null>;
+        }>;
       };
     }>;
     error?: { description?: string } | null;
@@ -163,6 +169,7 @@ async function fetchViaYahooFinance2(
         high?: number | null;
         low?: number | null;
         close?: number | null;
+        adjclose?: number | null;
         volume?: number | null;
       }>;
     }>;
@@ -196,12 +203,24 @@ async function fetchViaYahooFinance2(
     ) {
       continue;
     }
+    const adj = q.adjclose;
+    const useAdj =
+      interval === "1d" &&
+      typeof adj === "number" &&
+      Number.isFinite(adj) &&
+      adj > 0 &&
+      q.close > 0;
+    const factor = useAdj ? adj / q.close : 1;
+    const validFactor =
+      useAdj && Number.isFinite(factor) && factor > 0.15 && factor <= 1.05;
+
     raw.push({
       time: Math.floor(q.date.getTime() / 1000),
-      open: q.open,
-      high: q.high,
-      low: q.low,
-      close: q.close,
+      open: validFactor ? q.open * factor : q.open,
+      high: validFactor ? q.high * factor : q.high,
+      low: validFactor ? q.low * factor : q.low,
+      close: validFactor ? adj : q.close,
+      rawClose: q.close,
       volume: typeof q.volume === "number" ? q.volume : 0,
     });
   }
@@ -250,6 +269,7 @@ async function fetchViaYahooRest(
       const lows = quote.low ?? [];
       const closes = quote.close ?? [];
       const volumes = quote.volume ?? [];
+      const adjCloses = item?.indicators?.adjclose?.[0]?.adjclose ?? [];
 
       const raw: Candle[] = [];
       for (let i = 0; i < timestamps.length; i++) {
@@ -259,6 +279,7 @@ async function fetchViaYahooRest(
         const l = lows[i];
         const c = closes[i];
         const v = volumes[i];
+        const adj = adjCloses[i];
 
         if (
           typeof t !== "number" ||
@@ -269,12 +290,23 @@ async function fetchViaYahooRest(
         ) {
           continue;
         }
+        const useAdj =
+          interval === "1d" &&
+          typeof adj === "number" &&
+          Number.isFinite(adj) &&
+          adj > 0 &&
+          c > 0;
+        const factor = useAdj ? adj / c : 1;
+        const validFactor =
+          useAdj && Number.isFinite(factor) && factor > 0.15 && factor <= 1.05;
+
         raw.push({
           time: t,
-          open: o,
-          high: h,
-          low: l,
-          close: c,
+          open: validFactor ? o * factor : o,
+          high: validFactor ? h * factor : h,
+          low: validFactor ? l * factor : l,
+          close: validFactor ? adj : c,
+          rawClose: c,
           volume: typeof v === "number" ? v : 0,
         });
       }

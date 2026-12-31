@@ -74,7 +74,7 @@ export function PortfolioSimulationView({
           </h3>
           <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
             {simulation.fromDate} → {simulation.toDate} · {simulation.assetsSimulated.length}{" "}
-            activos · {simulation.tradingDays} ruedas diarias · Cero look-ahead bias
+            activos · {simulation.tradingDays} ruedas diarias · Total Return (precio + dividendos/cupones)
           </p>
         </div>
 
@@ -119,7 +119,11 @@ export function PortfolioSimulationView({
           label="Siguiendo Oportunidades"
           value={fmtSignedPct(strategy.netReturnPct)}
           valueCls={strategy.netReturnPct >= 0 ? "text-[var(--positive)]" : "text-[var(--negative)]"}
-          sub={`${fmtUsd(strategy.finalEquity)} · CAGR ${fmtSignedPct(strategy.cagrPct)}`}
+          sub={
+            strategy.dividendReturnPct >= 0.05
+              ? `Precio ${fmtSignedPct(strategy.priceReturnPct)} · Div. +${strategy.dividendReturnPct.toFixed(2)}% (${fmtUsd(strategy.dividendReturnUsd)})`
+              : `${fmtUsd(strategy.finalEquity)} · CAGR ${fmtSignedPct(strategy.cagrPct)}`
+          }
         />
         <KpiCard
           label="Buy & Hold (todo el día 1)"

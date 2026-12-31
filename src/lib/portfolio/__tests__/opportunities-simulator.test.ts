@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { classifyAssetType, getAnnualReplayYears } from "@/lib/paper/presets";
+import { calculateDividendProjection } from "@/lib/portfolio/dividends";
 import { analyzeAssetOpportunity } from "@/lib/portfolio/opportunities";
 import {
   simulateCalendarYears,
@@ -396,5 +397,131 @@ describe("Multi-year causal portfolio simulator", () => {
         0,
       );
     expect(reconstructedEquity).toBeCloseTo(lastPt.strategyEquity, 1);
+  });
+
+  it("attributes dividend/coupon return accurately from Total Return (adjclose) vs rawClose", () => {
+    const startSec = Math.floor(Date.UTC(2024, 0, 1) / 1000);
+    // Flat rawClose ($100) with ~4.5% annualized dividend/coupon accumulation in adjclose (`close`)
+    const bndCandles: Candle[] = [];
+    for (let i = 0; i < 730; i++) {
+      const yrsElapsed = i / 365;
+      const adjFactor = Math.pow(1.045, yrsElapsed);
+      const raw = 100 + Math.sin(i / 25) * 0.4;
+      const adj = raw * adjFactor;
+      bndCandles.push({
+        time: startSec + i * 86_400,
+        open: adj,
+        high: adj * 1.003,
+        low: adj * 0.997,
+        close: adj,
+        rawClose: raw,
+        volume: 5_000_000,
+      });
+    }
+
+    const [rep2025] = simulateCalendarYears({
+      assets: [{ symbol: "BND", market: "USA", candles: bndCandles }],
+      years: [2025],
+      initialCapital: 10000,
+      investorStrategy: "INCOME_BONDS",
+      riskProfile: "CONSERVADOR",
+      minCashReservePct: 15,
+      allocationPct: 25,
+      maxOpenPositions: 4,
+      feePct: 0.1,
+    });
+
+    const s = rep2025.simulation.strategy;
+    expect(s.dividendReturnPct).toBeGreaterThan(2.5);
+    expect(s.netReturnPct).toBeCloseTo(s.priceReturnPct + s.dividendReturnPct, 1);
+    expect(s.netReturnPct).toBeGreaterThan(s.priceReturnPct);
+  });
+
+  it("protects conservative mixed 60/40 portfolios from falling knives and gives equity proper weight", () => {
+    const startSec = Math.floor(Date.UTC(2024, 0, 1) / 1000);
+    const makePath = (start: number, driftPerDay: number, phase = 0): Candle[] => {
+      const out: Candle[] = [];
+      let base = start;
+      for (let i = 0; i < 730; i++) {
+        // Crash BTC only during 2025; add realistic daily oscillations so RSI stays natural (~50-62)
+        const step = driftPerDay < 0 && i < 366 ? 0.0004 : driftPerDay;
+        base = Math.max(10, base * (1 + step));
+        const wave = Math.sin((i + phase) / 7) * 0.018 + Math.cos((i + phase) / 3) * 0.009;
+        const px = Math.max(10, base * (1 + wave));
+        const prev = i > 0 ? out[i - 1].close : px;
+        out.push({
+          time: startSec + i * 86_400,
+          open: prev,
+          high: Math.max(prev, px) * 1.006,
+          low: Math.min(prev, px) * 0.994,
+          close: px,
+          volume: 10_000_000,
+        });
+      }
+      return out;
+    };
+
+    const [rep2025] = simulateCalendarYears({
+      assets: [
+        { symbol: "SPY", market: "USA", candles: makePath(500, 0.00045, 1) },
+        { symbol: "QQQ", market: "USA", candles: makePath(420, 0.00055, 3) },
+        { symbol: "TLT", market: "USA", candles: makePath(95, 0.00005, 5) },
+        { symbol: "IEF", market: "USA", candles: makePath(95, 0.00005, 7) },
+        { symbol: "BND", market: "USA", candles: makePath(72, 0.00005, 9) },
+        { symbol: "BTCUSDT", market: "CRYPTO", candles: makePath(85000, -0.0022, 11) },
+      ],
+      years: [2025],
+      initialCapital: 10000,
+      investorStrategy: "DALIO_ALL_WEATHER",
+      riskProfile: "CONSERVADOR",
+      minCashReservePct: 25,
+      allocationPct: 16,
+      maxOpenPositions: 6,
+      feePct: 0.1,
+    });
+
+    const trades = rep2025.simulation.trades;
+    const eqInvested = trades
+      .filter((t) => t.symbol === "SPY" || t.symbol === "QQQ")
+      .reduce((a, t) => a + t.investedUsd, 0);
+    const btcInvested = trades
+      .filter((t) => t.symbol === "BTCUSDT")
+      .reduce((a, t) => a + t.investedUsd, 0);
+
+    // Equity must receive proper institutional weight (>40% of capital), not get drowned by bonds
+    expect(eqInvested).toBeGreaterThan(4000);
+    // Conservative portfolio must cap crashing crypto cleanly (<= 12.5%)
+    expect(btcInvested).toBeLessThanOrEqual(1250);
+    // Conservative cash floor must stay protected (>= 10%)
+    const minCashPct = Math.min(...rep2025.simulation.equityCurve.map((p) => p.cashPct));
+    expect(minCashPct).toBeGreaterThanOrEqual(10);
+  });
+});
+
+describe("Dividend living calculator (Vivir de Dividendos)", () => {
+  it("orders yields from Conservative -> Extreme and computes $100k annual/monthly/tax/DRIP math", () => {
+    const cons = calculateDividendProjection({ capitalUsd: 100000, profileId: "CONSERVADOR", taxWithholdingPct: 0 });
+    const bal = calculateDividendProjection({ capitalUsd: 100000, profileId: "EQUILIBRADO", taxWithholdingPct: 0 });
+    const high = calculateDividendProjection({ capitalUsd: 100000, profileId: "RENTA_ALTA", taxWithholdingPct: 0 });
+    const ext = calculateDividendProjection({ capitalUsd: 100000, profileId: "EXTREMISTA", taxWithholdingPct: 0 });
+
+    expect(cons.weightedGrossYieldPct).toBeLessThan(bal.weightedGrossYieldPct);
+    expect(bal.weightedGrossYieldPct).toBeLessThan(high.weightedGrossYieldPct);
+    expect(high.weightedGrossYieldPct).toBeLessThan(ext.weightedGrossYieldPct);
+    expect(ext.profile.riskWarning).toBeTruthy();
+
+    expect(bal.annualGrossUsd).toBeCloseTo(bal.capitalUsd * (bal.weightedGrossYieldPct / 100), 1);
+    expect(bal.monthlyNetUsd).toBeCloseTo(bal.annualNetUsd / 12, 1);
+
+    const balTaxed = calculateDividendProjection({
+      capitalUsd: 100000,
+      profileId: "EQUILIBRADO",
+      taxWithholdingPct: 30,
+    });
+    expect(balTaxed.annualNetUsd).toBeCloseTo(bal.annualGrossUsd * 0.7, 1);
+
+    expect(cons.projection).toHaveLength(10);
+    expect(cons.projection[9].annualDivWithDrip).toBeGreaterThan(cons.projection[0].annualDivWithDrip);
+    expect(cons.projection[9].annualDivWithDrip).toBeGreaterThan(cons.projection[9].annualDivNoDrip);
   });
 });

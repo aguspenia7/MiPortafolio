@@ -677,6 +677,7 @@ export async function runAutonomousPortfoliosEngine(
 export interface InstitutionalAssetEvalInput {
   symbol: string;
   market: MarketType;
+  assetClass?: "BOND" | "ETF" | "STOCK" | "COMMODITY" | "CRYPTO";
   qualityTier: QualityTier;
   idealDipMinPct: number;
   currentPrice: number;
@@ -734,6 +735,8 @@ export function decideInstitutionalLiveActions(input: {
   equityUsd: number;
   peakEquityUsd: number;
   minCashReservePct: number;
+  riskProfile?: string;
+  investorStrategy?: string;
   openPositions: InstitutionalOpenPositionView[];
   evals: InstitutionalAssetEvalInput[];
   lastCoreBuyAtMs?: number;
@@ -747,6 +750,8 @@ export function decideInstitutionalLiveActions(input: {
     equityUsd,
     peakEquityUsd,
     minCashReservePct,
+    riskProfile = "MODERADO",
+    investorStrategy = "BALANCED_QUANT",
     openPositions,
     evals,
     lastCoreBuyAtMs = 0,
@@ -775,16 +780,25 @@ export function decideInstitutionalLiveActions(input: {
 
   const tacticalReservePct = Math.max(12, Math.min(30, minCashReservePct || 18));
   const coreTargetPct = 100 - tacticalReservePct;
+  const isConservative = riskProfile === "CONSERVADOR";
+  const emergencyFloorPct = isConservative
+    ? Math.max(8, Math.round(tacticalReservePct * 0.45))
+    : riskProfile === "MODERADO"
+      ? 5
+      : 3;
+  const hasEquityBucket = evals.some(
+    (e) => (e.assetClass ?? "STOCK") === "STOCK" || (e.assetClass ?? "STOCK") === "ETF",
+  );
   const maxSingleCoreWeightPct =
     totalAssets === 1
       ? coreTargetPct
       : totalAssets <= 3
         ? Math.min(50, coreTargetPct / totalAssets + 14)
-        : Math.min(34, coreTargetPct / coreHoldingsCount + 8);
+        : Math.min(36, coreTargetPct / coreHoldingsCount + 14);
   const hardSingleMaxPct = totalAssets === 1 ? 97 : totalAssets <= 3 ? 65 : 42;
 
   const reserveFloorUsd = equityUsd * (tacticalReservePct / 100);
-  const emergencyFloorUsd = equityUsd * 0.03;
+  const emergencyFloorUsd = equityUsd * (emergencyFloorPct / 100);
   const portfolioDdPct =
     peakEquityUsd > 0 ? ((peakEquityUsd - equityUsd) / peakEquityUsd) * 100 : 0;
 
@@ -924,15 +938,21 @@ export function decideInstitutionalLiveActions(input: {
     }
   }
 
-  // 3A) REAL DIP DEPLOYMENT: unlock tactical reserve down to 3% ONLY on genuine market dips or >=10% DD
+  // 3A) REAL DIP DEPLOYMENT: unlock tactical reserve down to emergency floor ONLY on genuine healthy dips
   if (opens.length === 0) {
     const dipCandidates = evals
       .filter((e) => {
         if (soldSymbols.has(e.symbol.toUpperCase())) return false;
         if (e.qualityTier === "B") return false;
+        const ac = e.assetClass ?? "STOCK";
+        const isAltInConservative =
+          isConservative && hasEquityBucket && (ac === "CRYPTO" || ac === "COMMODITY");
+        const maxAssetCapPct = isAltInConservative ? 12 : hardSingleMaxPct;
+
         const triggeredDip =
           e.evaluation.isRealMarketDip ||
           (portfolioDdPct >= 10 &&
+            e.evaluation.aboveEma200 &&
             (e.rsi14 <= 48 ||
               e.evaluation.drawdownFrom52wHighPct >= e.idealDipMinPct * 0.75));
         if (!triggeredDip) return false;
@@ -943,7 +963,7 @@ export function decideInstitutionalLiveActions(input: {
           const weightPct = (markVal(existing) / equityUsd) * 100;
           return (
             daysSinceLastBuy >= 15 &&
-            weightPct < hardSingleMaxPct &&
+            weightPct < maxAssetCapPct &&
             e.currentPrice <= existing.avgEntryPrice * 0.98
           );
         }
@@ -958,11 +978,17 @@ export function decideInstitutionalLiveActions(input: {
 
     if (dipCandidates.length > 0 && simulatedCash > emergencyFloorUsd + 80) {
       const top = dipCandidates[0];
+      const topAc = top.assetClass ?? "STOCK";
+      const isAltInConservative =
+        isConservative && hasEquityBucket && (topAc === "CRYPTO" || topAc === "COMMODITY");
+      const maxAssetCapPct = isAltInConservative ? 12 : hardSingleMaxPct;
       const existing = openBySym.get(top.symbol.toUpperCase());
       const curWeightUsd = existing ? markVal(existing) : 0;
-      const roomUsd = Math.max(0, equityUsd * (hardSingleMaxPct / 100) - curWeightUsd);
+      const roomUsd = Math.max(0, equityUsd * (maxAssetCapPct / 100) - curWeightUsd);
       const tranchePct =
-        totalAssets === 1 ? 30 : Math.min(18, Math.max(8, tacticalReservePct * 0.6));
+        totalAssets === 1
+          ? 30
+          : Math.min(isAltInConservative ? 10 : 18, Math.max(8, tacticalReservePct * 0.6));
       const allocUsd =
         Math.round(
           Math.min(
@@ -979,7 +1005,7 @@ export function decideInstitutionalLiveActions(input: {
           entryPrice: top.currentPrice,
           liveVenue: top.liveVenue,
           allocatedUsd: allocUsd,
-          minCashFloorPct: 3,
+          minCashFloorPct: emergencyFloorPct,
           compounderScore: top.evaluation.compounderScore,
           reason: existing
             ? `Acumulación en caída real (-${top.evaluation.drawdownFrom52wHighPct.toFixed(0)}% máx. 52s)`
@@ -1012,18 +1038,65 @@ export function decideInstitutionalLiveActions(input: {
     }
 
     if (coreLeaders.length > 0) {
-      const weights = coreLeaders.map((e) => {
-        const qFactor = e.qualityTier === "A+" ? 1.2 : e.qualityTier === "A" ? 1.0 : 0.75;
-        const volFactor = 1 / Math.sqrt(Math.max(8, e.evaluation.annualizedVolPct));
-        return qFactor * volFactor;
-      });
-      const weightSum = weights.reduce((a, b) => a + b, 0) || 1;
+      const bucketOf = (e: InstitutionalAssetEvalInput): "EQUITY" | "BOND" | "ALT" => {
+        const ac = e.assetClass ?? "STOCK";
+        if (ac === "BOND") return "BOND";
+        if (ac === "COMMODITY" || ac === "CRYPTO") return "ALT";
+        return "EQUITY";
+      };
+      const buckets = new Set(coreLeaders.map(bucketOf));
+      let targetSharesPct: number[];
+
+      if (buckets.size === 1) {
+        const weights = coreLeaders.map((e) => {
+          const qFactor = e.qualityTier === "A+" ? 1.2 : e.qualityTier === "A" ? 1.0 : 0.75;
+          const volFactor = 1 / Math.sqrt(Math.max(8, e.evaluation.annualizedVolPct));
+          return qFactor * volFactor;
+        });
+        const weightSum = weights.reduce((a, b) => a + b, 0) || 1;
+        targetSharesPct = weights.map((w) => (w / weightSum) * coreTargetPct);
+      } else {
+        let baseBucketPct: Record<"EQUITY" | "BOND" | "ALT", number>;
+        if (investorStrategy === "ANTONACCI_MOMENTUM") {
+          const eqLeaders = coreLeaders.filter((l) => bucketOf(l) === "EQUITY");
+          const eqHealthy =
+            eqLeaders.length > 0 &&
+            eqLeaders.filter((l) => l.evaluation.aboveEma200 && l.evaluation.ret126dPct > 0)
+              .length >= Math.ceil(eqLeaders.length / 2);
+          baseBucketPct = eqHealthy
+            ? { EQUITY: 0.75, BOND: 0.2, ALT: 0.05 }
+            : { EQUITY: 0.25, BOND: 0.7, ALT: 0.05 };
+        } else if (investorStrategy === "DALIO_ALL_WEATHER" || isConservative) {
+          baseBucketPct = { EQUITY: 0.6, BOND: 0.3, ALT: 0.1 };
+        } else {
+          baseBucketPct = { EQUITY: 0.75, BOND: 0.15, ALT: 0.1 };
+        }
+        let presentSum = 0;
+        for (const b of buckets) presentSum += baseBucketPct[b];
+        if (presentSum <= 0) presentSum = 1;
+        const rawByBucket = { EQUITY: 0, BOND: 0, ALT: 0 };
+        const itemRaw = coreLeaders.map((e) => {
+          const qFactor = e.qualityTier === "A+" ? 1.2 : e.qualityTier === "A" ? 1.0 : 0.75;
+          const val = (Math.max(20, e.evaluation.compounderScore) * qFactor) / Math.sqrt(Math.max(8, e.evaluation.annualizedVolPct));
+          rawByBucket[bucketOf(e)] += val;
+          return val;
+        });
+        targetSharesPct = coreLeaders.map((e, idx) => {
+          const b = bucketOf(e);
+          return (itemRaw[idx] / (rawByBucket[b] || 1)) * ((baseBucketPct[b] / presentSum) * coreTargetPct);
+        });
+      }
 
       let bestTarget: { evInput: InstitutionalAssetEvalInput; deficitUsd: number } | null = null;
       for (let k = 0; k < coreLeaders.length; k++) {
         const evInput = coreLeaders[k];
-        const rawSharePct = (weights[k] / weightSum) * coreTargetPct;
-        const cappedSharePct = Math.min(maxSingleCoreWeightPct, rawSharePct);
+        const ac = evInput.assetClass ?? "STOCK";
+        const isAltInConservative =
+          isConservative && hasEquityBucket && (ac === "CRYPTO" || ac === "COMMODITY");
+        const cappedSharePct = Math.min(
+          isAltInConservative ? 12 : maxSingleCoreWeightPct,
+          targetSharesPct[k],
+        );
         const targetUsd = equityUsd * (cappedSharePct / 100);
         const existing = openBySym.get(evInput.symbol.toUpperCase());
         const heldUsd = existing ? markVal(existing) : 0;
@@ -1231,6 +1304,7 @@ export async function runInstitutionalLiveEngine(targetAccountId?: string): Prom
         evals.push({
           symbol: sym,
           market: d.market,
+          assetClass: profile.assetClass,
           qualityTier: profile.qualityTier,
           idealDipMinPct: profile.idealDipMinPct,
           currentPrice: livePrice,
@@ -1247,6 +1321,8 @@ export async function runInstitutionalLiveEngine(targetAccountId?: string): Prom
         equityUsd,
         peakEquityUsd,
         minCashReservePct: acc.minCashReservePct ?? 20,
+        riskProfile: acc.riskProfile,
+        investorStrategy: acc.investorStrategy,
         openPositions: openRows.map((p) => ({
           id: p.id,
           symbol: p.symbol,

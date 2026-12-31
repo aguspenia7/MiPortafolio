@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { ChartAuditModal } from "@/components/ChartAuditModal";
+import { DividendCalculatorPanel } from "@/components/DividendCalculatorPanel";
 import { MethodologyModal } from "@/components/MethodologyModal";
 import { PaperPortfolioPanel } from "@/components/PaperPortfolioPanel";
 import { PortfolioBuilderModal } from "@/components/PortfolioBuilderModal";
@@ -27,7 +28,7 @@ import type { AssetOpportunityAnalysis } from "@/lib/portfolio/opportunities";
 import { RadarSignal } from "@/lib/radar/evaluator";
 import { Candle, MarketType } from "@/lib/types";
 
-type AppView = "PORTFOLIOS" | "PORTFOLIO" | "RADAR";
+type AppView = "PORTFOLIOS" | "PORTFOLIO" | "DIVIDENDS" | "RADAR";
 
 export function BacktestStudioClient() {
   const [view, setView] = useState<AppView>("PORTFOLIOS");
@@ -527,6 +528,12 @@ export function BacktestStudioClient() {
                 Mi Cartera
               </NavTab>
               <NavTab
+                active={view === "DIVIDENDS"}
+                onClick={() => setView("DIVIDENDS")}
+              >
+                Vivir de Dividendos
+              </NavTab>
+              <NavTab
                 active={view === "RADAR"}
                 onClick={() => setView("RADAR")}
                 badge={activeSignals.length > 0 ? activeSignals.length : undefined}
@@ -610,6 +617,13 @@ export function BacktestStudioClient() {
           </NavTab>
           <NavTab
             mobile
+            active={view === "DIVIDENDS"}
+            onClick={() => setView("DIVIDENDS")}
+          >
+            Dividendos
+          </NavTab>
+          <NavTab
+            mobile
             active={view === "RADAR"}
             onClick={() => setView("RADAR")}
           >
@@ -656,9 +670,14 @@ export function BacktestStudioClient() {
             backfillingAnnual={backfillingAnnual}
             onSelectPortfolio={handleSelectPortfolio}
             onOpenBuilder={() => setShowBuilderModal(true)}
+            onOpenDividends={() => setView("DIVIDENDS")}
             onRebalanceNow={handleRebalanceAll}
             onDeleteCustom={handleDeleteCustom}
           />
+        )}
+
+        {view === "DIVIDENDS" && (
+          <DividendCalculatorPanel onCreated={handlePortfolioCreated} />
         )}
 
         {view === "PORTFOLIO" && (
@@ -697,6 +716,10 @@ export function BacktestStudioClient() {
         open={showBuilderModal}
         onClose={() => setShowBuilderModal(false)}
         onCreated={handlePortfolioCreated}
+        onOpenDividendCalculator={() => {
+          setShowBuilderModal(false);
+          setView("DIVIDENDS");
+        }}
       />
 
       <ChartAuditModal

@@ -435,6 +435,6 @@ describe("Institutional Low-Turnover Buy & Hold Live Engine", () => {
     expect(dipPlan.opens).toHaveLength(1);
     expect(dipPlan.opens[0].kind).toBe("REAL_DIP");
     expect(dipPlan.opens[0].symbol).toBe("GOOGL");
-    expect(dipPlan.opens[0].minCashFloorPct).toBe(3);
+    expect(dipPlan.opens[0].minCashFloorPct).toBe(5);
   });
 });

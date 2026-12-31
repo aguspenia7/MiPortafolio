@@ -21,7 +21,7 @@ import { fetchLivePricesWithVenue } from "./prices";
 export const DEFAULT_ACCOUNT_ID = "default";
 const SNAPSHOT_MIN_INTERVAL_MS = 5 * 60_000;
 /** Bump whenever the annual simulation engine or YTD hydration changes so cached 2026/2025/2024 snapshots auto-refresh */
-export const ANNUAL_MODEL_VERSION_DATE = new Date("2026-12-31T02:20:00.000Z");
+export const ANNUAL_MODEL_VERSION_DATE = new Date("2026-12-31T02:50:00.000Z");
 
 export type CloseReason =
   | "TP"
@@ -307,7 +307,7 @@ export async function ensurePresetPortfolios(): Promise<void> {
   for (const preset of PRESET_PORTFOLIOS) {
     const existing = await prisma.paperAccount.findUnique({
       where: { id: preset.id },
-      select: { id: true, investorStrategy: true },
+      select: { id: true, investorStrategy: true, symbolsJson: true },
     });
     if (existing) {
       // Gently backfill strategy label on older seeded presets that still hold the generic default
@@ -317,6 +317,20 @@ export async function ensurePresetPortfolios(): Promise<void> {
           data: {
             investorStrategy: preset.investorStrategy,
             minCashReservePct: preset.minCashReservePct,
+          },
+        });
+      }
+      // Migrate conservative All-Weather away from speculative BTCUSDT
+      if (preset.id === "preset-all-weather" && existing.symbolsJson.includes("BTCUSDT")) {
+        await prisma.paperAccount.update({
+          where: { id: preset.id },
+          data: {
+            symbolsJson: JSON.stringify(preset.symbols),
+            description: preset.description,
+            cycleStartedAt:
+              currentYear < LIVE_START_YEAR
+                ? new Date(Date.UTC(currentYear, 0, 1))
+                : new Date(),
           },
         });
       }

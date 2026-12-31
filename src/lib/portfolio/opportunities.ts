@@ -17,7 +17,7 @@ import {
   precomputeRadarContext,
 } from "@/lib/radar/patterns";
 import { Candle, MarketType } from "@/lib/types";
-import { QualityTier, getAssetProfile } from "./fundamentals";
+import { PayoutFrequency, QualityTier, getAssetProfile } from "./fundamentals";
 
 export type OpportunityStatus =
   | "BUY_NOW"
@@ -68,6 +68,8 @@ export interface AssetOpportunityAnalysis {
   capabilitySummary: string;
   idealDipMinPct: number;
   idealDipMaxPct: number;
+  dividendYieldPct: number;
+  payoutFrequency: PayoutFrequency;
   pillars: OpportunityPillars;
   compounderScore: number;
   market: MarketType;
@@ -963,15 +965,26 @@ export function evaluateStrategyAtBar(
     ),
   );
 
-  // Real market dip: ONLY fire on genuine corrections (never -2% daily noise)
+  // Real market dip: ONLY fire on genuine corrections in structurally healthy assets (anti-falling-knife!)
   const stabilizing = bar.close >= bar.open || zScore <= -1.35 || rsi <= 38;
+  const notFallingKnife =
+    assetClass === "CRYPTO" || assetClass === "COMMODITY"
+      ? (aboveEma200 ||
+          (ema200 !== null && price >= ema200 * 0.92 && ret126dPct > -8)) &&
+        bar.close >= bar.open
+      : assetClass === "BOND"
+        ? aboveEma200 || (ema200 !== null && price >= ema200 * 0.96 && ret126dPct > -4)
+        : aboveEma200 || (ema200 !== null && price >= ema200 * 0.88 && ret126dPct > -14);
+
   const isRealMarketDip =
+    notFallingKnife &&
     drawdownFrom52wHighPct >= dipMin &&
+    drawdownFrom52wHighPct <= dipMax + 10 &&
     (rsi <= 44 || (nearSupportOrEma200 && rsi <= 50 && stabilizing));
 
   const isHighConvictionDip =
     isRealMarketDip ||
-    (inIdealDipBand && nearSupportOrEma200 && (rsi <= 47 || zScore <= -1.0));
+    (notFallingKnife && inIdealDipBand && nearSupportOrEma200 && (rsi <= 47 || zScore <= -1.0));
 
   // Eligible for gradual Core allocation: quality compounder and not overbought
   const isCoreEligible = compounderScore >= 58 && rsi <= 68;
@@ -1221,6 +1234,8 @@ export function analyzeAssetOpportunity(params: {
     capabilitySummary: profile.capabilitySummary,
     idealDipMinPct: profile.idealDipMinPct,
     idealDipMaxPct: profile.idealDipMaxPct,
+    dividendYieldPct: profile.dividendYieldPct,
+    payoutFrequency: profile.payoutFrequency,
     pillars: ev.pillars,
     compounderScore: ev.compounderScore,
     market,

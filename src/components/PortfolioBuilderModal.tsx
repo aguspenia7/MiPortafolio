@@ -15,6 +15,7 @@ import type { PortfolioSimulationResult } from "@/lib/portfolio/simulator";
 interface PortfolioBuilderModalProps {
   open: boolean;
   onClose: () => void;
+  onOpenDividendCalculator?: () => void;
   onCreated: (payload: {
     id: string;
     name: string;
@@ -28,6 +29,7 @@ const RISK_ORDER: RiskProfile[] = ["CONSERVADOR", "MODERADO", "AGRESIVO"];
 export function PortfolioBuilderModal({
   open,
   onClose,
+  onOpenDividendCalculator,
   onCreated,
 }: PortfolioBuilderModalProps) {
   const [selectedThemes, setSelectedThemes] = useState<string[]>(["bonds", "dividends"]);
@@ -254,6 +256,18 @@ export function PortfolioBuilderModal({
 
         {/* Form Body */}
         <form onSubmit={handleSubmit} className="flex flex-1 flex-col gap-6 overflow-y-auto p-6">
+          {onOpenDividendCalculator && (
+            <button
+              type="button"
+              onClick={onOpenDividendCalculator}
+              className="flex items-center justify-between gap-3 rounded-lg border border-[var(--positive)]/25 bg-[var(--positive-soft)] px-4 py-2.5 text-left text-xs transition hover:opacity-90"
+            >
+              <span className="text-[var(--text-primary)]">
+                <strong>¿Buscás vivir de dividendos?</strong> Probá la Calculadora con perfiles desde Conservador hasta Extremista.
+              </span>
+              <span className="shrink-0 font-semibold text-[var(--positive)]">Abrir →</span>
+            </button>
+          )}
           {/* Paso 1 */}
           <div className="space-y-3">
             <span className="block text-xs font-semibold text-[var(--text-primary)]">
@@ -513,6 +527,11 @@ export function PortfolioBuilderModal({
                       B&amp;H: {previewSim.buyAndHold.netReturnPct >= 0 ? "+" : ""}
                       {previewSim.buyAndHold.netReturnPct.toFixed(1)}%
                     </span>
+                    {previewSim.strategy.dividendReturnPct >= 0.1 && (
+                      <span className="text-[var(--positive)]">
+                        +{previewSim.strategy.dividendReturnPct.toFixed(1)}% div.
+                      </span>
+                    )}
                     <span className="text-[var(--text-muted)]">
                       DD -{previewSim.strategy.maxDrawdownPct.toFixed(1)}% · Caja{" "}
                       {previewSim.strategy.avgCashPct.toFixed(0)}%

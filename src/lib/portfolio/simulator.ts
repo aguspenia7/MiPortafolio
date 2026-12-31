@@ -79,6 +79,8 @@ export interface SimulatedPortfolioTrade {
   investedUsd: number;
   pnlUsd: number;
   pnlPct: number;
+  dividendUsd: number;
+  dividendPct: number;
   holdingDays: number;
   entryReason: string;
   exitReason:
@@ -113,6 +115,10 @@ export interface PortfolioSimulationResult {
     finalEquity: number;
     netReturnUsd: number;
     netReturnPct: number;
+    priceReturnUsd: number;
+    priceReturnPct: number;
+    dividendReturnUsd: number;
+    dividendReturnPct: number;
     cagrPct: number;
     maxDrawdownPct: number;
     totalTrades: number;
@@ -128,6 +134,10 @@ export interface PortfolioSimulationResult {
     finalEquity: number;
     netReturnUsd: number;
     netReturnPct: number;
+    priceReturnUsd: number;
+    priceReturnPct: number;
+    dividendReturnUsd: number;
+    dividendReturnPct: number;
     cagrPct: number;
     maxDrawdownPct: number;
   };
@@ -164,6 +174,7 @@ interface OpenSimPosition {
   lastBuyTime: number;
   lastTrimTime: number;
   avgEntryPrice: number;
+  avgRawEntryPrice: number;
   shares: number;
   totalCostUsd: number;
   totalEntryFeesUsd: number;
@@ -178,6 +189,77 @@ function dateStr(unixSec: number): string {
 
 function round2(v: number): number {
   return Math.round(v * 100) / 100;
+}
+
+function assetBucket(ac: AssetClass): "EQUITY" | "BOND" | "ALT" {
+  if (ac === "BOND") return "BOND";
+  if (ac === "COMMODITY" || ac === "CRYPTO") return "ALT";
+  return "EQUITY";
+}
+
+function computeCoreTargetWeights(
+  coreLeaders: Array<{
+    asset: PreparedAsset;
+    ev: ReturnType<typeof evaluateStrategyAtBar>;
+  }>,
+  coreTargetPct: number,
+  investorStrategy: InvestorStrategyId,
+  riskProfile: string,
+): number[] {
+  if (coreLeaders.length === 0) return [];
+  const buckets = new Set(coreLeaders.map((l) => assetBucket(l.asset.assetClass)));
+
+  // Pure single-class portfolio: gentle ERC quality/vol weighting
+  if (buckets.size === 1) {
+    const raw = coreLeaders.map(({ asset, ev }) => {
+      const qFactor = asset.qualityTier === "A+" ? 1.2 : asset.qualityTier === "A" ? 1.0 : 0.75;
+      return qFactor / Math.sqrt(Math.max(8, ev.annualizedVolPct));
+    });
+    const sum = raw.reduce((a, b) => a + b, 0) || 1;
+    return raw.map((w) => (w / sum) * coreTargetPct);
+  }
+
+  // Mixed portfolio: enforce explicit institutional asset-class buckets so low-vol bonds don't drown SPY/QQQ!
+  let baseBucketPct: Record<"EQUITY" | "BOND" | "ALT", number>;
+  if (investorStrategy === "ANTONACCI_MOMENTUM") {
+    const eqLeaders = coreLeaders.filter((l) => assetBucket(l.asset.assetClass) === "EQUITY");
+    const eqHealthy =
+      eqLeaders.length > 0 &&
+      eqLeaders.filter((l) => l.ev.aboveEma200 && l.ev.ret126dPct > 0).length >=
+        Math.ceil(eqLeaders.length / 2);
+    baseBucketPct = eqHealthy
+      ? { EQUITY: 0.75, BOND: 0.2, ALT: 0.05 }
+      : { EQUITY: 0.25, BOND: 0.7, ALT: 0.05 };
+  } else if (investorStrategy === "DALIO_ALL_WEATHER" || riskProfile === "CONSERVADOR") {
+    baseBucketPct = { EQUITY: 0.6, BOND: 0.3, ALT: 0.1 };
+  } else {
+    baseBucketPct = { EQUITY: 0.75, BOND: 0.15, ALT: 0.1 };
+  }
+
+  let presentSum = 0;
+  for (const b of buckets) presentSum += baseBucketPct[b];
+  if (presentSum <= 0) presentSum = 1;
+
+  // Score weights within each bucket
+  const rawByBucket: Record<"EQUITY" | "BOND" | "ALT", number> = {
+    EQUITY: 0,
+    BOND: 0,
+    ALT: 0,
+  };
+  const itemRaw = coreLeaders.map(({ asset, ev }) => {
+    const qFactor = asset.qualityTier === "A+" ? 1.2 : asset.qualityTier === "A" ? 1.0 : 0.75;
+    const score = Math.max(20, ev.compounderScore);
+    const val = (score * qFactor) / Math.sqrt(Math.max(8, ev.annualizedVolPct));
+    rawByBucket[assetBucket(asset.assetClass)] += val;
+    return val;
+  });
+
+  return coreLeaders.map((l, idx) => {
+    const b = assetBucket(l.asset.assetClass);
+    const bucketPct = (baseBucketPct[b] / presentSum) * coreTargetPct;
+    const bSum = rawByBucket[b] || 1;
+    return (itemRaw[idx] / bSum) * bucketPct;
+  });
 }
 
 function downsampleCurve(
@@ -222,6 +304,7 @@ export function simulatePortfolioOpportunities(
     years,
     initialCapital,
     investorStrategy,
+    riskProfile,
     minCashReservePct,
   } = input;
   const feeRate = (input.feePct ?? 0.1) / 100;
@@ -254,6 +337,10 @@ export function simulatePortfolioOpportunities(
         finalEquity: initialCapital,
         netReturnUsd: 0,
         netReturnPct: 0,
+        priceReturnUsd: 0,
+        priceReturnPct: 0,
+        dividendReturnUsd: 0,
+        dividendReturnPct: 0,
         cagrPct: 0,
         maxDrawdownPct: 0,
         totalTrades: 0,
@@ -269,6 +356,10 @@ export function simulatePortfolioOpportunities(
         finalEquity: initialCapital,
         netReturnUsd: 0,
         netReturnPct: 0,
+        priceReturnUsd: 0,
+        priceReturnPct: 0,
+        dividendReturnUsd: 0,
+        dividendReturnPct: 0,
         cagrPct: 0,
         maxDrawdownPct: 0,
       },
@@ -328,12 +419,21 @@ export function simulatePortfolioOpportunities(
   // Tactical cash reserve clamped to [12%, 30%] following user's conservative/aggressive preference
   const tacticalReservePct = Math.max(12, Math.min(30, minCashReservePct || 18));
   const coreTargetPct = 100 - tacticalReservePct;
+  const isConservative = riskProfile === "CONSERVADOR";
+  const emergencyFloorPct = isConservative
+    ? Math.max(8, Math.round(tacticalReservePct * 0.45))
+    : riskProfile === "MODERADO"
+      ? 5
+      : 3;
+  const hasEquityBucket = prepared.some(
+    (p) => p.assetClass === "STOCK" || p.assetClass === "ETF",
+  );
   const maxSingleCoreWeightPct =
     prepared.length === 1
       ? coreTargetPct
       : prepared.length <= 3
         ? Math.min(50, coreTargetPct / prepared.length + 14)
-        : Math.min(34, coreTargetPct / coreHoldingsCount + 8);
+        : Math.min(36, coreTargetPct / coreHoldingsCount + 14);
   const hardSingleMaxPct =
     prepared.length === 1 ? 97 : prepared.length <= 3 ? 65 : 42;
 
@@ -354,9 +454,14 @@ export function simulatePortfolioOpportunities(
   let finalOpenPositions: SimulatedOpenPositionSnapshot[] = [];
   const openMap = new Map<string, OpenSimPosition>();
   const lastKnownClose = new Map<string, number>();
+  const lastKnownRawClose = new Map<string, number>();
   for (const p of prepared) {
     lastKnownClose.set(p.symbol, p.bhInitialClose);
+    const firstBar = p.candles[p.firstVisibleIdx];
+    lastKnownRawClose.set(p.symbol, firstBar?.rawClose ?? p.bhInitialClose);
   }
+
+  let totalDividendUsd = 0;
 
   const trades: SimulatedPortfolioTrade[] = [];
   const curve: SimulationEquityPoint[] = [];
@@ -384,6 +489,7 @@ export function simulatePortfolioOpportunities(
     asset: PreparedAsset,
     dayTs: number,
     price: number,
+    rawPrice: number,
     allocUsd: number,
     reason: string,
     compounderScore: number,
@@ -392,6 +498,7 @@ export function simulatePortfolioOpportunities(
     const netNotional = allocUsd / (1 + feeRate);
     const entryFee = allocUsd - netNotional;
     const newShares = netNotional / price;
+    const safeRaw = rawPrice > 0 ? rawPrice : price;
 
     cash -= allocUsd;
     const existing = openMap.get(asset.symbol);
@@ -404,6 +511,7 @@ export function simulatePortfolioOpportunities(
         lastBuyTime: dayTs,
         lastTrimTime: 0,
         avgEntryPrice: price,
+        avgRawEntryPrice: safeRaw,
         shares: newShares,
         totalCostUsd: allocUsd,
         totalEntryFeesUsd: entryFee,
@@ -418,6 +526,10 @@ export function simulatePortfolioOpportunities(
         totalShares > 0
           ? (existing.avgEntryPrice * existing.shares + price * newShares) / totalShares
           : price;
+      existing.avgRawEntryPrice =
+        totalShares > 0
+          ? (existing.avgRawEntryPrice * existing.shares + safeRaw * newShares) / totalShares
+          : safeRaw;
       existing.shares = totalShares;
       existing.totalCostUsd = totalCost;
       existing.totalEntryFeesUsd += entryFee;
@@ -432,6 +544,7 @@ export function simulatePortfolioOpportunities(
     pos: OpenSimPosition,
     dayTs: number,
     exitPrice: number,
+    exitRawPrice: number,
     fraction: number,
     exitReason: SimulatedPortfolioTrade["exitReason"],
   ) => {
@@ -443,6 +556,17 @@ export function simulatePortfolioOpportunities(
     const exitFee = grossProceeds * feeRate;
     const netProceeds = Math.max(0, grossProceeds - exitFee);
     const netPnl = netProceeds - costPortion;
+
+    // Decompose Total Return into pure Price Return vs Dividend/Coupon Return (via adjclose/rawClose)
+    const safeExitRaw = exitRawPrice > 0 ? exitRawPrice : exitPrice;
+    const totalMult = pos.avgEntryPrice > 0 ? exitPrice / pos.avgEntryPrice : 1;
+    const priceMult = pos.avgRawEntryPrice > 0 ? safeExitRaw / pos.avgRawEntryPrice : totalMult;
+    const divPct =
+      totalMult > 0 && priceMult > 0
+        ? round2(Math.max(0, (totalMult / priceMult - 1) * 100))
+        : 0;
+    const divUsd = round2(costPortion * (divPct / 100));
+    totalDividendUsd += divUsd;
 
     cash += netProceeds;
 
@@ -457,6 +581,8 @@ export function simulatePortfolioOpportunities(
       investedUsd: round2(costPortion),
       pnlUsd: round2(netPnl),
       pnlPct: costPortion > 0 ? round2((netPnl / costPortion) * 100) : 0,
+      dividendUsd: divUsd,
+      dividendPct: divPct,
       holdingDays,
       entryReason: pos.entryReason,
       exitReason,
@@ -485,6 +611,7 @@ export function simulatePortfolioOpportunities(
       const idx = p.timeToIdx.get(dayTs);
       if (idx === undefined) continue;
       lastKnownClose.set(p.symbol, p.candles[idx].close);
+      lastKnownRawClose.set(p.symbol, p.candles[idx].rawClose ?? p.candles[idx].close);
       if (idx >= 60) {
         evalsToday.set(
           p.symbol,
@@ -532,7 +659,8 @@ export function simulatePortfolioOpportunities(
           posWeightPct >= 42 &&
           rsi >= 80
         ) {
-          sellFromPosition(pos, dayTs, px, 0.20, "PARTIAL_TRIM");
+          const rawPx = lastKnownRawClose.get(pos.symbol) ?? px;
+          sellFromPosition(pos, dayTs, px, rawPx, 0.20, "PARTIAL_TRIM");
         }
       }
     }
@@ -593,18 +721,21 @@ export function simulatePortfolioOpportunities(
             const winner = candidates[0];
             const winnerEv = evalsToday.get(winner.symbol)!;
             const vPx = lastKnownClose.get(victim.symbol) ?? victim.avgEntryPrice;
+            const vRawPx = lastKnownRawClose.get(victim.symbol) ?? vPx;
             const wPx = lastKnownClose.get(winner.symbol) ?? 0;
+            const wRawPx = lastKnownRawClose.get(winner.symbol) ?? wPx;
 
-            sellFromPosition(victim, dayTs, vPx, 1.0, "ROTATION");
+            sellFromPosition(victim, dayTs, vPx, vRawPx, 1.0, "ROTATION");
             soldToday.add(victim.symbol);
 
-            const minCashFloorUsd = computeEquity() * (0.03);
+            const minCashFloorUsd = computeEquity() * (emergencyFloorPct / 100);
             const swapUsd = round2(Math.max(0, cash - minCashFloorUsd));
             if (swapUsd >= 80 && wPx > 0) {
               buyIntoPosition(
                 winner,
                 dayTs,
                 wPx,
+                wRawPx,
                 Math.min(swapUsd, computeEquity() * (maxSingleCoreWeightPct / 100)),
                 `Rotación trimestral (+${winnerEv.compounderScore - victimScore} pts vs ${victim.symbol})`,
                 winnerEv.compounderScore,
@@ -619,7 +750,7 @@ export function simulatePortfolioOpportunities(
     if (!isLastDay) {
       const currentEquity = computeEquity();
       const reserveFloorUsd = currentEquity * (tacticalReservePct / 100);
-      const emergencyFloorUsd = currentEquity * 0.03;
+      const emergencyFloorUsd = currentEquity * (emergencyFloorPct / 100);
 
       // Ranked pool of evaluated assets for today
       const evaluatedPool = prepared
@@ -633,14 +764,21 @@ export function simulatePortfolioOpportunities(
         .filter((x): x is { asset: PreparedAsset; ev: ReturnType<typeof evaluateStrategyAtBar>; rsi: number } => x !== null)
         .sort((a, b) => b.ev.compounderScore - a.ev.compounderScore);
 
-      // (A) REAL DIP DEPLOYMENT: unlock tactical reserve down to 3% ONLY on genuine market dips or >=10% portfolio DD
+      // (A) REAL DIP DEPLOYMENT: unlock tactical reserve down to emergency floor ONLY on genuine healthy dips
       const realDipCandidates = evaluatedPool
         .filter(({ asset, ev, rsi }) => {
           if (soldToday.has(asset.symbol)) return false;
           if (asset.qualityTier === "B") return false;
+          const isAltInConservative =
+            isConservative &&
+            hasEquityBucket &&
+            (asset.assetClass === "CRYPTO" || asset.assetClass === "COMMODITY");
+          const maxAssetCapPct = isAltInConservative ? 12 : hardSingleMaxPct;
+
           const triggeredDip =
             ev.isRealMarketDip ||
             (portfolioDdPct >= 10 &&
+              ev.aboveEma200 &&
               (rsi <= 48 || ev.drawdownFrom52wHighPct >= asset.idealDipMinPct * 0.75));
           if (!triggeredDip) return false;
 
@@ -652,7 +790,7 @@ export function simulatePortfolioOpportunities(
             return (
               existing.tranches < 3 &&
               daysSinceLastBuy >= 15 &&
-              weightPct < hardSingleMaxPct &&
+              weightPct < maxAssetCapPct &&
               (lastKnownClose.get(asset.symbol) ?? 0) <= existing.avgEntryPrice * 0.98
             );
           }
@@ -671,19 +809,28 @@ export function simulatePortfolioOpportunities(
         const availableFromReserve = Math.max(0, cash - emergencyFloorUsd);
         if (availableFromReserve >= 80) {
           const top = realDipCandidates[0];
+          const isAltInConservative =
+            isConservative &&
+            hasEquityBucket &&
+            (top.asset.assetClass === "CRYPTO" || top.asset.assetClass === "COMMODITY");
+          const maxAssetCapPct = isAltInConservative ? 12 : hardSingleMaxPct;
           const existing = openMap.get(top.asset.symbol);
           const curWeightUsd = existing ? markPositionValue(existing) : 0;
-          const roomUsd = Math.max(0, currentEquity * (hardSingleMaxPct / 100) - curWeightUsd);
-          const tranchePct = prepared.length === 1 ? 30 : Math.min(18, Math.max(8, tacticalReservePct * 0.6));
+          const roomUsd = Math.max(0, currentEquity * (maxAssetCapPct / 100) - curWeightUsd);
+          const tranchePct =
+            prepared.length === 1
+              ? 30
+              : Math.min(isAltInConservative ? 10 : 18, Math.max(8, tacticalReservePct * 0.6));
           const targetTicket = currentEquity * (tranchePct / 100);
           const allocUsd = round2(Math.min(availableFromReserve, roomUsd, targetTicket));
 
           if (allocUsd >= 80) {
             const px = lastKnownClose.get(top.asset.symbol) ?? 0;
+            const rawPx = lastKnownRawClose.get(top.asset.symbol) ?? px;
             const reason = existing
               ? `Acumulación en caída real (-${top.ev.drawdownFrom52wHighPct.toFixed(0)}% máx. 52s)`
               : `Compra en caída real (-${top.ev.drawdownFrom52wHighPct.toFixed(0)}% máx. 52s)`;
-            buyIntoPosition(top.asset, dayTs, px, allocUsd, reason, top.ev.compounderScore);
+            buyIntoPosition(top.asset, dayTs, px, rawPx, allocUsd, reason, top.ev.compounderScore);
             deployedDipToday = true;
           }
         }
@@ -706,13 +853,13 @@ export function simulatePortfolioOpportunities(
         }
 
         if (coreLeaders.length > 0) {
-          // Gentle ERC-style quality/volatility weighting across core leaders
-          const weights = coreLeaders.map(({ asset, ev }) => {
-            const qFactor = asset.qualityTier === "A+" ? 1.2 : asset.qualityTier === "A" ? 1.0 : 0.75;
-            const volFactor = 1 / Math.sqrt(Math.max(8, ev.annualizedVolPct));
-            return qFactor * volFactor;
-          });
-          const weightSum = weights.reduce((a, b) => a + b, 0) || 1;
+          // Real institutional asset-class bucket weights (e.g. 60/30/10 on Dalio/Conservative mixed)
+          const targetSharesPct = computeCoreTargetWeights(
+            coreLeaders,
+            coreTargetPct,
+            investorStrategy,
+            String(riskProfile),
+          );
 
           // Find the most underweight core leader not yet filled
           let bestTarget: {
@@ -724,8 +871,15 @@ export function simulatePortfolioOpportunities(
 
           for (let k = 0; k < coreLeaders.length; k++) {
             const { asset, ev } = coreLeaders[k];
-            const rawSharePct = (weights[k] / weightSum) * coreTargetPct;
-            const cappedSharePct = Math.min(maxSingleCoreWeightPct, rawSharePct);
+            const rawSharePct = targetSharesPct[k];
+            const isAltInConservative =
+              isConservative &&
+              hasEquityBucket &&
+              (asset.assetClass === "CRYPTO" || asset.assetClass === "COMMODITY");
+            const cappedSharePct = Math.min(
+              isAltInConservative ? 12 : maxSingleCoreWeightPct,
+              rawSharePct,
+            );
             const targetUsd = currentEquity * (cappedSharePct / 100);
             const existing = openMap.get(asset.symbol);
             const heldUsd = existing ? markPositionValue(existing) : 0;
@@ -752,6 +906,7 @@ export function simulatePortfolioOpportunities(
             const allocUsd = round2(stepUsd);
             if (allocUsd >= 80) {
               const px = lastKnownClose.get(bestTarget.asset.symbol) ?? 0;
+              const rawPx = lastKnownRawClose.get(bestTarget.asset.symbol) ?? px;
               const existing = openMap.get(bestTarget.asset.symbol);
               const reason = existing
                 ? `Completando Core (${bestTarget.asset.qualityTier} · Score ${bestTarget.ev.compounderScore})`
@@ -760,6 +915,7 @@ export function simulatePortfolioOpportunities(
                 bestTarget.asset,
                 dayTs,
                 px,
+                rawPx,
                 allocUsd,
                 reason,
                 bestTarget.ev.compounderScore,
@@ -829,7 +985,8 @@ export function simulatePortfolioOpportunities(
         toTime !== undefined ? "YEAR_END" : "END_OF_DATA";
       for (const pos of Array.from(openMap.values())) {
         const closePx = lastKnownClose.get(pos.symbol) ?? pos.avgEntryPrice;
-        sellFromPosition(pos, dayTs, closePx, 1.0, eodReason);
+        const closeRawPx = lastKnownRawClose.get(pos.symbol) ?? closePx;
+        sellFromPosition(pos, dayTs, closePx, closeRawPx, 1.0, eodReason);
       }
     } else {
       strategyEquity = computeEquity();
@@ -942,6 +1099,29 @@ export function simulatePortfolioOpportunities(
     }))
     .sort((a, b) => b.netPnlUsd - a.netPnlUsd);
 
+  const dividendReturnUsd = round2(totalDividendUsd);
+  const dividendReturnPct =
+    initialCapital > 0 ? round2((totalDividendUsd / initialCapital) * 100) : 0;
+  const priceReturnUsd = round2(netReturnUsd - dividendReturnUsd);
+  const priceReturnPct = round2(netReturnPct - dividendReturnPct);
+
+  let bhDivSumUsd = 0;
+  for (const p of prepared) {
+    const startBar = p.candles[p.firstVisibleIdx];
+    const startRaw = startBar?.rawClose ?? p.bhInitialClose;
+    const endAdj = lastKnownClose.get(p.symbol) ?? p.bhInitialClose;
+    const endRaw = lastKnownRawClose.get(p.symbol) ?? endAdj;
+    const totM = p.bhInitialClose > 0 ? endAdj / p.bhInitialClose : 1;
+    const pxM = startRaw > 0 ? endRaw / startRaw : totM;
+    const dPct = totM > 0 && pxM > 0 ? Math.max(0, totM / pxM - 1) : 0;
+    bhDivSumUsd += perAssetBhCapital * dPct;
+  }
+  const bhDividendReturnUsd = round2(bhDivSumUsd);
+  const bhDividendReturnPct =
+    initialCapital > 0 ? round2((bhDivSumUsd / initialCapital) * 100) : 0;
+  const bhPriceReturnUsd = round2(bhReturnUsd - bhDividendReturnUsd);
+  const bhPriceReturnPct = round2(bhReturnPct - bhDividendReturnPct);
+
   return {
     years,
     fromDate: timeline.length > 0 ? dateStr(timeline[0]) : dateStr(fromTime),
@@ -952,6 +1132,10 @@ export function simulatePortfolioOpportunities(
       finalEquity: round2(finalStrategy),
       netReturnUsd,
       netReturnPct,
+      priceReturnUsd,
+      priceReturnPct,
+      dividendReturnUsd,
+      dividendReturnPct,
       cagrPct: strategyCagr,
       maxDrawdownPct: round2(maxStrategyDd),
       totalTrades,
@@ -967,6 +1151,10 @@ export function simulatePortfolioOpportunities(
       finalEquity: round2(finalBh),
       netReturnUsd: bhReturnUsd,
       netReturnPct: bhReturnPct,
+      priceReturnUsd: bhPriceReturnUsd,
+      priceReturnPct: bhPriceReturnPct,
+      dividendReturnUsd: bhDividendReturnUsd,
+      dividendReturnPct: bhDividendReturnPct,
       cagrPct: bhCagr,
       maxDrawdownPct: round2(maxBhDd),
     },
