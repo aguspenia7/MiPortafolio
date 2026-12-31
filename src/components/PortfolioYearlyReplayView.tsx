@@ -15,11 +15,14 @@ import {
   YAxis,
 } from "recharts";
 import type { AnnualBacktestReport } from "@/lib/portfolio/simulator";
+import type { ExperienceLevel } from "@/lib/ui/experience";
+import { AssetLogo } from "./AssetLogo";
 
 interface PortfolioYearlyReplayViewProps {
   reports: AnnualBacktestReport[];
   selectedYear: number | null;
   loading: boolean;
+  experienceLevel?: ExperienceLevel;
   onSelectYear: (year: number) => void;
 }
 
@@ -52,10 +55,12 @@ export function PortfolioYearlyReplayView({
   reports,
   selectedYear,
   loading,
+  experienceLevel = "INTERMEDIATE",
   onSelectYear,
 }: PortfolioYearlyReplayViewProps) {
   const [symbolFilter, setSymbolFilter] = useState<string>("ALL");
   const [outcomeFilter, setOutcomeFilter] = useState<TradeOutcomeFilter>("ALL");
+  const isSimple = experienceLevel === "BEGINNER";
 
   const activeReport =
     reports.find((r) => r.year === selectedYear) ?? reports[0] ?? null;
@@ -162,7 +167,11 @@ export function PortfolioYearlyReplayView({
                 </div>
               )}
 
-              <div className="mt-4 grid grid-cols-3 gap-3 border-t border-[var(--border-subtle)] pt-3 font-mono text-[11px] tabular-nums">
+              <div
+                className={`mt-4 grid gap-3 border-t border-[var(--border-subtle)] pt-3 font-mono text-[11px] tabular-nums ${
+                  isSimple ? "grid-cols-2" : "grid-cols-3"
+                }`}
+              >
                 <div>
                   <div className="font-sans text-[10px] text-[var(--text-muted)]">
                     Buy &amp; Hold {rep.year}
@@ -176,17 +185,19 @@ export function PortfolioYearlyReplayView({
                     Operaciones
                   </div>
                   <div className="mt-0.5 font-medium text-[var(--text-primary)]">
-                    {s.totalTrades} · {s.winRatePct.toFixed(0)}% WR
+                    {isSimple ? s.totalTrades : `${s.totalTrades} · ${s.winRatePct.toFixed(0)}% WR`}
                   </div>
                 </div>
-                <div>
-                  <div className="font-sans text-[10px] text-[var(--text-muted)]">
-                    Caída máx. / Caja
+                {!isSimple && (
+                  <div>
+                    <div className="font-sans text-[10px] text-[var(--text-muted)]">
+                      Caída máx. / Caja
+                    </div>
+                    <div className="mt-0.5 font-medium text-[var(--text-secondary)]">
+                      -{s.maxDrawdownPct.toFixed(1)}% · {s.avgCashPct.toFixed(0)}%
+                    </div>
                   </div>
-                  <div className="mt-0.5 font-medium text-[var(--text-secondary)]">
-                    -{s.maxDrawdownPct.toFixed(1)}% · {s.avgCashPct.toFixed(0)}%
-                  </div>
-                </div>
+                )}
               </div>
             </button>
           );
@@ -301,44 +312,46 @@ export function PortfolioYearlyReplayView({
           </ResponsiveContainer>
         </div>
 
-        {/* Mini Liquidity % strip */}
-        <div className="mt-5 border-t border-[var(--border-subtle)] pt-4">
-          <div className="mb-2 flex items-center justify-between text-[11px] text-[var(--text-muted)]">
-            <span>Porcentaje en efectivo durante {activeReport.year}</span>
-            <span className="font-mono">Prom. {sim.strategy.avgCashPct.toFixed(1)}% USD</span>
+        {/* Mini Liquidity % strip — Intermedio & Pro */}
+        {!isSimple && (
+          <div className="mt-5 border-t border-[var(--border-subtle)] pt-4">
+            <div className="mb-2 flex items-center justify-between text-[11px] text-[var(--text-muted)]">
+              <span>Porcentaje en efectivo durante {activeReport.year}</span>
+              <span className="font-mono">Prom. {sim.strategy.avgCashPct.toFixed(1)}% USD</span>
+            </div>
+            <div className="h-[100px] w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={sim.equityCurve}>
+                  <defs>
+                    <linearGradient id="yearlyCashGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="var(--liquidity)" stopOpacity={0.22} />
+                      <stop offset="95%" stopColor="var(--liquidity)" stopOpacity={0.01} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" vertical={false} />
+                  <XAxis dataKey="date" hide />
+                  <YAxis
+                    stroke="var(--text-muted)"
+                    fontSize={10}
+                    tickLine={false}
+                    axisLine={false}
+                    domain={[0, 100]}
+                    tickFormatter={(v: number) => `${v}%`}
+                    width={36}
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="cashPct"
+                    stroke="var(--liquidity)"
+                    strokeWidth={1.4}
+                    fill="url(#yearlyCashGrad)"
+                    isAnimationActive={false}
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
           </div>
-          <div className="h-[100px] w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={sim.equityCurve}>
-                <defs>
-                  <linearGradient id="yearlyCashGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="var(--liquidity)" stopOpacity={0.22} />
-                    <stop offset="95%" stopColor="var(--liquidity)" stopOpacity={0.01} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" vertical={false} />
-                <XAxis dataKey="date" hide />
-                <YAxis
-                  stroke="var(--text-muted)"
-                  fontSize={10}
-                  tickLine={false}
-                  axisLine={false}
-                  domain={[0, 100]}
-                  tickFormatter={(v: number) => `${v}%`}
-                  width={36}
-                />
-                <Area
-                  type="monotone"
-                  dataKey="cashPct"
-                  stroke="var(--liquidity)"
-                  strokeWidth={1.4}
-                  fill="url(#yearlyCashGrad)"
-                  isAnimationActive={false}
-                />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
+        )}
       </div>
 
       {/* Per-Asset Breakdown for Selected Year */}
@@ -363,10 +376,15 @@ export function PortfolioYearlyReplayView({
                       : "border-[var(--border-subtle)] bg-[var(--bg-card)] hover:border-[var(--border-strong)]"
                   }`}
                 >
-                  <div>
-                    <div className="font-semibold text-[var(--text-primary)]">{a.symbol}</div>
-                    <div className="font-sans text-[10px] text-[var(--text-muted)]">
-                      {a.trades} op. · {a.winRatePct.toFixed(0)}% WR
+                  <div className="flex items-center gap-2.5">
+                    <AssetLogo symbol={a.symbol} size="sm" />
+                    <div>
+                      <div className="font-semibold text-[var(--text-primary)]">{a.symbol}</div>
+                      <div className="font-sans text-[10px] text-[var(--text-muted)]">
+                        {isSimple
+                          ? `${a.trades} op.`
+                          : `${a.trades} op. · ${a.winRatePct.toFixed(0)}% WR`}
+                      </div>
                     </div>
                   </div>
                   <span
@@ -449,7 +467,7 @@ export function PortfolioYearlyReplayView({
                   <th className="px-3 py-2.5">Compra (prom.)</th>
                   <th className="px-3 py-2.5">Venta / Valuación</th>
                   <th className="px-3 py-2.5 text-right">Invertido</th>
-                  <th className="px-3 py-2.5">Motivo de compra</th>
+                  {!isSimple && <th className="px-3 py-2.5">Motivo de compra</th>}
                   <th className="px-3 py-2.5">Estado</th>
                   <th className="px-5 py-2.5 text-right">Resultado</th>
                 </tr>
@@ -460,7 +478,10 @@ export function PortfolioYearlyReplayView({
                   return (
                     <tr key={`${t.symbol}-${t.entryDate}-${idx}`} className="hover:bg-[var(--bg-hover)]">
                       <td className="px-5 py-3 font-semibold text-[var(--text-primary)]">
-                        {t.symbol}
+                        <span className="inline-flex items-center gap-2">
+                          <AssetLogo symbol={t.symbol} size="xs" />
+                          {t.symbol}
+                        </span>
                       </td>
                       <td className="px-3 py-3 text-[var(--text-secondary)]">
                         <div>{t.entryDate}</div>
@@ -477,11 +498,13 @@ export function PortfolioYearlyReplayView({
                       <td className="px-3 py-3 text-right text-[var(--text-secondary)]">
                         {fmtUsd(t.investedUsd)}
                       </td>
-                      <td className="px-3 py-3 font-sans text-[11px] text-[var(--text-secondary)]">
-                        <div className="max-w-[200px] truncate" title={t.entryReason}>
-                          {t.entryReason}
-                        </div>
-                      </td>
+                      {!isSimple && (
+                        <td className="px-3 py-3 font-sans text-[11px] text-[var(--text-secondary)]">
+                          <div className="max-w-[200px] truncate" title={t.entryReason}>
+                            {t.entryReason}
+                          </div>
+                        </td>
+                      )}
                       <td className="px-3 py-3 font-sans text-[11px] text-[var(--text-muted)]">
                         {(t.exitReason === "YEAR_END" || t.exitReason === "END_OF_DATA") &&
                         activeReport.isYearToDate

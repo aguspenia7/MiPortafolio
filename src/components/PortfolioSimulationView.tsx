@@ -15,6 +15,7 @@ import {
   YAxis,
 } from "recharts";
 import type { PortfolioSimulationResult } from "@/lib/portfolio/simulator";
+import { AssetLogo } from "./AssetLogo";
 
 interface PortfolioSimulationViewProps {
   simulation: PortfolioSimulationResult | null;
@@ -305,11 +306,14 @@ export function PortfolioSimulationView({
                     key={a.symbol}
                     className="flex items-center justify-between py-2.5 font-mono text-xs tabular-nums"
                   >
-                    <div>
-                      <span className="font-semibold text-[var(--text-primary)]">{a.symbol}</span>
-                      <span className="ml-2 text-[11px] text-[var(--text-muted)]">
-                        {a.trades} tr · {a.winRatePct.toFixed(0)}%
-                      </span>
+                    <div className="flex items-center gap-2.5">
+                      <AssetLogo symbol={a.symbol} size="sm" />
+                      <div>
+                        <span className="font-semibold text-[var(--text-primary)]">{a.symbol}</span>
+                        <span className="ml-2 text-[11px] text-[var(--text-muted)]">
+                          {a.trades} tr · {a.winRatePct.toFixed(0)}%
+                        </span>
+                      </div>
                     </div>
                     <span
                       className={`inline-flex items-center gap-1 font-medium ${
@@ -352,7 +356,10 @@ export function PortfolioSimulationView({
                     return (
                       <tr key={`${t.symbol}-${t.entryDate}-${idx}`}>
                         <td className="py-2.5 font-semibold text-[var(--text-primary)]">
-                          {t.symbol}
+                          <span className="inline-flex items-center gap-2">
+                            <AssetLogo symbol={t.symbol} size="xs" />
+                            {t.symbol}
+                          </span>
                         </td>
                         <td className="py-2.5 text-[var(--text-secondary)]">
                           <div>{t.entryDate} → {t.exitDate}</div>

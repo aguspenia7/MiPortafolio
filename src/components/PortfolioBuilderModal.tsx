@@ -11,9 +11,12 @@ import {
   RiskProfile,
 } from "@/lib/paper/presets";
 import type { PortfolioSimulationResult } from "@/lib/portfolio/simulator";
+import type { ExperienceLevel } from "@/lib/ui/experience";
+import { AssetLogo } from "./AssetLogo";
 
 interface PortfolioBuilderModalProps {
   open: boolean;
+  experienceLevel?: ExperienceLevel;
   onClose: () => void;
   onOpenDividendCalculator?: () => void;
   onCreated: (payload: {
@@ -28,10 +31,12 @@ const RISK_ORDER: RiskProfile[] = ["CONSERVADOR", "MODERADO", "AGRESIVO"];
 
 export function PortfolioBuilderModal({
   open,
+  experienceLevel = "INTERMEDIATE",
   onClose,
   onOpenDividendCalculator,
   onCreated,
 }: PortfolioBuilderModalProps) {
+  const isSimple = experienceLevel === "BEGINNER";
   const [selectedThemes, setSelectedThemes] = useState<string[]>(["bonds", "dividends"]);
   const [symbols, setSymbols] = useState<string[]>([
     "SHY",
@@ -271,7 +276,7 @@ export function PortfolioBuilderModal({
           {/* Paso 1 */}
           <div className="space-y-3">
             <span className="block text-xs font-semibold text-[var(--text-primary)]">
-              1. Tu perfil y estrategia profesional
+              {isSimple ? "1. ¿Cuánto riesgo querés asumir?" : "1. Tu perfil y estrategia profesional"}
             </span>
 
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
@@ -293,9 +298,11 @@ export function PortfolioBuilderModal({
                       <span className="text-xs font-semibold text-[var(--text-primary)]">
                         {def.label}
                       </span>
-                      <span className="font-mono text-[10px] text-[var(--text-muted)]">
-                        Caja ≥ {def.minCashReservePct}%
-                      </span>
+                      {!isSimple && (
+                        <span className="font-mono text-[10px] text-[var(--text-muted)]">
+                          Caja ≥ {def.minCashReservePct}%
+                        </span>
+                      )}
                     </div>
                     <p className="mt-1 text-[11px] leading-snug text-[var(--text-secondary)]">
                       {def.description}
@@ -305,34 +312,36 @@ export function PortfolioBuilderModal({
               })}
             </div>
 
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-              {INVESTOR_STRATEGY_LIST.map((strat) => {
-                const active = investorStrategy === strat.id;
-                return (
-                  <button
-                    key={strat.id}
-                    type="button"
-                    onClick={() => {
-                      setInvestorStrategy(strat.id);
-                      setPreviewSim(null);
-                    }}
-                    className={`rounded-lg border p-3 text-left transition ${
-                      active
-                        ? "border-[var(--brand-accent)] bg-[var(--brand-accent-soft)]"
-                        : "border-[var(--border-subtle)] bg-[var(--bg-card)] hover:border-[var(--border-strong)]"
-                    }`}
-                  >
-                    <div className="text-xs font-semibold text-[var(--text-primary)]">
-                      {strat.shortLabel}
-                    </div>
-                    <div className="text-[10px] text-[var(--text-muted)]">{strat.guru}</div>
-                    <p className="mt-1 line-clamp-2 text-[11px] leading-snug text-[var(--text-secondary)]">
-                      {strat.description}
-                    </p>
-                  </button>
-                );
-              })}
-            </div>
+            {!isSimple && (
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {INVESTOR_STRATEGY_LIST.map((strat) => {
+                  const active = investorStrategy === strat.id;
+                  return (
+                    <button
+                      key={strat.id}
+                      type="button"
+                      onClick={() => {
+                        setInvestorStrategy(strat.id);
+                        setPreviewSim(null);
+                      }}
+                      className={`rounded-lg border p-3 text-left transition ${
+                        active
+                          ? "border-[var(--brand-accent)] bg-[var(--brand-accent-soft)]"
+                          : "border-[var(--border-subtle)] bg-[var(--bg-card)] hover:border-[var(--border-strong)]"
+                      }`}
+                    >
+                      <div className="text-xs font-semibold text-[var(--text-primary)]">
+                        {strat.shortLabel}
+                      </div>
+                      <div className="text-[10px] text-[var(--text-muted)]">{strat.guru}</div>
+                      <p className="mt-1 line-clamp-2 text-[11px] leading-snug text-[var(--text-secondary)]">
+                        {strat.description}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           {/* Paso 2 */}
@@ -392,8 +401,9 @@ export function PortfolioBuilderModal({
                   symbols.map((sym) => (
                     <span
                       key={sym}
-                      className="inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 py-1 font-mono text-[11px] text-[var(--text-primary)]"
+                      className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-card)] py-0.5 pl-1 pr-2 font-mono text-[11px] text-[var(--text-primary)]"
                     >
+                      <AssetLogo symbol={sym} size="xs" />
                       {sym}
                       <button
                         type="button"
@@ -469,29 +479,37 @@ export function PortfolioBuilderModal({
             </div>
 
             <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="font-medium text-[var(--text-primary)]">
-                  Reserva mínima de liquidez: <strong className="font-mono">{minCashReservePct}%</strong> en USD
-                </span>
-                <input
-                  type="range"
-                  min={10}
-                  max={60}
-                  step={5}
-                  value={minCashReservePct}
-                  onChange={(e) => {
-                    setMinCashReservePct(Number(e.target.value));
-                    setPreviewSim(null);
-                  }}
-                  className="w-40 accent-[var(--brand-accent)]"
-                />
-              </div>
-              <p className="mt-1 text-[11px] text-[var(--text-secondary)]">
-                Evita quedarse sin efectivo al instante: la app solo compra cuando aparece una
-                oportunidad real y te explica qué precio espera.
-              </p>
+              {!isSimple && (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-medium text-[var(--text-primary)]">
+                      Reserva mínima de liquidez: <strong className="font-mono">{minCashReservePct}%</strong> en USD
+                    </span>
+                    <input
+                      type="range"
+                      min={10}
+                      max={60}
+                      step={5}
+                      value={minCashReservePct}
+                      onChange={(e) => {
+                        setMinCashReservePct(Number(e.target.value));
+                        setPreviewSim(null);
+                      }}
+                      className="w-40 accent-[var(--brand-accent)]"
+                    />
+                  </div>
+                  <p className="mt-1 text-[11px] text-[var(--text-secondary)]">
+                    Evita quedarse sin efectivo al instante: la app solo compra cuando aparece una
+                    oportunidad real y te explica qué precio espera.
+                  </p>
+                </>
+              )}
 
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-3">
+              <div
+                className={`flex flex-wrap items-center justify-between gap-3 ${
+                  isSimple ? "" : "mt-3 border-t border-[var(--border-subtle)] pt-3"
+                }`}
+              >
                 <button
                   type="button"
                   disabled={previewLoading || symbols.length === 0}

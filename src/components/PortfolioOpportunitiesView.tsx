@@ -9,6 +9,16 @@ import type {
   OpportunityStatus,
 } from "@/lib/portfolio/opportunities";
 import type { MarketType } from "@/lib/types";
+import type { ExperienceLevel } from "@/lib/ui/experience";
+import { AssetLogo } from "./AssetLogo";
+
+const SIMPLE_STATUS_LABEL: Record<OpportunityStatus, string> = {
+  BUY_NOW: "Buen momento",
+  NEAR_ZONE: "Casi en precio",
+  WAITING_PULLBACK: "Esperar un poco",
+  TAKE_PROFIT: "Precio alto hoy",
+  AVOID_DOWNTREND: "Mejor evitar",
+};
 
 export const STATUS_DOT_META: Record<
   OpportunityStatus,
@@ -70,6 +80,7 @@ interface OpportunityTableProps {
   opportunities: AssetOpportunityAnalysis[];
   selectedSymbol: string | null;
   loading: boolean;
+  experienceLevel?: ExperienceLevel;
   onSelectSymbol: (symbol: string) => void;
   onUpdateSymbols: (nextSymbols: string[]) => Promise<void>;
   onBuyAsset: (opp: AssetOpportunityAnalysis) => Promise<void>;
@@ -80,10 +91,12 @@ export function OpportunityTable({
   opportunities,
   selectedSymbol,
   loading,
+  experienceLevel = "INTERMEDIATE",
   onSelectSymbol,
   onUpdateSymbols,
   onBuyAsset,
 }: OpportunityTableProps) {
+  const isSimple = experienceLevel === "BEGINNER";
   const [tickerInput, setTickerInput] = useState("");
   const [editing, setEditing] = useState(false);
   const [updatingSymbols, setUpdatingSymbols] = useState(false);
@@ -125,14 +138,16 @@ export function OpportunityTable({
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-5 py-4">
         <div>
           <h3 className="text-sm font-semibold text-[var(--text-primary)]">
-            Plan de Compra y Precios Objetivo
+            {isSimple ? "Empresas de esta cartera" : "Plan de Compra y Precios Objetivo"}
           </h3>
           <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
-            Hacé clic en un activo para ver soportes, resistencias y estrategias profesionales
+            {isSimple
+              ? "Tocá cualquier empresa para ver si conviene comprar hoy o esperar."
+              : "Hacé clic en un activo para ver soportes, resistencias y el análisis completo"}
           </p>
         </div>
 
-        {canEdit && (
+        {canEdit && !isSimple && (
           <button
             type="button"
             onClick={() => setEditing((v) => !v)}
@@ -207,19 +222,20 @@ export function OpportunityTable({
         </div>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[600px] border-collapse text-left text-xs tabular-nums">
+          <table className={`w-full border-collapse text-left text-xs tabular-nums ${isSimple ? "min-w-[420px]" : "min-w-[600px]"}`}>
             <thead className="border-b border-[var(--border-subtle)] text-[11px] font-medium text-[var(--text-muted)]">
               <tr>
-                <th className="px-5 py-3">Activo</th>
-                <th className="px-3 py-3 text-right">Actual</th>
-                <th className="px-3 py-3">Buscamos</th>
-                <th className="px-3 py-3">Estado</th>
+                <th className="px-5 py-3">{isSimple ? "Empresa" : "Activo"}</th>
+                <th className="px-3 py-3 text-right">{isSimple ? "Precio hoy" : "Actual"}</th>
+                {!isSimple && <th className="px-3 py-3">Buscamos</th>}
+                <th className="px-3 py-3">{isSimple ? "Momento" : "Estado"}</th>
                 <th className="px-5 py-3 text-right">Acción</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--border-subtle)]">
               {opportunities.map((opp) => {
                 const st = STATUS_DOT_META[opp.status];
+                const statusLabel = isSimple ? SIMPLE_STATUS_LABEL[opp.status] : st.shortLabel;
                 const isSelected = selectedSymbol?.toUpperCase() === opp.symbol.toUpperCase();
                 const inPortfolio = openBySymbol.has(opp.symbol.toUpperCase());
                 const isBuying = buyingSymbol === opp.symbol;
@@ -235,18 +251,30 @@ export function OpportunityTable({
                     }`}
                   >
                     <td className="px-5 py-3.5">
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono text-[13px] font-semibold text-[var(--text-primary)]">
-                          {opp.symbol}
-                        </span>
-                        <span className="text-[11px] text-[var(--text-muted)]">
-                          {ASSET_CLASS_LABEL[opp.assetClass]}
-                        </span>
-                        {inPortfolio && (
-                          <span className="rounded bg-[var(--brand-accent-soft)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--brand-accent)]">
-                            En cartera
-                          </span>
-                        )}
+                      <div className="flex items-center gap-2.5">
+                        <AssetLogo symbol={opp.symbol} size="sm" />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="truncate text-[13px] font-semibold text-[var(--text-primary)]">
+                              {isSimple ? opp.companyName : opp.symbol}
+                            </span>
+                            {!isSimple && (
+                              <span className="text-[11px] text-[var(--text-muted)]">
+                                {ASSET_CLASS_LABEL[opp.assetClass]}
+                              </span>
+                            )}
+                            {inPortfolio && (
+                              <span className="rounded bg-[var(--brand-accent-soft)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--brand-accent)]">
+                                En cartera
+                              </span>
+                            )}
+                          </div>
+                          {isSimple && (
+                            <div className="font-mono text-[10.5px] text-[var(--text-muted)]">
+                              {opp.symbol} · {ASSET_CLASS_LABEL[opp.assetClass]}
+                            </div>
+                          )}
+                        </div>
                       </div>
                     </td>
 
@@ -254,16 +282,18 @@ export function OpportunityTable({
                       {fmtAssetPx(opp.currentPrice)}
                     </td>
 
-                    <td className="px-3 py-3.5 font-mono text-xs text-[var(--text-secondary)]">
-                      <span className="font-medium text-[var(--text-primary)]">
-                        {fmtAssetPx(opp.targetBuyPrice)}
-                      </span>
-                      {opp.distanceToTargetPct < -0.5 && (
-                        <span className="ml-1.5 text-[11px] text-[var(--text-muted)]">
-                          ({opp.distanceToTargetPct.toFixed(1)}%)
+                    {!isSimple && (
+                      <td className="px-3 py-3.5 font-mono text-xs text-[var(--text-secondary)]">
+                        <span className="font-medium text-[var(--text-primary)]">
+                          {fmtAssetPx(opp.targetBuyPrice)}
                         </span>
-                      )}
-                    </td>
+                        {opp.distanceToTargetPct < -0.5 && (
+                          <span className="ml-1.5 text-[11px] text-[var(--text-muted)]">
+                            ({opp.distanceToTargetPct.toFixed(1)}%)
+                          </span>
+                        )}
+                      </td>
+                    )}
 
                     <td className="px-3 py-3.5">
                       <span
@@ -274,7 +304,7 @@ export function OpportunityTable({
                           className="h-1.5 w-1.5 rounded-full"
                           style={{ backgroundColor: st.dotColor }}
                         />
-                        {st.shortLabel}
+                        {statusLabel}
                       </span>
                     </td>
 
@@ -324,6 +354,7 @@ interface OpportunityInspectorCardProps {
   opportunity: AssetOpportunityAnalysis | null;
   portfolio: PaperPortfolioState;
   loading: boolean;
+  experienceLevel?: ExperienceLevel;
   onBuyAsset: (opp: AssetOpportunityAnalysis) => Promise<void>;
   onSellPosition: (positionId: string, sellPct: number) => Promise<void>;
   onViewChart: (params: {
@@ -339,11 +370,14 @@ export function OpportunityInspectorCard({
   opportunity: opp,
   portfolio,
   loading,
+  experienceLevel = "INTERMEDIATE",
   onBuyAsset,
   onSellPosition,
   onViewChart,
 }: OpportunityInspectorCardProps) {
   const [busy, setBusy] = useState(false);
+  const isSimple = experienceLevel === "BEGINNER";
+  const isPro = experienceLevel === "PRO";
 
   if (loading && !opp) {
     return (
@@ -390,13 +424,18 @@ export function OpportunityInspectorCard({
     <aside className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5 lg:sticky lg:top-20">
       {/* Header */}
       <div className="flex items-start justify-between gap-2">
-        <div>
-          <h3 className="text-[15px] font-semibold tracking-tight text-[var(--text-primary)]">
-            {opp.companyName} ({opp.symbol})
-          </h3>
-          <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-            {opp.sector} · Calidad {opp.qualityTier} · Score {opp.opportunityScore}/100
-          </p>
+        <div className="flex min-w-0 items-center gap-3">
+          <AssetLogo symbol={opp.symbol} size="lg" />
+          <div className="min-w-0">
+            <h3 className="truncate text-[15px] font-semibold tracking-tight text-[var(--text-primary)]">
+              {opp.companyName} ({opp.symbol})
+            </h3>
+            <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+              {isSimple
+                ? opp.sector
+                : `${opp.sector} · Calidad ${opp.qualityTier} · Score ${opp.opportunityScore}/100`}
+            </p>
+          </div>
         </div>
         <span
           className="inline-flex shrink-0 items-center gap-1.5 text-[11px] font-medium"
@@ -406,7 +445,11 @@ export function OpportunityInspectorCard({
             className="h-1.5 w-1.5 rounded-full"
             style={{ backgroundColor: st.dotColor }}
           />
-          {opp.isHighConvictionDip ? "Gran caída" : st.shortLabel}
+          {isSimple
+            ? SIMPLE_STATUS_LABEL[opp.status]
+            : opp.isHighConvictionDip
+              ? "Gran caída"
+              : st.shortLabel}
         </span>
       </div>
 
@@ -415,65 +458,72 @@ export function OpportunityInspectorCard({
         <span className="font-mono text-3xl font-semibold tracking-tight tabular-nums text-[var(--text-primary)]">
           {fmtAssetPx(opp.currentPrice)}
         </span>
-        {opp.distanceToTargetPct < -0.5 ? (
-          <span className="font-mono text-xs text-[var(--text-muted)]">
-            Obj. {fmtAssetPx(opp.targetBuyPrice)} ({opp.distanceToTargetPct.toFixed(1)}%)
-          </span>
-        ) : (
-          <span className="text-xs font-medium text-[var(--positive)]">
-            En zona buscada
-          </span>
-        )}
+        {!isSimple &&
+          (opp.distanceToTargetPct < -0.5 ? (
+            <span className="font-mono text-xs text-[var(--text-muted)]">
+              Obj. {fmtAssetPx(opp.targetBuyPrice)} ({opp.distanceToTargetPct.toFixed(1)}%)
+            </span>
+          ) : (
+            <span className="text-xs font-medium text-[var(--positive)]">
+              En zona buscada
+            </span>
+          ))}
       </div>
 
-      {/* Clean Price Thermometer (Mockup C signature element) */}
-      <div className="mt-5">
-        <div className="relative h-1.5 w-full rounded-full bg-[var(--bg-subtle)]">
-          <div
-            className="absolute top-0 h-full rounded-full bg-[var(--positive)]/35"
-            style={{ left: `${zoneLeft}%`, width: `${zoneWidth}%` }}
-          />
-          <div
-            className="absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[var(--text-primary)] bg-[var(--bg-card)] shadow-sm transition-all"
-            style={{ left: `${curPct}%` }}
-            title={`Precio actual: ${fmtAssetPx(opp.currentPrice)}`}
-          />
-        </div>
-        <div className="mt-2.5 flex justify-between font-mono text-[11px] tabular-nums">
-          <div>
-            <div className="font-sans text-[10px] text-[var(--text-muted)]">Soporte</div>
-            <div className="font-medium text-[var(--text-primary)]">{fmtAssetPx(supportVal)}</div>
+      {/* Clean Price Thermometer — shown in Intermedio & Pro */}
+      {!isSimple && (
+        <div className="mt-5">
+          <div className="relative h-1.5 w-full rounded-full bg-[var(--bg-subtle)]">
+            <div
+              className="absolute top-0 h-full rounded-full bg-[var(--positive)]/35"
+              style={{ left: `${zoneLeft}%`, width: `${zoneWidth}%` }}
+            />
+            <div
+              className="absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[var(--text-primary)] bg-[var(--bg-card)] shadow-sm transition-all"
+              style={{ left: `${curPct}%` }}
+              title={`Precio actual: ${fmtAssetPx(opp.currentPrice)}`}
+            />
           </div>
-          <div className="text-center">
-            <div className="font-sans text-[10px] text-[var(--text-muted)]">Zona compra</div>
-            <div className="font-medium text-[var(--positive)]">
-              {fmtAssetPx(opp.targetBuyPrice)}
+          <div className="mt-2.5 flex justify-between font-mono text-[11px] tabular-nums">
+            <div>
+              <div className="font-sans text-[10px] text-[var(--text-muted)]">Soporte</div>
+              <div className="font-medium text-[var(--text-primary)]">{fmtAssetPx(supportVal)}</div>
+            </div>
+            <div className="text-center">
+              <div className="font-sans text-[10px] text-[var(--text-muted)]">Zona compra</div>
+              <div className="font-medium text-[var(--positive)]">
+                {fmtAssetPx(opp.targetBuyPrice)}
+              </div>
+            </div>
+            <div className="text-right">
+              <div className="font-sans text-[10px] text-[var(--text-muted)]">Resistencia</div>
+              <div className="font-medium text-[var(--text-primary)]">
+                {fmtAssetPx(resistanceVal)}
+              </div>
             </div>
           </div>
-          <div className="text-right">
-            <div className="font-sans text-[10px] text-[var(--text-muted)]">Resistencia</div>
-            <div className="font-medium text-[var(--text-primary)]">
-              {fmtAssetPx(resistanceVal)}
-            </div>
-          </div>
         </div>
-      </div>
+      )}
 
       {/* Company Capability + Plain Spanish Buy & Hold Explanation */}
       <div className="mt-5 space-y-2.5 rounded-lg bg-[var(--bg-subtle)] p-3.5 text-xs leading-relaxed text-[var(--text-secondary)]">
         <div className="flex items-center justify-between gap-2">
-          <p className="font-medium text-[var(--text-primary)]">{opp.headline}</p>
+          <p className="font-medium text-[var(--text-primary)]">
+            {isSimple ? SIMPLE_STATUS_LABEL[opp.status] : opp.headline}
+          </p>
         </div>
-        <p>{opp.priceExplanation}</p>
+        {!isSimple && <p>{opp.priceExplanation}</p>}
 
-        <div className="border-t border-[var(--border-subtle)] pt-2.5">
+        <div className={isSimple ? "" : "border-t border-[var(--border-subtle)] pt-2.5"}>
           <div className="flex flex-wrap items-center justify-between gap-1">
             <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
               Por qué vale la pena ({opp.companyName})
             </span>
-            <span className="rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-primary)]">
-              {opp.investorRole}
-            </span>
+            {!isSimple && (
+              <span className="rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-primary)]">
+                {opp.investorRole}
+              </span>
+            )}
           </div>
           <p className="mt-1 text-[11px] text-[var(--text-secondary)]">
             {opp.capabilitySummary}
@@ -488,7 +538,7 @@ export function OpportunityInspectorCard({
               ))}
             </ul>
           )}
-          {opp.keyRisk && (
+          {!isSimple && opp.keyRisk && (
             <p className="mt-2 text-[10.5px] text-[var(--text-muted)]">
               <span className="font-medium text-[var(--text-secondary)]">Riesgo clave:</span>{" "}
               {opp.keyRisk}
@@ -496,17 +546,19 @@ export function OpportunityInspectorCard({
           )}
         </div>
 
-        <div className="border-t border-[var(--border-subtle)] pt-2 text-[11px] text-[var(--text-muted)]">
-          Caída desde máx. 52s:{" "}
-          <span className="font-mono font-medium text-[var(--text-primary)]">
-            -{opp.drawdownFrom52wHighPct.toFixed(1)}%
-          </span>
-          {" · "}Rango ideal: -{opp.idealDipMinPct}% a -{opp.idealDipMaxPct}%
-        </div>
+        {!isSimple && (
+          <div className="border-t border-[var(--border-subtle)] pt-2 text-[11px] text-[var(--text-muted)]">
+            Caída desde máx. 52s:{" "}
+            <span className="font-mono font-medium text-[var(--text-primary)]">
+              -{opp.drawdownFrom52wHighPct.toFixed(1)}%
+            </span>
+            {" · "}Rango ideal: -{opp.idealDipMinPct}% a -{opp.idealDipMaxPct}%
+          </div>
+        )}
       </div>
 
-      {/* 4-Pillar Institutional Compounder Study */}
-      {opp.pillars && (
+      {/* 4-Pillar Institutional Compounder Study — Intermedio & Pro */}
+      {!isSimple && opp.pillars && (
         <div className="mt-5">
           <div className="mb-2.5 flex items-center justify-between text-[11px]">
             <span className="font-semibold text-[var(--text-primary)]">
@@ -559,47 +611,51 @@ export function OpportunityInspectorCard({
         </div>
       )}
 
-      {/* Professional Investor Alignment Bars (Mockup A/B signature element) */}
-      <div className="mt-5">
-        <div className="mb-2.5 flex items-center justify-between text-[11px]">
-          <span className="font-semibold text-[var(--text-primary)]">
-            Estrategias profesionales
-          </span>
-          <span className="text-[var(--text-muted)]">Puntaje / 100</span>
-        </div>
-        <div className="space-y-2">
-          {opp.strategyVerdicts.map((v) => (
-            <div key={v.strategyId} title={v.summary} className="space-y-1">
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="text-[var(--text-secondary)]">{v.label}</span>
-                <span
-                  className={`font-mono font-medium tabular-nums ${
-                    v.passed ? "text-[var(--positive)]" : "text-[var(--text-primary)]"
-                  }`}
-                >
-                  {v.score}
-                </span>
+      {/* Professional Investor Alignment Bars — Pro only */}
+      {isPro && (
+        <div className="mt-5">
+          <div className="mb-2.5 flex items-center justify-between text-[11px]">
+            <span className="font-semibold text-[var(--text-primary)]">
+              Estrategias profesionales
+            </span>
+            <span className="text-[var(--text-muted)]">Puntaje / 100</span>
+          </div>
+          <div className="space-y-2">
+            {opp.strategyVerdicts.map((v) => (
+              <div key={v.strategyId} title={v.summary} className="space-y-1">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-[var(--text-secondary)]">{v.label}</span>
+                  <span
+                    className={`font-mono font-medium tabular-nums ${
+                      v.passed ? "text-[var(--positive)]" : "text-[var(--text-primary)]"
+                    }`}
+                  >
+                    {v.score}
+                  </span>
+                </div>
+                <div className="h-1 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
+                  <div
+                    className="h-full rounded-full transition-all"
+                    style={{
+                      width: `${Math.min(100, Math.max(4, v.score))}%`,
+                      backgroundColor: v.passed ? "var(--positive)" : "var(--text-muted)",
+                      opacity: v.passed ? 0.9 : 0.4,
+                    }}
+                  />
+                </div>
               </div>
-              <div className="h-1 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
-                <div
-                  className="h-full rounded-full transition-all"
-                  style={{
-                    width: `${Math.min(100, Math.max(4, v.score))}%`,
-                    backgroundColor: v.passed ? "var(--positive)" : "var(--text-muted)",
-                    opacity: v.passed ? 0.9 : 0.4,
-                  }}
-                />
-              </div>
-            </div>
-          ))}
+            ))}
+          </div>
         </div>
-      </div>
+      )}
 
-      {/* Best Historical Pattern */}
-      <div className="mt-4 border-t border-[var(--border-subtle)] pt-3.5 text-[11px] leading-relaxed text-[var(--text-secondary)]">
-        <span className="font-medium text-[var(--text-primary)]">Patrones (últimos años): </span>
-        {opp.patternInsight}
-      </div>
+      {/* Best Historical Pattern — Pro only */}
+      {isPro && (
+        <div className="mt-4 border-t border-[var(--border-subtle)] pt-3.5 text-[11px] leading-relaxed text-[var(--text-secondary)]">
+          <span className="font-medium text-[var(--text-primary)]">Patrones (últimos años): </span>
+          {opp.patternInsight}
+        </div>
+      )}
 
       {/* Action Buttons (Buy & Hold: allow accumulating MORE into held stocks!) */}
       <div className="mt-5 space-y-2">
@@ -671,22 +727,24 @@ export function OpportunityInspectorCard({
           </button>
         )}
 
-        <button
-          type="button"
-          onClick={() =>
-            void onViewChart({
-              symbol: opp.symbol,
-              market: opp.market,
-              timeframe: "1d",
-              patternId: chartPatternId,
-              patternName: chartPatternName,
-            })
-          }
-          className="flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-transparent text-xs font-medium text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
-        >
-          <BarChart3 className="h-3.5 w-3.5" />
-          Ver gráfico histórico (2A)
-        </button>
+        {!isSimple && (
+          <button
+            type="button"
+            onClick={() =>
+              void onViewChart({
+                symbol: opp.symbol,
+                market: opp.market,
+                timeframe: "1d",
+                patternId: chartPatternId,
+                patternName: chartPatternName,
+              })
+            }
+            className="flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-transparent text-xs font-medium text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+          >
+            <BarChart3 className="h-3.5 w-3.5" />
+            Ver gráfico histórico (2A)
+          </button>
+        )}
       </div>
     </aside>
   );

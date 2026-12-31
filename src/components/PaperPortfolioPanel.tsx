@@ -39,6 +39,8 @@ import type {
   PortfolioSimulationResult,
 } from "@/lib/portfolio/simulator";
 import type { MarketType } from "@/lib/types";
+import type { ExperienceLevel } from "@/lib/ui/experience";
+import { AssetLogo } from "./AssetLogo";
 import {
   OpportunityInspectorCard,
   OpportunityTable,
@@ -50,6 +52,7 @@ interface PaperPortfolioPanelProps {
   portfolio: PaperPortfolioState | null;
   allPortfolios?: PortfolioLeaderboardCard[];
   syncing: boolean;
+  experienceLevel?: ExperienceLevel;
   onSyncNow: () => Promise<void>;
   onSelectPortfolio?: (accountId: string) => void;
   onBackToHub?: () => void;
@@ -125,6 +128,7 @@ export function PaperPortfolioPanel({
   portfolio,
   allPortfolios = [],
   syncing,
+  experienceLevel = "INTERMEDIATE",
   onSyncNow,
   onSelectPortfolio,
   onBackToHub,
@@ -151,6 +155,13 @@ export function PaperPortfolioPanel({
   const [simulation, setSimulation] = useState<PortfolioSimulationResult | null>(null);
   const [annualReports, setAnnualReports] = useState<AnnualBacktestReport[]>([]);
   const [selectedSymbol, setSelectedSymbol] = useState<string | null>(null);
+  const isSimple = experienceLevel === "BEGINNER";
+
+  useEffect(() => {
+    if (isSimple && subTab === "SIMULATION") {
+      setSubTab("PLAN");
+    }
+  }, [isSimple, subTab]);
 
   useEffect(() => {
     if (initialFocusYear) {
@@ -337,14 +348,16 @@ export function PaperPortfolioPanel({
             </select>
           )}
 
-          <button
-            type="button"
-            onClick={() => setShowConfig((v) => !v)}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-xs font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)]"
-          >
-            <Settings2 className="h-3.5 w-3.5" />
-            Preferencias
-          </button>
+          {!isSimple && (
+            <button
+              type="button"
+              onClick={() => setShowConfig((v) => !v)}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-xs font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)]"
+            >
+              <Settings2 className="h-3.5 w-3.5" />
+              Preferencias
+            </button>
+          )}
 
           <button
             type="button"
@@ -492,18 +505,22 @@ export function PaperPortfolioPanel({
       {/* Clean Sub-navigation Underline Tabs */}
       <div className="flex items-center gap-6 overflow-x-auto border-b border-[var(--border-subtle)] pb-px">
         <SubTab active={subTab === "PLAN"} onClick={() => setSubTab("PLAN")}>
-          Plan de Compra &amp; Simulación
+          {isSimple ? "Resumen & Compras" : "Plan de Compra & Simulación"}
         </SubTab>
         <SubTab active={subTab === "ANNUAL"} onClick={() => setSubTab("ANNUAL")}>
           {annualReports.length > 0
             ? `Historial ${annualReports.map((r) => r.year).join(" · ")}`
             : "Historial Anual"}
         </SubTab>
-        <SubTab active={subTab === "SIMULATION"} onClick={() => setSubTab("SIMULATION")}>
-          Simulación Detallada ({simYears}A)
-        </SubTab>
+        {!isSimple && (
+          <SubTab active={subTab === "SIMULATION"} onClick={() => setSubTab("SIMULATION")}>
+            Simulación Detallada ({simYears}A)
+          </SubTab>
+        )}
         <SubTab active={subTab === "LIVE"} onClick={() => setSubTab("LIVE")}>
-          Posiciones &amp; Historial ({openPositions.length})
+          {isSimple
+            ? `Mis Inversiones (${openPositions.length})`
+            : `Posiciones & Historial (${openPositions.length})`}
         </SubTab>
       </div>
 
@@ -674,34 +691,42 @@ export function PaperPortfolioPanel({
               </div>
 
               {simulation && (
-                <div className="mt-4 grid grid-cols-2 gap-3 border-t border-[var(--border-subtle)] pt-4 sm:grid-cols-4">
+                <div
+                  className={`mt-4 grid gap-3 border-t border-[var(--border-subtle)] pt-4 ${
+                    isSimple ? "grid-cols-2" : "grid-cols-2 sm:grid-cols-4"
+                  }`}
+                >
                   <MiniMetric
-                    label="Estrategia"
+                    label={isSimple ? "Si la seguías" : "Estrategia"}
                     value={`${simulation.strategy.netReturnPct >= 0 ? "+" : ""}${simulation.strategy.netReturnPct.toFixed(1)}%`}
                     positive={simulation.strategy.netReturnPct >= 0}
                   />
                   <MiniMetric
-                    label="Buy & Hold"
+                    label={isSimple ? "Si comprabas todo día 1" : "Buy & Hold"}
                     value={`${simulation.buyAndHold.netReturnPct >= 0 ? "+" : ""}${simulation.buyAndHold.netReturnPct.toFixed(1)}%`}
                   />
-                  <MiniMetric
-                    label="Caída máxima"
-                    value={`-${simulation.strategy.maxDrawdownPct.toFixed(1)}%`}
-                    sub={`vs -${simulation.buyAndHold.maxDrawdownPct.toFixed(1)}%`}
-                  />
-                  <MiniMetric
-                    label="Caja promedio"
-                    value={`${simulation.strategy.avgCashPct.toFixed(0)}% USD`}
-                    sub={`${simulation.strategy.totalTrades} trades`}
-                  />
+                  {!isSimple && (
+                    <>
+                      <MiniMetric
+                        label="Caída máxima"
+                        value={`-${simulation.strategy.maxDrawdownPct.toFixed(1)}%`}
+                        sub={`vs -${simulation.buyAndHold.maxDrawdownPct.toFixed(1)}%`}
+                      />
+                      <MiniMetric
+                        label="Caja promedio"
+                        value={`${simulation.strategy.avgCashPct.toFixed(0)}% USD`}
+                        sub={`${simulation.strategy.totalTrades} trades`}
+                      />
+                    </>
+                  )}
                 </div>
               )}
             </section>
 
             {/* Warnings or Error */}
             {annualReports.length > 0 && (
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                {annualReports.slice(0, 2).map((rep) => {
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                {annualReports.slice(0, 3).map((rep) => {
                   const s = rep.simulation.strategy;
                   const win = s.netReturnPct >= 0;
                   return (
@@ -759,6 +784,7 @@ export function PaperPortfolioPanel({
               opportunities={opportunities}
               selectedSymbol={activeOpp?.symbol ?? null}
               loading={studyLoading}
+              experienceLevel={experienceLevel}
               onSelectSymbol={setSelectedSymbol}
               onUpdateSymbols={async (nextSymbols) => {
                 await onUpdateSettings({ symbols: nextSymbols });
@@ -773,6 +799,7 @@ export function PaperPortfolioPanel({
               opportunity={activeOpp}
               portfolio={portfolio}
               loading={studyLoading}
+              experienceLevel={experienceLevel}
               onBuyAsset={onBuyOpportunity}
               onSellPosition={handleClose}
               onViewChart={onViewChart}
@@ -781,12 +808,13 @@ export function PaperPortfolioPanel({
         </div>
       )}
 
-      {/* Genuine Year-by-Year Replay (2025 & 2024) */}
+      {/* Genuine Year-by-Year Replay (2026 YTD, 2025 & 2024) */}
       {subTab === "ANNUAL" && (
         <PortfolioYearlyReplayView
           reports={annualReports}
           selectedYear={selectedReplayYear}
           loading={studyLoading}
+          experienceLevel={experienceLevel}
           onSelectYear={setSelectedReplayYear}
         />
       )}
@@ -903,22 +931,29 @@ export function PaperPortfolioPanel({
                       key={p.id}
                       className="flex flex-wrap items-center justify-between gap-4 py-4"
                     >
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono text-sm font-semibold text-[var(--text-primary)]">
-                            {p.symbol}
-                          </span>
-                          <span className="text-xs text-[var(--text-muted)]">
-                            {p.patternName}
-                          </span>
-                        </div>
-                        <div className="mt-1 flex flex-wrap gap-x-4 font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">
-                          <span>Prom. compra ${fmtPrice(p.entryPrice)}</span>
-                          <span>Actual ${fmtPrice(p.currentPrice)}</span>
-                          <span>Invertido {fmtUsd(p.allocatedUsd)}</span>
-                          <span className="font-sans text-[var(--text-muted)]">
-                            Buy &amp; Hold
-                          </span>
+                      <div className="flex items-center gap-3">
+                        <AssetLogo symbol={p.symbol} size="md" />
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono text-sm font-semibold text-[var(--text-primary)]">
+                              {p.symbol}
+                            </span>
+                            {!isSimple && (
+                              <span className="text-xs text-[var(--text-muted)]">
+                                {p.patternName}
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-1 flex flex-wrap gap-x-4 font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">
+                            <span>Prom. compra ${fmtPrice(p.entryPrice)}</span>
+                            <span>Actual ${fmtPrice(p.currentPrice)}</span>
+                            <span>Invertido {fmtUsd(p.allocatedUsd)}</span>
+                            {!isSimple && (
+                              <span className="font-sans text-[var(--text-muted)]">
+                                Buy &amp; Hold
+                              </span>
+                            )}
+                          </div>
                         </div>
                       </div>
 
@@ -967,41 +1002,44 @@ export function PaperPortfolioPanel({
             )}
           </div>
 
-          {/* Decision Log */}
-          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5">
-            <h3 className="mb-3 text-sm font-semibold text-[var(--text-primary)]">
-              Bitácora de Decisiones ({decisions.length})
-            </h3>
-            {decisions.length === 0 ? (
-              <p className="py-6 text-center text-xs text-[var(--text-muted)]">
-                Sin decisiones registradas todavía.
-              </p>
-            ) : (
-              <div className="divide-y divide-[var(--border-subtle)] text-xs">
-                {decisions.slice(0, 12).map((d) => (
-                  <div
-                    key={d.id}
-                    className="flex flex-wrap items-center justify-between gap-2 py-2.5"
-                  >
-                    <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                      <span className="shrink-0 rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--text-secondary)]">
-                        {d.action}
-                      </span>
-                      {d.symbol && (
-                        <span className="shrink-0 font-mono font-semibold text-[var(--text-primary)]">
-                          {d.symbol}
+          {/* Decision Log — Intermedio & Pro */}
+          {!isSimple && (
+            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5">
+              <h3 className="mb-3 text-sm font-semibold text-[var(--text-primary)]">
+                Bitácora de Decisiones ({decisions.length})
+              </h3>
+              {decisions.length === 0 ? (
+                <p className="py-6 text-center text-xs text-[var(--text-muted)]">
+                  Sin decisiones registradas todavía.
+                </p>
+              ) : (
+                <div className="divide-y divide-[var(--border-subtle)] text-xs">
+                  {decisions.slice(0, 12).map((d) => (
+                    <div
+                      key={d.id}
+                      className="flex flex-wrap items-center justify-between gap-2 py-2.5"
+                    >
+                      <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                        <span className="shrink-0 rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--text-secondary)]">
+                          {d.action}
                         </span>
-                      )}
-                      <span className="truncate text-[var(--text-secondary)]">{d.reason}</span>
+                        {d.symbol && (
+                          <span className="inline-flex shrink-0 items-center gap-1.5 font-mono font-semibold text-[var(--text-primary)]">
+                            <AssetLogo symbol={d.symbol} size="xs" />
+                            {d.symbol}
+                          </span>
+                        )}
+                        <span className="truncate text-[var(--text-secondary)]">{d.reason}</span>
+                      </div>
+                      <span className="shrink-0 font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+                        {fmtUsd(d.equityUsd)} · {fmtIsoDate(d.createdAt)}
+                      </span>
                     </div>
-                    <span className="shrink-0 font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
-                      {fmtUsd(d.equityUsd)} · {fmtIsoDate(d.createdAt)}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Closed Trades */}
           {closedPositions.length > 0 && (
@@ -1010,14 +1048,16 @@ export function PaperPortfolioPanel({
                 <h3 className="text-sm font-semibold text-[var(--text-primary)]">
                   Operaciones Cerradas ({closedPositions.length})
                 </h3>
-                <button
-                  type="button"
-                  onClick={handleExportClosedCsv}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)]"
-                >
-                  <Download className="h-3 w-3" />
-                  Exportar CSV
-                </button>
+                {!isSimple && (
+                  <button
+                    type="button"
+                    onClick={handleExportClosedCsv}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)]"
+                  >
+                    <Download className="h-3 w-3" />
+                    Exportar CSV
+                  </button>
+                )}
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[640px] border-collapse text-left text-xs tabular-nums">

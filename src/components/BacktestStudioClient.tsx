@@ -27,6 +27,12 @@ import type { InvestorStrategyId } from "@/lib/paper/presets";
 import type { AssetOpportunityAnalysis } from "@/lib/portfolio/opportunities";
 import { RadarSignal } from "@/lib/radar/evaluator";
 import { Candle, MarketType } from "@/lib/types";
+import {
+  EXPERIENCE_LEVELS,
+  EXPERIENCE_STORAGE_KEY,
+  ExperienceLevel,
+  isValidExperienceLevel,
+} from "@/lib/ui/experience";
 
 type AppView = "PORTFOLIOS" | "PORTFOLIO" | "DIVIDENDS" | "RADAR";
 
@@ -40,6 +46,7 @@ export function BacktestStudioClient() {
   const [syncing, setSyncing] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [isDark, setIsDark] = useState(false);
+  const [experienceLevel, setExperienceLevel] = useState<ExperienceLevel>("INTERMEDIATE");
   const [backfillingAnnual, setBackfillingAnnual] = useState(false);
   const [focusYear, setFocusYear] = useState<number | null>(null);
   const backfillTriggeredRef = React.useRef(false);
@@ -70,6 +77,26 @@ export function BacktestStudioClient() {
 
   useEffect(() => {
     setIsDark(document.documentElement.classList.contains("dark"));
+    try {
+      const saved = localStorage.getItem(EXPERIENCE_STORAGE_KEY);
+      if (isValidExperienceLevel(saved)) {
+        setExperienceLevel(saved);
+      }
+    } catch {
+      // ignore storage failure
+    }
+  }, []);
+
+  const handleChangeExperience = useCallback((next: ExperienceLevel) => {
+    setExperienceLevel(next);
+    try {
+      localStorage.setItem(EXPERIENCE_STORAGE_KEY, next);
+    } catch {
+      // ignore storage failure
+    }
+    if (next !== "PRO") {
+      setView((prev) => (prev === "RADAR" ? "PORTFOLIOS" : prev));
+    }
   }, []);
 
   const toggleTheme = useCallback(() => {
@@ -533,13 +560,15 @@ export function BacktestStudioClient() {
               >
                 Vivir de Dividendos
               </NavTab>
-              <NavTab
-                active={view === "RADAR"}
-                onClick={() => setView("RADAR")}
-                badge={activeSignals.length > 0 ? activeSignals.length : undefined}
-              >
-                Estudio de Mercado
-              </NavTab>
+              {experienceLevel === "PRO" && (
+                <NavTab
+                  active={view === "RADAR"}
+                  onClick={() => setView("RADAR")}
+                  badge={activeSignals.length > 0 ? activeSignals.length : undefined}
+                >
+                  Estudio de Mercado
+                </NavTab>
+              )}
             </nav>
           </div>
 
@@ -570,6 +599,31 @@ export function BacktestStudioClient() {
               <span className="hidden sm:inline">Armar mi Cartera</span>
               <span className="sm:hidden">Armar</span>
             </button>
+
+            <div
+              className="hidden items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-0.5 sm:flex"
+              role="group"
+              aria-label="Nivel de detalle"
+            >
+              {EXPERIENCE_LEVELS.map((lvl) => {
+                const active = experienceLevel === lvl.id;
+                return (
+                  <button
+                    key={lvl.id}
+                    type="button"
+                    title={lvl.description}
+                    onClick={() => handleChangeExperience(lvl.id)}
+                    className={`rounded-md px-2 py-1 text-[11px] font-medium transition ${
+                      active
+                        ? "bg-[var(--bg-card)] text-[var(--text-primary)] shadow-sm"
+                        : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    {lvl.shortLabel}
+                  </button>
+                );
+              })}
+            </div>
 
             <button
               type="button"
@@ -622,13 +676,34 @@ export function BacktestStudioClient() {
           >
             Dividendos
           </NavTab>
-          <NavTab
-            mobile
-            active={view === "RADAR"}
-            onClick={() => setView("RADAR")}
-          >
-            Mercado
-          </NavTab>
+          {experienceLevel === "PRO" && (
+            <NavTab
+              mobile
+              active={view === "RADAR"}
+              onClick={() => setView("RADAR")}
+            >
+              Mercado
+            </NavTab>
+          )}
+          <div className="ml-auto flex shrink-0 items-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-0.5 sm:hidden">
+            {EXPERIENCE_LEVELS.map((lvl) => {
+              const active = experienceLevel === lvl.id;
+              return (
+                <button
+                  key={lvl.id}
+                  type="button"
+                  onClick={() => handleChangeExperience(lvl.id)}
+                  className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                    active
+                      ? "bg-[var(--bg-card)] text-[var(--text-primary)] shadow-sm"
+                      : "text-[var(--text-muted)]"
+                  }`}
+                >
+                  {lvl.id === "BEGINNER" ? "Simple" : lvl.id === "INTERMEDIATE" ? "Med" : "Pro"}
+                </button>
+              );
+            })}
+          </div>
         </div>
       </header>
 
@@ -668,6 +743,7 @@ export function BacktestStudioClient() {
             searchQuery={searchQuery}
             rebalancing={rebalancingAll}
             backfillingAnnual={backfillingAnnual}
+            experienceLevel={experienceLevel}
             onSelectPortfolio={handleSelectPortfolio}
             onOpenBuilder={() => setShowBuilderModal(true)}
             onOpenDividends={() => setView("DIVIDENDS")}
@@ -677,7 +753,10 @@ export function BacktestStudioClient() {
         )}
 
         {view === "DIVIDENDS" && (
-          <DividendCalculatorPanel onCreated={handlePortfolioCreated} />
+          <DividendCalculatorPanel
+            experienceLevel={experienceLevel}
+            onCreated={handlePortfolioCreated}
+          />
         )}
 
         {view === "PORTFOLIO" && (
@@ -685,6 +764,7 @@ export function BacktestStudioClient() {
             portfolio={portfolio}
             allPortfolios={leaderboard?.portfolios ?? []}
             syncing={syncing}
+            experienceLevel={experienceLevel}
             onSyncNow={() => syncPortfolio(true, selectedAccountId)}
             onSelectPortfolio={handleSelectPortfolio}
             onBackToHub={() => {
@@ -714,6 +794,7 @@ export function BacktestStudioClient() {
 
       <PortfolioBuilderModal
         open={showBuilderModal}
+        experienceLevel={experienceLevel}
         onClose={() => setShowBuilderModal(false)}
         onCreated={handlePortfolioCreated}
         onOpenDividendCalculator={() => {

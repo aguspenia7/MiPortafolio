@@ -17,8 +17,11 @@ import {
   DividendProfileId,
   calculateDividendProjection,
 } from "@/lib/portfolio/dividends";
+import type { ExperienceLevel } from "@/lib/ui/experience";
+import { AssetLogo } from "./AssetLogo";
 
 interface DividendCalculatorPanelProps {
+  experienceLevel?: ExperienceLevel;
   onCreated: (payload: {
     id: string;
     name: string;
@@ -55,11 +58,17 @@ function fmtUsd2(v: number): string {
   })}`;
 }
 
-export function DividendCalculatorPanel({ onCreated }: DividendCalculatorPanelProps) {
+export function DividendCalculatorPanel({
+  experienceLevel = "INTERMEDIATE",
+  onCreated,
+}: DividendCalculatorPanelProps) {
+  const isSimple = experienceLevel === "BEGINNER";
   const [profileId, setProfileId] = useState<DividendProfileId>("EQUILIBRADO");
   const [capitalUsd, setCapitalUsd] = useState<number>(100_000);
-  const [taxWithholdingPct, setTaxWithholdingPct] = useState<number>(30);
+  const [taxWithholdingPct, setTaxWithholdingPct] = useState<number>(isSimple ? 0 : 30);
   const [dripEnabled, setDripEnabled] = useState<boolean>(true);
+  const effectiveTaxPct = isSimple ? 0 : taxWithholdingPct;
+  const effectiveDrip = isSimple ? true : dripEnabled;
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -68,10 +77,10 @@ export function DividendCalculatorPanel({ onCreated }: DividendCalculatorPanelPr
       calculateDividendProjection({
         capitalUsd: Math.max(100, Number(capitalUsd) || 100_000),
         profileId,
-        taxWithholdingPct,
+        taxWithholdingPct: effectiveTaxPct,
         years: 10,
       }),
-    [capitalUsd, profileId, taxWithholdingPct],
+    [capitalUsd, profileId, effectiveTaxPct],
   );
 
   const year10 = calc.projection[calc.projection.length - 1];
@@ -177,7 +186,7 @@ export function DividendCalculatorPanel({ onCreated }: DividendCalculatorPanelPr
           const preview = calculateDividendProjection({
             capitalUsd: calc.capitalUsd,
             profileId: p.id,
-            taxWithholdingPct,
+            taxWithholdingPct: effectiveTaxPct,
             years: 10,
           });
           const toneColor =
@@ -268,41 +277,43 @@ export function DividendCalculatorPanel({ onCreated }: DividendCalculatorPanelPr
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-4">
-          <div>
-            <span className="mb-1.5 block text-[11px] font-medium text-[var(--text-muted)]">
-              Retención impositiva EE.UU.
-            </span>
-            <div className="flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-0.5">
-              {TAX_OPTIONS.map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => setTaxWithholdingPct(opt.value)}
-                  className={`rounded-md px-2.5 py-1.5 text-[11px] font-medium transition ${
-                    taxWithholdingPct === opt.value
-                      ? "bg-[var(--bg-card)] text-[var(--text-primary)] shadow-sm"
-                      : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
+        {!isSimple && (
+          <div className="flex flex-wrap items-center gap-4">
+            <div>
+              <span className="mb-1.5 block text-[11px] font-medium text-[var(--text-muted)]">
+                Retención impositiva EE.UU.
+              </span>
+              <div className="flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-0.5">
+                {TAX_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setTaxWithholdingPct(opt.value)}
+                    className={`rounded-md px-2.5 py-1.5 text-[11px] font-medium transition ${
+                      taxWithholdingPct === opt.value
+                        ? "bg-[var(--bg-card)] text-[var(--text-primary)] shadow-sm"
+                        : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
 
-          <button
-            type="button"
-            onClick={() => setDripEnabled((v) => !v)}
-            className={`mt-5 h-9 rounded-lg border px-3 text-xs font-medium transition ${
-              dripEnabled
-                ? "border-[var(--positive)]/35 bg-[var(--positive-soft)] text-[var(--positive)]"
-                : "border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-secondary)]"
-            }`}
-          >
-            DRIP: {dripEnabled ? "ON" : "OFF"}
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={() => setDripEnabled((v) => !v)}
+              className={`mt-5 h-9 rounded-lg border px-3 text-xs font-medium transition ${
+                dripEnabled
+                  ? "border-[var(--positive)]/35 bg-[var(--positive-soft)] text-[var(--positive)]"
+                  : "border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-secondary)]"
+              }`}
+            >
+              DRIP: {dripEnabled ? "ON" : "OFF"}
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Risk Warning for Extreme Profile */}
@@ -316,10 +327,14 @@ export function DividendCalculatorPanel({ onCreated }: DividendCalculatorPanelPr
       {/* 4 KPI Summary Cards */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <KpiCard
-          label={taxWithholdingPct > 0 ? "Ingreso Anual Neto" : "Ingreso Anual Bruto"}
+          label={effectiveTaxPct > 0 ? "Ingreso Anual Neto" : "Ingreso Anual Estimado"}
           value={fmtUsd2(calc.annualNetUsd)}
           valueCls="text-[var(--positive)]"
-          sub={`Bruto: ${fmtUsd(calc.annualGrossUsd)} · ${fmtUsd2(calc.dailyNetUsd)}/día`}
+          sub={
+            isSimple
+              ? `${fmtUsd2(calc.dailyNetUsd)} por día`
+              : `Bruto: ${fmtUsd(calc.annualGrossUsd)} · ${fmtUsd2(calc.dailyNetUsd)}/día`
+          }
         />
         <KpiCard
           label="Ingreso Mensual Estimado"
@@ -327,16 +342,20 @@ export function DividendCalculatorPanel({ onCreated }: DividendCalculatorPanelPr
           sub={`Para $1,000/mes necesitás ~${fmtUsd(calc.capitalFor1000MonthlyUsd)}`}
         />
         <KpiCard
-          label="Yield Ponderado"
+          label="Rendimiento Anual"
           value={`${calc.weightedNetYieldPct.toFixed(2)}%`}
-          sub={`Bruto ${calc.weightedGrossYieldPct.toFixed(2)}% · Crec. div. ${calc.weightedDivGrowthPct >= 0 ? "+" : ""}${calc.weightedDivGrowthPct.toFixed(1)}%/año`}
+          sub={
+            isSimple
+              ? `Cobra ${calc.perAsset.filter((a) => a.payoutFrequency === "MENSUAL").length} pagos mensuales`
+              : `Bruto ${calc.weightedGrossYieldPct.toFixed(2)}% · Crec. div. ${calc.weightedDivGrowthPct >= 0 ? "+" : ""}${calc.weightedDivGrowthPct.toFixed(1)}%/año`
+          }
         />
         <KpiCard
-          label={`Proyección Año 10 (${dripEnabled ? "DRIP" : "Sin DRIP"})`}
+          label={`En 10 años (${effectiveDrip ? "reinvirtiendo" : "cobrando"})`}
           value={fmtUsd(
-            dripEnabled ? (year10?.annualDivWithDrip ?? 0) : (year10?.annualDivNoDrip ?? 0),
+            effectiveDrip ? (year10?.annualDivWithDrip ?? 0) : (year10?.annualDivNoDrip ?? 0),
           )}
-          sub={`Cap. est. ${fmtUsd(dripEnabled ? (year10?.capitalWithDrip ?? 0) : (year10?.capitalNoDrip ?? 0))}`}
+          sub={`Cap. est. ${fmtUsd(effectiveDrip ? (year10?.capitalWithDrip ?? 0) : (year10?.capitalNoDrip ?? 0))}`}
         />
       </div>
 
@@ -437,7 +456,7 @@ export function DividendCalculatorPanel({ onCreated }: DividendCalculatorPanelPr
                 <th className="px-3 py-3">Frecuencia</th>
                 <th className="px-3 py-3 text-right">Peso</th>
                 <th className="px-3 py-3 text-right">Capital</th>
-                <th className="px-3 py-3 text-right">Yield {taxWithholdingPct > 0 ? "Neto" : "Bruto"}</th>
+                <th className="px-3 py-3 text-right">Yield {effectiveTaxPct > 0 ? "Neto" : "Anual"}</th>
                 <th className="px-3 py-3 text-right">Anual USD</th>
                 <th className="px-5 py-3 text-right">Mensual USD</th>
               </tr>
@@ -446,14 +465,21 @@ export function DividendCalculatorPanel({ onCreated }: DividendCalculatorPanelPr
               {calc.perAsset.map((a) => (
                 <tr key={a.symbol} className="hover:bg-[var(--bg-hover)]">
                   <td className="px-5 py-3">
-                    <div className="flex items-center gap-2">
-                      <span className="font-semibold text-[var(--text-primary)]">{a.symbol}</span>
-                      <span className="rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)]">
-                        {a.qualityTier}
-                      </span>
-                    </div>
-                    <div className="font-sans text-[11px] text-[var(--text-secondary)]">
-                      {a.companyName} · {a.sector}
+                    <div className="flex items-center gap-2.5">
+                      <AssetLogo symbol={a.symbol} size="sm" />
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-semibold text-[var(--text-primary)]">{a.symbol}</span>
+                          {!isSimple && (
+                            <span className="rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)]">
+                              {a.qualityTier}
+                            </span>
+                          )}
+                        </div>
+                        <div className="font-sans text-[11px] text-[var(--text-secondary)]">
+                          {a.companyName}{isSimple ? "" : ` · ${a.sector}`}
+                        </div>
+                      </div>
                     </div>
                   </td>
                   <td className="px-3 py-3 font-sans text-[var(--text-secondary)]">

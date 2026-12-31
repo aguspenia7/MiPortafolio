@@ -18,12 +18,15 @@ import {
   RISK_PROFILE_DEFAULTS,
   RiskProfile,
 } from "@/lib/paper/presets";
+import type { ExperienceLevel } from "@/lib/ui/experience";
+import { AssetLogoStack } from "./AssetLogo";
 
 interface PortfoliosHubPanelProps {
   leaderboard: PortfoliosLeaderboardResponse | null;
   searchQuery?: string;
   rebalancing: boolean;
   backfillingAnnual?: boolean;
+  experienceLevel?: ExperienceLevel;
   onSelectPortfolio: (accountId: string, opts?: { openHistoryYear?: number }) => void;
   onOpenBuilder: () => void;
   onOpenDividends?: () => void;
@@ -91,6 +94,7 @@ export function PortfoliosHubPanel({
   searchQuery = "",
   rebalancing,
   backfillingAnnual = false,
+  experienceLevel = "INTERMEDIATE",
   onSelectPortfolio,
   onOpenBuilder,
   onOpenDividends,
@@ -99,6 +103,11 @@ export function PortfoliosHubPanel({
 }: PortfoliosHubPanelProps) {
   const [tab, setTab] = useState<HubTab>("ALL");
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const isSimple = experienceLevel === "BEGINNER";
+
+  React.useEffect(() => {
+    if (isSimple && tab === "HISTORY") setTab("ALL");
+  }, [isSimple, tab]);
 
   if (!leaderboard) {
     return (
@@ -181,9 +190,9 @@ export function PortfoliosHubPanel({
             Armá tu cartera según tu perfil. Comprá solo cuando hay precio.
           </h1>
           <p className="mt-2.5 text-sm leading-relaxed text-[var(--text-secondary)]">
-            Analizamos acciones, bonos del Tesoro, ETFs, oro y cripto con soportes,
-            resistencias y estrategias de inversores profesionales (Buffett, Minervini,
-            Dalio y Antonacci). Siempre conservamos liquidez esperando el punto exacto.
+            {isSimple
+              ? "Elegí una cartera según tu riesgo y mirá cuánto habría ganado siguiendo nuestras compras recomendadas. Siempre cuidamos parte de tu dinero en efectivo."
+              : "Analizamos acciones, bonos del Tesoro, ETFs, oro y cripto con soportes, resistencias y estrategias de inversores profesionales (Buffett, Minervini, Dalio y Antonacci). Siempre conservamos liquidez esperando el punto exacto."}
           </p>
         </div>
 
@@ -241,9 +250,11 @@ export function PortfoliosHubPanel({
           <TabLink active={tab === "CUSTOM"} onClick={() => setTab("CUSTOM")}>
             Mis Carteras ({customs.length})
           </TabLink>
-          <TabLink active={tab === "HISTORY"} onClick={() => setTab("HISTORY")}>
-            Historial Anual
-          </TabLink>
+          {!isSimple && (
+            <TabLink active={tab === "HISTORY"} onClick={() => setTab("HISTORY")}>
+              Historial Anual
+            </TabLink>
+          )}
         </div>
 
         <span className="hidden text-xs text-[var(--text-muted)] xl:inline">
@@ -368,7 +379,9 @@ export function PortfoliosHubPanel({
                   {/* Single restrained metadata line — zero rainbow pills */}
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-medium text-[var(--text-muted)]">
-                      {risk.label} · Estilo {strat.shortLabel}
+                      {isSimple
+                        ? `Perfil ${risk.label}`
+                        : `${risk.label} · Estilo ${strat.shortLabel}`}
                     </span>
 
                     <div className="flex items-center gap-1">
@@ -423,11 +436,15 @@ export function PortfoliosHubPanel({
                   <div className="mt-5">
                     <div className="mb-1.5 flex items-center justify-between text-[11px] tabular-nums">
                       <span className="text-[var(--text-secondary)]">
-                        {p.summary.openCount} activas · Liquidez {cashPct.toFixed(0)}%
+                        {isSimple
+                          ? `Efectivo disponible: ${cashPct.toFixed(0)}%`
+                          : `${p.summary.openCount} activas · Liquidez ${cashPct.toFixed(0)}%`}
                       </span>
-                      <span className="text-[var(--text-muted)]">
-                        Piso mín. {p.minCashReservePct}%
-                      </span>
+                      {!isSimple && (
+                        <span className="text-[var(--text-muted)]">
+                          Piso mín. {p.minCashReservePct}%
+                        </span>
+                      )}
                     </div>
                     <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
                       <div
@@ -489,13 +506,17 @@ export function PortfoliosHubPanel({
                   </div>
                 </div>
 
-                {/* Footer tickers + status */}
+                {/* Footer logos + tickers + status */}
                 <div className="mt-5 flex items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-3.5 text-[11px]">
-                  <span className="truncate font-mono text-[var(--text-muted)]">
-                    {p.symbols.length === 0
-                      ? "Selección global"
-                      : `${p.symbols.slice(0, 4).join(" · ")}${p.symbols.length > 4 ? ` +${p.symbols.length - 4}` : ""}`}
-                  </span>
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <AssetLogoStack
+                      symbols={p.symbols.length > 0 ? p.symbols : ["SPY", "QQQ", "TLT", "GOLD"]}
+                      max={4}
+                    />
+                    <span className="hidden truncate font-mono text-[10.5px] text-[var(--text-muted)] sm:inline">
+                      {p.symbols.length === 0 ? "Global" : p.symbols.slice(0, 3).join(" · ")}
+                    </span>
+                  </div>
                   <span className="shrink-0 font-medium text-[var(--text-primary)]">
                     {fmtRelativeTime(p.lastDecisionAt)}
                   </span>
