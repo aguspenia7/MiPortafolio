@@ -17,6 +17,7 @@ import {
   precomputeRadarContext,
 } from "@/lib/radar/patterns";
 import { Candle, MarketType } from "@/lib/types";
+import { QualityTier, getAssetProfile } from "./fundamentals";
 
 export type OpportunityStatus =
   | "BUY_NOW"
@@ -51,6 +52,12 @@ export interface HistoricalPatternHighlight {
 
 export interface AssetOpportunityAnalysis {
   symbol: string;
+  companyName: string;
+  sector: string;
+  qualityTier: QualityTier;
+  capabilitySummary: string;
+  idealDipMinPct: number;
+  idealDipMaxPct: number;
   market: MarketType;
   assetClass: AssetClass;
   currentPrice: number;
@@ -92,6 +99,8 @@ export interface AssetOpportunityAnalysis {
   headline: string;
   priceExplanation: string;
   sellPlan: string;
+  holdGuidance: string;
+  isHighConvictionDip: boolean;
 
   // Professional investor strategies
   primaryStrategy: InvestorStrategyId;
@@ -124,6 +133,14 @@ export interface BarOpportunityEvaluation {
   shouldBuy: boolean;
   shouldSell: boolean;
   sellReason: string | null;
+  /** True when a quality asset hits a meaningful dip into support / ideal drawdown zone */
+  isHighConvictionDip: boolean;
+  /** True when the asset is healthy & NOT overbought, suitable for gradual starter Buy & Hold allocation */
+  isStarterBuyable: boolean;
+  /** True only in extreme euphoria (RSI>=78 & Z>=2.2) — triggers partial trim (25%), never full exit of winner */
+  isExtremeEuphoria: boolean;
+  /** True only on severe long-term collapse (well below EMA200 & heavy 60d loss) */
+  isStructuralBreakdown: boolean;
   targetBuyPrice: number;
   targetBuyLow: number;
   targetBuyHigh: number;
@@ -574,6 +591,7 @@ export function evaluateStrategyAtBar(
   assetClass: AssetClass,
   primaryStrategy: InvestorStrategyId,
   livePriceOverride?: number,
+  symbol?: string,
 ): BarOpportunityEvaluation {
   const bar = candles[i];
   const price =
@@ -813,7 +831,7 @@ export function evaluateStrategyAtBar(
   const nearResistance =
     resistances[0] !== undefined && price >= resistances[0] * 0.985 && price <= resistances[0] * 1.015;
   const isOverbought = rsi >= 72 || zScore >= 2.0;
-  const inBuyZone = price <= targetBuyHigh && price >= targetBuyLow * 0.97;
+  const inBuyZone = price <= targetBuyHigh && price >= targetBuyLow * 0.96;
   const belowTarget = price < targetBuyLow;
   const gapAboveZonePct = targetBuyHigh > 0 ? ((price - targetBuyHigh) / price) * 100 : 99;
   const severeDowntrend =
@@ -823,34 +841,73 @@ export function evaluateStrategyAtBar(
     ema50 < ema200 &&
     rsi < 44;
 
+  // Company-aware Buy & Hold dip conviction signals (strictly causal)
+  const profile = symbol ? getAssetProfile(symbol) : null;
+  const qBonus = profile?.qualityBonus ?? (assetClass === "ETF" || assetClass === "BOND" ? 7 : 4);
+  const dipMin = profile?.idealDipMinPct ?? (assetClass === "BOND" ? 3 : assetClass === "CRYPTO" ? 15 : 9);
+  const dipMax = profile?.idealDipMaxPct ?? (assetClass === "BOND" ? 10 : assetClass === "CRYPTO" ? 35 : 24);
+
+  const nearSupportOrEma200 =
+    (supports[0] !== undefined && price <= supports[0] * 1.035) ||
+    (ema200 !== null && price >= ema200 * 0.86 && price <= ema200 * 1.045) ||
+    (ema50 !== null && price <= ema50 * 1.015);
+
+  const inIdealDipBand =
+    drawdownFrom52wHighPct >= dipMin && drawdownFrom52wHighPct <= dipMax + 14;
+
+  const isHighConvictionDip =
+    inIdealDipBand &&
+    nearSupportOrEma200 &&
+    (rsi <= 49 || zScore <= -0.8 || (bar.close > bar.open && rsi <= 54));
+
+  const isStarterBuyable =
+    rsi <= 64 &&
+    zScore <= 1.45 &&
+    (ema200 === null || price >= ema200 * 0.93 || assetClass === "BOND");
+
+  const isExtremeEuphoria = rsi >= 78 && zScore >= 2.2;
+  const isStructuralBreakdown =
+    assetClass !== "BOND" &&
+    ema200 !== null &&
+    ema50 !== null &&
+    price < ema200 * 0.82 &&
+    ema50 < ema200 &&
+    ret60dPct < -18;
+
+  // Boost primary score for genuine high-conviction dips in quality leaders (never chasing euphoria)
+  if (isHighConvictionDip) {
+    primaryScore = Math.round(clamp(Math.max(primaryScore, 72) + qBonus * 0.85, 72, 96));
+  } else if (isExtremeEuphoria) {
+    primaryScore = Math.round(clamp(primaryScore - 18, 10, 96));
+  }
+
   let status: OpportunityStatus = "WAITING_PULLBACK";
   let shouldBuy = false;
   let shouldSell = false;
   let sellReason: string | null = null;
 
-  if (isOverbought && (nearResistance || zScore >= 2.15)) {
+  if (isExtremeEuphoria) {
     status = "TAKE_PROFIT";
-    shouldSell = true;
-    sellReason = `Sobrecompra extrema (RSI ${rsi.toFixed(0)}, Z=${zScore.toFixed(1)}σ) cerca de resistencia.`;
-  } else if (
-    severeDowntrend &&
-    primaryStrategy !== "BUFFETT_VALUE" &&
-    primaryStrategy !== "INCOME_BONDS"
-  ) {
-    status = "AVOID_DOWNTREND";
-    shouldSell = ema200 !== null && price < ema200 * 0.93 && ret60dPct < -8;
-    if (shouldSell) {
-      sellReason = `Pérdida de tendencia estructural bajo EMA 200 (60d ${ret60dPct.toFixed(1)}%).`;
-    }
-  } else if ((inBuyZone || (belowTarget && bar.close >= bar.open)) && primaryScore >= 60) {
+    shouldSell = false; // Never force full exit of a winner — simulator uses partial trim (25%)
+    sellReason = `Euforia extrema (RSI ${rsi.toFixed(0)}, Z=${zScore.toFixed(1)}σ) — mantener posición core y solo evaluar toma parcial si pesa demasiado.`;
+  } else if (isHighConvictionDip) {
     status = "BUY_NOW";
     shouldBuy = true;
-  } else if (primaryScore >= 68 && gapAboveZonePct <= 2.2 && rsi <= 58) {
+  } else if ((inBuyZone || (belowTarget && bar.close >= bar.open)) && primaryScore >= 58) {
     status = "BUY_NOW";
     shouldBuy = true;
-  } else if (gapAboveZonePct >= 0 && gapAboveZonePct <= 3.8) {
+  } else if (primaryScore >= 68 && gapAboveZonePct <= 2.5 && rsi <= 58) {
+    status = "BUY_NOW";
+    shouldBuy = true;
+  } else if (isOverbought && nearResistance) {
+    status = "TAKE_PROFIT";
+  } else if (gapAboveZonePct >= 0 && gapAboveZonePct <= 4.0) {
     status = "NEAR_ZONE";
-  } else if (severeDowntrend) {
+  } else if (isStructuralBreakdown) {
+    status = "AVOID_DOWNTREND";
+    shouldSell = true;
+    sellReason = `Deterioro estructural severo bajo EMA 200 (60d ${ret60dPct.toFixed(1)}%).`;
+  } else if (severeDowntrend && qBonus < 8) {
     status = "AVOID_DOWNTREND";
   } else {
     status = "WAITING_PULLBACK";
@@ -862,6 +919,10 @@ export function evaluateStrategyAtBar(
     shouldBuy,
     shouldSell,
     sellReason,
+    isHighConvictionDip,
+    isStarterBuyable,
+    isExtremeEuphoria,
+    isStructuralBreakdown,
     targetBuyPrice,
     targetBuyLow,
     targetBuyHigh,
@@ -900,7 +961,8 @@ export function analyzeAssetOpportunity(params: {
   const { symbol, market, candles, visibleFromTime, primaryStrategy, livePriceOverride, liveVenue } = params;
   if (candles.length < 60) return null;
 
-  const assetClass = classifyAssetType(symbol, market);
+  const profile = getAssetProfile(symbol, market);
+  const assetClass = profile.assetClass;
   const ctx = precomputeOpportunityContext(candles);
   const lastIdx = candles.length - 1;
   const currentPrice =
@@ -913,6 +975,7 @@ export function analyzeAssetOpportunity(params: {
     assetClass,
     primaryStrategy,
     livePriceOverride,
+    symbol,
   );
 
   // Study LONG historical patterns over the last 2-3 years
@@ -990,38 +1053,49 @@ export function analyzeAssetOpportunity(params: {
   let headline = "";
   let priceExplanation = "";
 
-  if (finalStatus === "BUY_NOW") {
-    headline = `Oportunidad activa cerca de ${fmtPx(ev.targetBuyPrice)}`;
+  if (ev.isHighConvictionDip) {
+    headline = `Gran oportunidad de acumulación (-${ev.drawdownFrom52wHighPct.toFixed(1)}% desde máx. 52s)`;
+    priceExplanation = `${profile.companyName} (Calidad ${profile.qualityTier}) cayó dentro de su rango histórico comprable (-${profile.idealDipMinPct}% a -${profile.idealDipMaxPct}%) cerca de ${ev.anchorLabel} (${fmtPx(ev.targetBuyPrice)}). Ideal para comprar y mantener sin vender apresurado.`;
+  } else if (finalStatus === "BUY_NOW") {
+    headline = `Buena zona de compra cerca de ${fmtPx(ev.targetBuyPrice)}`;
     priceExplanation = activePattern
-      ? `Patrón validado "${activePattern.patternName}" activo (${activePattern.winRatePct.toFixed(0)}% acierto, PF ${activePattern.profitFactor.toFixed(2)} en últimos años) junto a ${ev.anchorLabel} (${fmtPx(ev.targetBuyPrice)}).`
-      : `El precio actual (${fmtPx(currentPrice)}) ya está en la zona buscada (${fmtPx(ev.targetBuyLow)}–${fmtPx(ev.targetBuyHigh)}) respaldada por ${ev.anchorLabel}, con score ${finalScore}/100 bajo ${ev.primaryLabel}.`;
+      ? `Patrón histórico "${activePattern.patternName}" activo (${activePattern.winRatePct.toFixed(0)}% acierto en últimos años) junto a ${ev.anchorLabel} (${fmtPx(ev.targetBuyPrice)}) en ${profile.companyName}.`
+      : `El precio actual (${fmtPx(currentPrice)}) está en la zona buscada (${fmtPx(ev.targetBuyLow)}–${fmtPx(ev.targetBuyHigh)}) respaldada por ${ev.anchorLabel}. Buena entrada Buy & Hold.`;
   } else if (finalStatus === "NEAR_ZONE") {
     headline = `Cerca de zona: esperar ${absDist}% hasta ${fmtPx(ev.targetBuyPrice)}`;
-    priceExplanation = `Estructura sana, pero todavía conviene ser pacientes: buscamos entrar entre ${fmtPx(ev.targetBuyLow)} y ${fmtPx(ev.targetBuyHigh)} (${ev.anchorLabel}) para mejorar la relación riesgo/beneficio (${ev.riskRewardRatio.toFixed(1)}:1).`;
+    priceExplanation = `${profile.companyName} está muy cerca de su zona ideal (${fmtPx(ev.targetBuyLow)}–${fmtPx(ev.targetBuyHigh)}). Mantenemos liquidez preparada para aprovechar el descuento.`;
   } else if (finalStatus === "TAKE_PROFIT") {
-    headline = `Evitar compra: precio extendido en techo`;
-    priceExplanation = `RSI en ${(ctx.rsi14[lastIdx] ?? 50).toFixed(0)} y cerca de resistencia. No perseguimos subidas: conservamos liquidez esperando un retroceso de ${absDist}% hacia ${fmtPx(ev.targetBuyPrice)} (${ev.anchorLabel}).`;
+    headline = `Mantener si ya la tenés · No perseguir en techo`;
+    priceExplanation = `RSI en ${(ctx.rsi14[lastIdx] ?? 50).toFixed(0)} cerca de máximos. Si ya sos dueño, dejá correr la ganancia; si buscás sumar, esperá un retroceso de ${absDist}% hacia ${fmtPx(ev.targetBuyPrice)}.`;
   } else if (finalStatus === "AVOID_DOWNTREND") {
-    headline = `Tendencia bajista: esperar piso en ${fmtPx(ev.targetBuyPrice)}`;
-    priceExplanation = `El activo cotiza bajo medias estructurales (EMA 200 ${ctx.ema200[lastIdx] ? fmtPx(ctx.ema200[lastIdx]!) : "—"}) con presión vendedora. Protegemos el efectivo hasta ver soporte y giro cerca de ${fmtPx(ev.targetBuyPrice)}.`;
+    headline = `Esperar estabilización cerca de ${fmtPx(ev.targetBuyPrice)}`;
+    priceExplanation = `${profile.companyName} atraviesa presión vendedora bajo sus medias largas. Protegemos la liquidez hasta confirmar soporte y giro alcista.`;
   } else {
-    headline = `Esperando retroceso (-${absDist}%) hacia ${fmtPx(ev.targetBuyPrice)}`;
-    priceExplanation = `Hoy está ${absDist}% por encima del precio ideal definido por ${ev.anchorLabel} (${fmtPx(ev.targetBuyPrice)}). Mantener liquidez evita quedar atrapado comprando caro.`;
+    headline = `Esperando mejor precio (-${absDist}%) hacia ${fmtPx(ev.targetBuyPrice)}`;
+    priceExplanation = `Hoy cotiza ${absDist}% arriba del nivel buscado (${ev.anchorLabel}: ${fmtPx(ev.targetBuyPrice)}). Guardamos caja para comprar más barato cuando el mercado ofrezca una corrección de ${profile.idealDipMinPct}%–${profile.idealDipMaxPct}%.`;
   }
+
+  const holdGuidance = `Enfoque Buy & Hold: sin venta automática por techo fijo. Solo vendemos o rotamos si surge una oportunidad claramente superior en otra empresa o euforia extrema (toma parcial del 25%).`;
 
   const sellPlan =
     ev.resistances[0] !== undefined
-      ? `Resistencia objetivo en ${fmtPx(ev.targetSellPrice)} (+${(((ev.targetSellPrice - ev.targetBuyPrice) / Math.max(ev.targetBuyPrice, 0.0001)) * 100).toFixed(1)}% desde entrada). Stop sugerido en ${fmtPx(ev.stopLossPrice)}.`
-      : `Objetivo estimado en ${fmtPx(ev.targetSellPrice)} (R:R ${ev.riskRewardRatio.toFixed(1)}:1). Stop sugerido en ${fmtPx(ev.stopLossPrice)}.`;
+      ? `Próxima referencia alcista en ${fmtPx(ev.resistances[0])} (máx. 52s: ${fmtPx(ev.high52w)}). Si ya está en cartera, mantener mientras siga sana.`
+      : `Sin techo cercano (máx. 52s: ${fmtPx(ev.high52w)}). Dejar correr a largo plazo y re-evaluar solo si aparece mejor oportunidad.`;
 
   const patternInsight = activePattern
-    ? `Señal histórica activa: ${activePattern.patternName} (${activePattern.winRatePct.toFixed(0)}% acierto en ${activePattern.totalTrades} trades).`
+    ? `Patrón histórico activo: ${activePattern.patternName} (${activePattern.winRatePct.toFixed(0)}% acierto en ${activePattern.totalTrades} señales).`
     : bestPattern
-      ? `Mejor patrón histórico (2–3A): ${bestPattern.patternName} (${bestPattern.winRatePct.toFixed(0)}% WR · PF ${bestPattern.profitFactor >= 999 ? "∞" : bestPattern.profitFactor.toFixed(2)}).`
-      : "Sin suficientes señales históricas repetibles en el período analizado.";
+      ? `Mejor patrón de entrada (2–3A): ${bestPattern.patternName} (${bestPattern.winRatePct.toFixed(0)}% acierto).`
+      : "Evaluación principal basada en calidad de empresa y descuentos desde máximos.";
 
   return {
     symbol: symbol.trim().toUpperCase(),
+    companyName: profile.companyName,
+    sector: profile.sector,
+    qualityTier: profile.qualityTier,
+    capabilitySummary: profile.capabilitySummary,
+    idealDipMinPct: profile.idealDipMinPct,
+    idealDipMaxPct: profile.idealDipMaxPct,
     market,
     assetClass,
     currentPrice: roundPrice(currentPrice),
@@ -1058,6 +1132,8 @@ export function analyzeAssetOpportunity(params: {
     headline,
     priceExplanation,
     sellPlan,
+    holdGuidance,
+    isHighConvictionDip: ev.isHighConvictionDip,
     primaryStrategy,
     strategyVerdicts: ev.strategyVerdicts,
     activePattern,

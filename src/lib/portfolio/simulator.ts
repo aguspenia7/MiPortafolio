@@ -2,10 +2,10 @@ import {
   AssetClass,
   InvestorStrategyId,
   RiskProfile,
-  classifyAssetType,
 } from "@/lib/paper/presets";
 import { RADAR_PATTERNS } from "@/lib/radar/patterns";
 import { Candle, MarketType } from "@/lib/types";
+import { getAssetProfile } from "./fundamentals";
 import {
   ExtendedOpportunityContext,
   evaluateStrategyAtBar,
@@ -62,7 +62,16 @@ export interface SimulatedPortfolioTrade {
   pnlPct: number;
   holdingDays: number;
   entryReason: string;
-  exitReason: "TP" | "SL" | "TRAILING_SL" | "STRATEGY_EXIT" | "YEAR_END" | "END_OF_DATA";
+  exitReason:
+    | "TP"
+    | "SL"
+    | "TRAILING_SL"
+    | "STRATEGY_EXIT"
+    | "ROTATION"
+    | "PARTIAL_TRIM"
+    | "STRUCTURAL_EXIT"
+    | "YEAR_END"
+    | "END_OF_DATA";
 }
 
 export interface SimulatedAssetBreakdown {
@@ -114,6 +123,8 @@ interface PreparedAsset {
   symbol: string;
   market: MarketType;
   assetClass: AssetClass;
+  qualityBonus: number;
+  companyName: string;
   candles: Candle[];
   ctx: ExtendedOpportunityContext;
   timeToIdx: Map<number, number>;
@@ -127,27 +138,25 @@ interface OpenSimPosition {
   assetClass: AssetClass;
   entryTime: number;
   entryDate: string;
-  entryPrice: number;
+  lastBuyTime: number;
+  lastTrimTime: number;
+  avgEntryPrice: number;
   shares: number;
-  allocatedUsd: number;
-  entryFeeUsd: number;
-  stopLoss: number;
-  initialStopLoss: number;
-  takeProfit: number;
-  highestClose: number;
+  totalCostUsd: number;
+  totalEntryFeesUsd: number;
+  tranches: number;
   entryReason: string;
+  lastScore: number;
 }
 
-const KEY_LONG_PATTERNS = RADAR_PATTERNS.filter((p) =>
+const KEY_BUY_PATTERNS = RADAR_PATTERNS.filter((p) =>
   p.side === "LONG" &&
   [
     "sr_support_bounce_long",
     "trend_rsi_pullback_long",
     "bb_lower_reversion_long",
-    "ema_cross_20_50_long",
-    "ttm_squeeze_breakout_long",
-    "donchian_breakout_long",
     "zscore_mean_reversion_long",
+    "smc_liquidity_sweep_long",
   ].includes(p.id),
 );
 
@@ -174,9 +183,12 @@ function downsampleCurve(
 }
 
 /**
- * Strictly causal day-by-day multi-asset portfolio simulation.
- * Starts 100% in cash, enforces `minCashReservePct`, buys ONLY on validated opportunities,
- * and compares directly against equal-weight Buy & Hold deployed on Day 1.
+ * Strictly causal Buy & Hold Inteligente portfolio simulator.
+ * - NO longs/shorts, NO leverage, NO fixed take-profits that clip winning stocks early!
+ * - Builds initial core gradually without dumping 100% cash on day 1.
+ * - Accumulates aggressively (up to 3 tranches) when great companies hit genuine dips.
+ * - Lets winners compound all year; only trims 25% during extreme euphoria/overweight.
+ * - Rotates out of defensive bond ETFs or stagnant laggards when a superior dip appears.
  */
 export function simulatePortfolioOpportunities(
   input: PortfolioSimulationInput,
@@ -192,9 +204,12 @@ export function simulatePortfolioOpportunities(
     maxOpenPositions,
   } = input;
   const feeRate = (input.feePct ?? 0.1) / 100;
-  const safeReservePct = Math.max(0, Math.min(80, minCashReservePct));
-  const safeAllocPct = Math.max(5, Math.min(50, allocationPct));
-  const safeMaxOpen = Math.max(1, Math.min(15, maxOpenPositions));
+  // Normal tactical cash reserve (dry powder) kept aside for dips
+  const tacticalReservePct = Math.max(5, Math.min(60, minCashReservePct));
+  const baseAllocPct = Math.max(10, Math.min(30, allocationPct || 18));
+  const maxHoldings = Math.max(1, Math.min(12, Math.max(maxOpenPositions, 5)));
+  const maxSingleWeightPct =
+    input.assets.length <= 2 ? 78 : input.assets.length <= 4 ? 48 : 36;
 
   // STRICT CAUSAL CUTOFF: physically discard any candle after `toTime` BEFORE computing indicators!
   const fromDay = Math.floor(fromTime / 86_400) * 86_400;
@@ -212,7 +227,8 @@ export function simulatePortfolioOpportunities(
     );
 
   if (validInputs.length === 0) {
-    const fallbackEnd = toTime !== undefined ? dateStr(toTime) : dateStr(Math.floor(Date.now() / 1000));
+    const fallbackEnd =
+      toTime !== undefined ? dateStr(toTime) : dateStr(Math.floor(Date.now() / 1000));
     return {
       years,
       fromDate: dateStr(fromTime),
@@ -251,12 +267,12 @@ export function simulatePortfolioOpportunities(
 
   const perAssetBhCapital = initialCapital / validInputs.length;
   const prepared: PreparedAsset[] = validInputs.map((a) => {
+    const profile = getAssetProfile(a.symbol, a.market);
     const ctx = precomputeOpportunityContext(a.candles);
     const timeToIdx = new Map<number, number>();
     let firstVisibleIdx = -1;
 
     for (let i = 0; i < a.candles.length; i++) {
-      // Normalize daily timestamp to UTC day bucket for clean multi-asset alignment
       const dayTs = Math.floor(a.candles[i].time / 86_400) * 86_400;
       timeToIdx.set(dayTs, i);
       if (firstVisibleIdx === -1 && a.candles[i].time >= fromTime) {
@@ -272,7 +288,9 @@ export function simulatePortfolioOpportunities(
     return {
       symbol: a.symbol.toUpperCase(),
       market: a.market,
-      assetClass: classifyAssetType(a.symbol, a.market),
+      assetClass: profile.assetClass,
+      qualityBonus: profile.qualityBonus,
+      companyName: profile.companyName,
       candles: a.candles,
       ctx,
       timeToIdx,
@@ -282,7 +300,7 @@ export function simulatePortfolioOpportunities(
     };
   });
 
-  // Build unified sorted UTC daily timeline strictly within [fromDay, toDay]
+  // Unified daily UTC timeline strictly inside [fromDay, toDay]
   const daySet = new Set<number>();
   for (const p of prepared) {
     for (let i = p.firstVisibleIdx; i < p.candles.length; i++) {
@@ -310,209 +328,343 @@ export function simulatePortfolioOpportunities(
   let cashPctSum = 0;
   let daysAbove50Cash = 0;
 
-  const closeSimPosition = (
+  const markPositionValue = (pos: OpenSimPosition): number => {
+    const px = lastKnownClose.get(pos.symbol) ?? pos.avgEntryPrice;
+    return Math.max(0, pos.shares * px);
+  };
+
+  const computeEquity = (): number => {
+    let invested = 0;
+    for (const pos of openMap.values()) {
+      invested += markPositionValue(pos);
+    }
+    return cash + invested;
+  };
+
+  const buyIntoPosition = (
+    asset: PreparedAsset,
+    dayTs: number,
+    price: number,
+    allocUsd: number,
+    reason: string,
+    score: number,
+  ) => {
+    if (allocUsd < 50 || price <= 0 || cash < allocUsd) return;
+    const netNotional = allocUsd / (1 + feeRate);
+    const entryFee = allocUsd - netNotional;
+    const newShares = netNotional / price;
+
+    cash -= allocUsd;
+    const existing = openMap.get(asset.symbol);
+    if (!existing) {
+      openMap.set(asset.symbol, {
+        symbol: asset.symbol,
+        assetClass: asset.assetClass,
+        entryTime: dayTs,
+        entryDate: dateStr(dayTs),
+        lastBuyTime: dayTs,
+        lastTrimTime: 0,
+        avgEntryPrice: price,
+        shares: newShares,
+        totalCostUsd: allocUsd,
+        totalEntryFeesUsd: entryFee,
+        tranches: 1,
+        entryReason: reason,
+        lastScore: score,
+      });
+    } else {
+      const totalShares = existing.shares + newShares;
+      const totalCost = existing.totalCostUsd + allocUsd;
+      existing.avgEntryPrice =
+        totalShares > 0
+          ? (existing.avgEntryPrice * existing.shares + price * newShares) / totalShares
+          : price;
+      existing.shares = totalShares;
+      existing.totalCostUsd = totalCost;
+      existing.totalEntryFeesUsd += entryFee;
+      existing.lastBuyTime = dayTs;
+      existing.tranches += 1;
+      existing.lastScore = Math.max(existing.lastScore, score);
+      existing.entryReason = `${existing.entryReason.split(" (+")[0]} (+${existing.tranches - 1} acum.)`;
+    }
+  };
+
+  const sellFromPosition = (
     pos: OpenSimPosition,
-    exitTime: number,
+    dayTs: number,
     exitPrice: number,
+    fraction: number,
     exitReason: SimulatedPortfolioTrade["exitReason"],
   ) => {
-    const exitNotional = pos.shares * exitPrice;
-    const exitFee = exitNotional * feeRate;
-    const grossPnl = (exitPrice - pos.entryPrice) * pos.shares;
-    const netPnl = grossPnl - pos.entryFeeUsd - exitFee;
-    cash += Math.max(0, pos.allocatedUsd + netPnl);
+    const safeFrac = Math.min(1, Math.max(0.05, fraction));
+    const sellShares = pos.shares * safeFrac;
+    const costPortion = pos.totalCostUsd * safeFrac;
+    const entryFeePortion = pos.totalEntryFeesUsd * safeFrac;
+    const grossProceeds = sellShares * exitPrice;
+    const exitFee = grossProceeds * feeRate;
+    const netProceeds = Math.max(0, grossProceeds - exitFee);
+    const netPnl = netProceeds - costPortion;
 
-    const holdingDays = Math.max(1, Math.round((exitTime - pos.entryTime) / 86_400));
+    cash += netProceeds;
+
+    const holdingDays = Math.max(1, Math.round((dayTs - pos.entryTime) / 86_400));
     trades.push({
       symbol: pos.symbol,
       assetClass: pos.assetClass,
       entryDate: pos.entryDate,
-      exitDate: dateStr(exitTime),
-      entryPrice: round2(pos.entryPrice),
+      exitDate: dateStr(dayTs),
+      entryPrice: round2(pos.avgEntryPrice),
       exitPrice: round2(exitPrice),
-      investedUsd: round2(pos.allocatedUsd),
+      investedUsd: round2(costPortion),
       pnlUsd: round2(netPnl),
-      pnlPct: pos.allocatedUsd > 0 ? round2((netPnl / pos.allocatedUsd) * 100) : 0,
+      pnlPct: costPortion > 0 ? round2((netPnl / costPortion) * 100) : 0,
       holdingDays,
       entryReason: pos.entryReason,
       exitReason,
     });
-    openMap.delete(pos.symbol);
+
+    if (safeFrac >= 0.995) {
+      openMap.delete(pos.symbol);
+    } else {
+      pos.shares -= sellShares;
+      pos.totalCostUsd -= costPortion;
+      pos.totalEntryFeesUsd -= entryFeePortion;
+      pos.lastTrimTime = dayTs;
+    }
   };
+
+  const assetBySymbol = new Map(prepared.map((p) => [p.symbol, p]));
 
   for (let d = 0; d < timeline.length; d++) {
     const dayTs = timeline[d];
     const isLastDay = d === timeline.length - 1;
 
-    // 1) Update closes & manage open positions (SL strictly before TP)
-    const closedToday = new Set<string>();
+    // Update latest prices for today
+    const evalsToday = new Map<string, ReturnType<typeof evaluateStrategyAtBar>>();
     for (const p of prepared) {
       const idx = p.timeToIdx.get(dayTs);
       if (idx === undefined) continue;
-      const bar = p.candles[idx];
-      lastKnownClose.set(p.symbol, bar.close);
-
-      const pos = openMap.get(p.symbol);
-      if (!pos) continue;
-
-      if (bar.close > pos.highestClose) {
-        pos.highestClose = bar.close;
+      lastKnownClose.set(p.symbol, p.candles[idx].close);
+      if (idx >= 60) {
+        evalsToday.set(
+          p.symbol,
+          evaluateStrategyAtBar(idx, p.candles, p.ctx, p.assetClass, investorStrategy, undefined, p.symbol),
+        );
       }
+    }
 
-      // Check Stop Loss first (conservative)
-      if (bar.low <= pos.stopLoss) {
-        const fill = Math.min(bar.open, pos.stopLoss);
-        const reason = pos.stopLoss > pos.initialStopLoss ? "TRAILING_SL" : "SL";
-        closeSimPosition(pos, dayTs, fill, reason);
-        closedToday.add(p.symbol);
-        continue;
-      }
+    const soldToday = new Set<string>();
+    const equityNow = computeEquity();
 
-      // Check Take Profit
-      if (bar.high >= pos.takeProfit) {
-        const fill = Math.max(bar.open, pos.takeProfit);
-        closeSimPosition(pos, dayTs, fill, "TP");
-        closedToday.add(p.symbol);
-        continue;
-      }
+    // 1) Manage existing holdings (LET WINNERS RUN — only partial trim on extreme euphoria/overweight or severe structural collapse)
+    if (!isLastDay) {
+      for (const pos of Array.from(openMap.values())) {
+        const asset = assetBySymbol.get(pos.symbol);
+        const ev = evalsToday.get(pos.symbol);
+        if (!asset || !ev) continue;
 
-      // Move SL up to breakeven + buffer once price advances +1.4R
-      const initialRisk = pos.entryPrice - pos.initialStopLoss;
-      if (initialRisk > 0 && pos.highestClose >= pos.entryPrice + initialRisk * 1.4) {
-        const trailCandidate = pos.entryPrice + initialRisk * 0.25;
-        if (trailCandidate > pos.stopLoss) pos.stopLoss = trailCandidate;
-      }
-
-      // Strategy-level exit (extreme overbought near resistance or structural trend breakdown)
-      if (!isLastDay && idx >= 60) {
-        const ev = evaluateStrategyAtBar(idx, p.candles, p.ctx, p.assetClass, investorStrategy);
+        const px = lastKnownClose.get(pos.symbol) ?? pos.avgEntryPrice;
         const holdingDays = (dayTs - pos.entryTime) / 86_400;
-        if (ev.shouldSell && holdingDays >= 5) {
-          closeSimPosition(pos, dayTs, bar.close, "STRATEGY_EXIT");
-          closedToday.add(p.symbol);
+        const sinceLastTrim = pos.lastTrimTime ? (dayTs - pos.lastTrimTime) / 86_400 : 999;
+        const gainPct =
+          pos.avgEntryPrice > 0 ? ((px - pos.avgEntryPrice) / pos.avgEntryPrice) * 100 : 0;
+        const posWeightPct = equityNow > 0 ? (markPositionValue(pos) / equityNow) * 100 : 0;
+
+        pos.lastScore = ev.score;
+
+        // A) Partial trim (25%) ONLY when winning BIG + extreme euphoria OR truly overweight in a diversified portfolio (4+ assets)
+        if (
+          sinceLastTrim >= 45 &&
+          holdingDays >= 30 &&
+          ((gainPct >= 45 && ev.isExtremeEuphoria) ||
+            (prepared.length >= 4 && posWeightPct >= Math.max(42, maxSingleWeightPct + 8)))
+        ) {
+          sellFromPosition(pos, dayTs, px, 0.25, "PARTIAL_TRIM");
+          continue;
+        }
+
+        // B) Severe structural exit ONLY on catastrophic collapse below EMA200 (never normal dips!)
+        if (
+          asset.assetClass !== "BOND" &&
+          holdingDays >= 45 &&
+          gainPct <= -20 &&
+          ev.isStructuralBreakdown
+        ) {
+          sellFromPosition(pos, dayTs, px, 1.0, "STRUCTURAL_EXIT");
+          soldToday.add(pos.symbol);
         }
       }
     }
 
-    // 2) Close open positions on final day for fair end-of-period accounting
+    // 2) Buy Opportunities & Gradual Starter Build + Accumulation + Rotation
+    if (!isLastDay) {
+      const currentEquity = computeEquity();
+      const effectiveBaseAlloc = Math.max(
+        baseAllocPct,
+        Math.min(36, Math.round(90 / Math.max(1, prepared.length))),
+      );
+      const dipOpportunities: Array<{ asset: PreparedAsset; ev: ReturnType<typeof evaluateStrategyAtBar>; score: number; reason: string }> = [];
+      const starterCandidates: Array<{ asset: PreparedAsset; ev: ReturnType<typeof evaluateStrategyAtBar>; score: number; reason: string }> = [];
+
+      for (const p of prepared) {
+        if (soldToday.has(p.symbol)) continue;
+        const idx = p.timeToIdx.get(dayTs);
+        const ev = evalsToday.get(p.symbol);
+        if (idx === undefined || !ev) continue;
+        const px = p.candles[idx].close;
+        const existing = openMap.get(p.symbol);
+
+        // Check if we can accumulate another tranche into an existing winner/leader on a real dip
+        if (existing) {
+          const daysSinceLastBuy = (dayTs - existing.lastBuyTime) / 86_400;
+          const weightPct = currentEquity > 0 ? (markPositionValue(existing) / currentEquity) * 100 : 0;
+          if (
+            ev.isHighConvictionDip &&
+            existing.tranches < 3 &&
+            daysSinceLastBuy >= 12 &&
+            px <= existing.avgEntryPrice * 0.96 &&
+            weightPct < maxSingleWeightPct
+          ) {
+            dipOpportunities.push({
+              asset: p,
+              ev,
+              score: ev.score + 4,
+              reason: `Acumulación en caída (-${ev.drawdownFrom52wHighPct.toFixed(0)}% máx. 52s)`,
+            });
+          }
+          continue;
+        }
+
+        // Check pattern confirmation
+        let patName: string | null = null;
+        if (!ev.isHighConvictionDip && (p.ctx.rsi14[idx] ?? 50) <= 56) {
+          for (const pat of KEY_BUY_PATTERNS) {
+            if (pat.evaluate(idx, p.candles, p.ctx)) {
+              patName = pat.name;
+              break;
+            }
+          }
+        }
+
+        if (ev.isHighConvictionDip) {
+          dipOpportunities.push({
+            asset: p,
+            ev,
+            score: ev.score,
+            reason: `Oportunidad en caída (-${ev.drawdownFrom52wHighPct.toFixed(0)}% máx. 52s)`,
+          });
+        } else if (ev.shouldBuy || patName) {
+          dipOpportunities.push({
+            asset: p,
+            ev,
+            score: Math.max(ev.score, 68),
+            reason: patName ? `Soporte / ${patName}` : `Zona de compra (${ev.anchorLabel})`,
+          });
+        } else if (ev.isStarterBuyable && openMap.size < maxHoldings) {
+          starterCandidates.push({
+            asset: p,
+            ev,
+            score: ev.score + p.qualityBonus * 0.8,
+            reason: `Entrada inicial Buy & Hold (${p.companyName})`,
+          });
+        }
+      }
+
+      dipOpportunities.sort((a, b) => b.score - a.score);
+      starterCandidates.sort((a, b) => b.score - a.score);
+
+      // A) High-Conviction Dip Buys & Accumulations (max 1 entry/day so we scale in calmly!)
+      let buysToday = 0;
+      for (const opp of dipOpportunities) {
+        if (buysToday >= 1) break;
+        const eq = computeEquity();
+        const isHighConv = opp.ev.isHighConvictionDip || opp.score >= 76;
+        const allowedFloorPct = isHighConv ? Math.min(5, tacticalReservePct) : tacticalReservePct;
+        const minCashUsd = eq * (allowedFloorPct / 100);
+        let available = Math.max(0, cash - minCashUsd);
+
+        // If an ELITE opportunity appears and we're short on cash, ROTATE out of a weak/defensive holding!
+        if (available < eq * 0.08 && isHighConv && openMap.size >= 2) {
+          const rotationCandidates = Array.from(openMap.values())
+            .filter((pos) => {
+              if (pos.symbol === opp.asset.symbol) return false;
+              const age = (dayTs - pos.entryTime) / 86_400;
+              if (age < 20) return false;
+              const curPx = lastKnownClose.get(pos.symbol) ?? pos.avgEntryPrice;
+              const pnlPct =
+                pos.avgEntryPrice > 0 ? ((curPx - pos.avgEntryPrice) / pos.avgEntryPrice) * 100 : 0;
+              // Never rotate out of a strong winner (+12%+)!
+              if (pnlPct >= 12) return false;
+              // Bonds act as dry powder when a high-conviction stock dips
+              if (pos.assetClass === "BOND" && opp.asset.assetClass !== "BOND") return true;
+              // Or a stagnant/lagging stock scoring meaningfully below the new opportunity
+              return pnlPct < 4 && pos.lastScore + 12 <= opp.score;
+            })
+            .sort((a, b) => {
+              // Prefer selling bond reserve first, then weakest score
+              if (a.assetClass === "BOND" && b.assetClass !== "BOND") return -1;
+              if (b.assetClass === "BOND" && a.assetClass !== "BOND") return 1;
+              return a.lastScore - b.lastScore;
+            });
+
+          if (rotationCandidates.length > 0) {
+            const victim = rotationCandidates[0];
+            const vPx = lastKnownClose.get(victim.symbol) ?? victim.avgEntryPrice;
+            sellFromPosition(victim, dayTs, vPx, 1.0, "ROTATION");
+            soldToday.add(victim.symbol);
+            available = Math.max(0, cash - eq * 0.03);
+          }
+        }
+
+        if (available < 80) continue;
+        const alreadyHeld = openMap.has(opp.asset.symbol);
+        if (!alreadyHeld && openMap.size >= maxHoldings) continue;
+
+        const targetTicket = alreadyHeld
+          ? eq * ((effectiveBaseAlloc * 0.8) / 100)
+          : eq * ((isHighConv ? effectiveBaseAlloc * 1.2 : effectiveBaseAlloc) / 100);
+        const alloc = round2(Math.min(available, targetTicket));
+        if (alloc < 80) continue;
+
+        const px = lastKnownClose.get(opp.asset.symbol) ?? 0;
+        buyIntoPosition(opp.asset, dayTs, px, alloc, opp.reason, opp.score);
+        buysToday++;
+      }
+
+      // B) Gradual Initial Portfolio Build (scales in smoothly over early days, keeping tactical cash reserve!)
+      const postDipEq = computeEquity();
+      const postDipCashPct = postDipEq > 0 ? (cash / postDipEq) * 100 : 100;
+      if (
+        buysToday === 0 &&
+        postDipCashPct > Math.max(tacticalReservePct + 12, 38) &&
+        starterCandidates.length > 0
+      ) {
+        const minCashUsd = postDipEq * (tacticalReservePct / 100);
+        // Scale in calmly: 1 starter purchase every 3 trading days so we never dump cash all at once
+        if (d % 3 === 0) {
+          const top = starterCandidates[0];
+          const avail = Math.max(0, cash - minCashUsd);
+          const ticket = round2(Math.min(avail, postDipEq * ((effectiveBaseAlloc * 0.9) / 100)));
+          if (ticket >= 80) {
+            const px = lastKnownClose.get(top.asset.symbol) ?? 0;
+            buyIntoPosition(top.asset, dayTs, px, ticket, top.reason, top.score);
+          }
+        }
+      }
+    }
+
+    // 3) End-of-year / end-of-period mark-to-market snapshot of held positions
     if (isLastDay) {
       const eodReason: SimulatedPortfolioTrade["exitReason"] =
         toTime !== undefined ? "YEAR_END" : "END_OF_DATA";
       for (const pos of Array.from(openMap.values())) {
-        const closePx = lastKnownClose.get(pos.symbol) ?? pos.entryPrice;
-        closeSimPosition(pos, dayTs, closePx, eodReason);
+        const closePx = lastKnownClose.get(pos.symbol) ?? pos.avgEntryPrice;
+        sellFromPosition(pos, dayTs, closePx, 1.0, eodReason);
       }
     }
 
-    // Compute current equity BEFORE deciding new entries
-    let openValue = 0;
-    for (const pos of openMap.values()) {
-      const mark = lastKnownClose.get(pos.symbol) ?? pos.entryPrice;
-      const gross = (mark - pos.entryPrice) * pos.shares;
-      const estExitFee = pos.shares * mark * feeRate;
-      openValue += Math.max(0, pos.allocatedUsd + gross - pos.entryFeeUsd - estExitFee);
-    }
-    const equityBeforeBuy = cash + openValue;
-
-    // 3) Evaluate new entries ONLY when cash reserve allows and opportunity is genuine
-    if (!isLastDay && openMap.size < safeMaxOpen) {
-      const minCashRequired = equityBeforeBuy * (safeReservePct / 100);
-      let deployableCash = Math.max(0, cash - minCashRequired);
-
-      if (deployableCash >= 50) {
-        const candidates: Array<{
-          asset: PreparedAsset;
-          price: number;
-          score: number;
-          stopLoss: number;
-          takeProfit: number;
-          reason: string;
-        }> = [];
-
-        for (const p of prepared) {
-          if (openMap.has(p.symbol) || closedToday.has(p.symbol)) continue;
-          const idx = p.timeToIdx.get(dayTs);
-          if (idx === undefined || idx < 60) continue;
-
-          const bar = p.candles[idx];
-          const ev = evaluateStrategyAtBar(idx, p.candles, p.ctx, p.assetClass, investorStrategy);
-
-          let matchedPatternName: string | null = null;
-          if (!ev.shouldBuy && ev.status !== "TAKE_PROFIT" && ev.status !== "AVOID_DOWNTREND") {
-            const rsi = p.ctx.rsi14[idx] ?? 50;
-            if (rsi <= 60) {
-              for (const pat of KEY_LONG_PATTERNS) {
-                const hit = pat.evaluate(idx, p.candles, p.ctx);
-                if (hit) {
-                  matchedPatternName = pat.name;
-                  break;
-                }
-              }
-            }
-          }
-
-          if (ev.shouldBuy || matchedPatternName) {
-            const score = ev.shouldBuy ? ev.score : Math.max(ev.score, 62);
-            const reason = matchedPatternName
-              ? `Patrón: ${matchedPatternName}`
-              : `${ev.anchorLabel} (${investorStrategy === "BALANCED_QUANT" ? "Quant" : ev.primaryLabel.split(" ")[0]})`;
-
-            candidates.push({
-              asset: p,
-              price: bar.close,
-              score,
-              stopLoss: ev.stopLossPrice < bar.close * 0.99 ? ev.stopLossPrice : bar.close * (p.assetClass === "BOND" ? 0.96 : 0.92),
-              takeProfit: ev.targetSellPrice > bar.close * 1.03 ? ev.targetSellPrice : bar.close * (p.assetClass === "BOND" ? 1.08 : 1.18),
-              reason,
-            });
-          }
-        }
-
-        candidates.sort((a, b) => b.score - a.score);
-        // Scale in gradually: max 2 entries per day so we never dump all liquidity on one candle
-        const slotsAvailable = Math.min(2, safeMaxOpen - openMap.size);
-
-        for (let c = 0; c < Math.min(slotsAvailable, candidates.length); c++) {
-          const cand = candidates[c];
-          const targetTicket = equityBeforeBuy * (safeAllocPct / 100);
-          const alloc = round2(Math.min(deployableCash, targetTicket));
-          if (alloc < 50) break;
-
-          const notional = alloc / (1 + feeRate);
-          const entryFee = alloc - notional;
-          const shares = notional / cand.price;
-
-          cash -= alloc;
-          deployableCash -= alloc;
-
-          openMap.set(cand.asset.symbol, {
-            symbol: cand.asset.symbol,
-            assetClass: cand.asset.assetClass,
-            entryTime: dayTs,
-            entryDate: dateStr(dayTs),
-            entryPrice: cand.price,
-            shares,
-            allocatedUsd: alloc,
-            entryFeeUsd: entryFee,
-            stopLoss: cand.stopLoss,
-            initialStopLoss: cand.stopLoss,
-            takeProfit: cand.takeProfit,
-            highestClose: cand.price,
-            entryReason: cand.reason,
-          });
-        }
-      }
-    }
-
-    // 4) Record daily mark-to-market equity curve vs Buy & Hold
-    let finalOpenValue = 0;
-    for (const pos of openMap.values()) {
-      const mark = lastKnownClose.get(pos.symbol) ?? pos.entryPrice;
-      const gross = (mark - pos.entryPrice) * pos.shares;
-      const estExitFee = pos.shares * mark * feeRate;
-      finalOpenValue += Math.max(0, pos.allocatedUsd + gross - pos.entryFeeUsd - estExitFee);
-    }
-    const strategyEquity = cash + finalOpenValue;
+    // 4) Record daily equity curve vs equal-weight Buy & Hold
+    const strategyEquity = computeEquity();
     if (strategyEquity > peakStrategy) peakStrategy = strategyEquity;
     const ddPct = peakStrategy > 0 ? ((peakStrategy - strategyEquity) / peakStrategy) * 100 : 0;
     if (ddPct > maxStrategyDd) maxStrategyDd = ddPct;
@@ -557,9 +709,13 @@ export function simulatePortfolioOpportunities(
       : years;
 
   const strategyCagr =
-    finalStrategy > 0 ? round2((Math.pow(finalStrategy / initialCapital, 1 / spanYears) - 1) * 100) : -100;
+    finalStrategy > 0
+      ? round2((Math.pow(finalStrategy / initialCapital, 1 / spanYears) - 1) * 100)
+      : -100;
   const bhCagr =
-    finalBh > 0 ? round2((Math.pow(finalBh / initialCapital, 1 / spanYears) - 1) * 100) : -100;
+    finalBh > 0
+      ? round2((Math.pow(finalBh / initialCapital, 1 / spanYears) - 1) * 100)
+      : -100;
 
   let wins = 0;
   let grossProfit = 0;
@@ -653,9 +809,9 @@ export function simulatePortfolioOpportunities(
 }
 
 /**
- * Runs genuine year-by-year isolated simulations starting fresh at `initialCapital`
- * on January 1 of each calendar year, physically discarding every candle after Dec 31
- * so zero future information can ever leak into indicators or entry/exit decisions.
+ * Runs genuine year-by-year isolated Buy & Hold Inteligente simulations starting fresh
+ * at `initialCapital` on January 1 of each calendar year, physically discarding every candle
+ * after Dec 31 so zero future information can ever leak into decisions.
  */
 export function simulateCalendarYears(params: {
   assets: SimulationAssetInput[];

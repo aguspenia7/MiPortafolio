@@ -278,12 +278,12 @@ export function decidePortfolioActions(input: {
   const openSymbolsSet = new Set(remainingOpen.map((p) => p.symbol.toUpperCase()));
   let remainingSlots = Math.max(0, config.maxOpenPositions - remainingOpen.length);
 
-  // Filter eligible validated Radar signals (score >= 60)
+  // Filter eligible validated BUY signals (pure Buy & Hold — NO shorts!)
   const eligibleSignals = activeSignals
     .filter((sig) => {
       const sym = sig.symbol.toUpperCase();
       if (!isAllowedSymbol(sym)) return false;
-      if (!config.allowShorts && sig.side === "SHORT") return false;
+      if (sig.side !== "LONG") return false;
       if (openSymbolsSet.has(sym) || freedSymbols.has(sym)) return false;
       if (sig.signalScore < 60) return false;
       return true;
@@ -348,7 +348,7 @@ export function decidePortfolioActions(input: {
     if (pickedSymbols.has(sym) || openSymbolsSet.has(sym)) continue;
     if (!tryReserveCash()) break;
 
-    const lev = resolveRadarLeverage(sig.recommendedLeverage, config);
+    const lev = 1;
     opens.push({
       signalKey: sig.signalKey,
       symbol: sym,
@@ -356,17 +356,17 @@ export function decidePortfolioActions(input: {
       timeframe: sig.timeframe,
       patternId: sig.patternId,
       patternName: sig.patternName,
-      side: sig.side,
+      side: "LONG",
       entryPrice: sig.currentPrice,
-      stopLoss: sig.stopLoss,
-      takeProfit: sig.takeProfit,
+      stopLoss: 0,
+      takeProfit: 0,
       leverage: lev,
       signalScore: sig.signalScore,
       priceVenue: sig.liveVenue,
       sourceWinRatePct: sig.winRatePct,
       sourceWilsonPct: sig.wilsonWinRatePct,
       source: "RADAR_SIGNAL",
-      actionReason: `Oportunidad Radar ${sig.side} (${sig.patternName}, WR ${sig.winRatePct.toFixed(0)}%, score ${sig.signalScore}).`,
+      actionReason: `Oportunidad de compra (${sig.patternName}, acierto ${sig.winRatePct.toFixed(0)}%) — Buy & Hold sin techo fijo.`,
     });
     pickedSymbols.add(sym);
     openSymbolsSet.add(sym);
@@ -414,18 +414,18 @@ export function decidePortfolioActions(input: {
         market: reg.market,
         timeframe: reg.timeframe,
         patternId: "opportunity_pullback_entry",
-        patternName: "Retroceso en Zona Objetivo (EMA 50)",
+        patternName: "Compra en Retroceso (Buy & Hold)",
         side: "LONG",
         entryPrice: reg.currentPrice,
-        stopLoss: Math.max(reg.currentPrice * 0.82, reg.currentPrice - slDist),
-        takeProfit: reg.currentPrice + tpDist,
+        stopLoss: 0,
+        takeProfit: 0,
         leverage: 1,
         signalScore: score,
         priceVenue: reg.liveVenue,
         sourceWinRatePct: 60,
         sourceWilsonPct: 53,
         source: "OPPORTUNITY_ZONE",
-        actionReason: `Retroceso ordenado cerca de EMA 50 (RSI ${(reg.rsi14 ?? 50).toFixed(0)}) respetando reserva mínima de liquidez.`,
+        actionReason: `Retroceso atractivo cerca de EMA 50 (RSI ${(reg.rsi14 ?? 50).toFixed(0)}) — acumular y mantener.`,
       });
       pickedSymbols.add(reg.symbol);
       openSymbolsSet.add(reg.symbol);

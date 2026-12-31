@@ -37,12 +37,15 @@ function fmtSignedPct(v: number): string {
 }
 
 const EXIT_REASON_LABEL: Record<string, string> = {
-  TP: "Objetivo (TP)",
-  SL: "Stop Loss",
+  ROTATION: "Rotación a mejor oportunidad",
+  PARTIAL_TRIM: "Toma parcial (25%)",
+  STRUCTURAL_EXIT: "Salida por deterioro",
+  YEAR_END: "En cartera al 31/12",
+  END_OF_DATA: "En cartera hoy",
+  TP: "Toma de ganancia",
+  SL: "Protección",
   TRAILING_SL: "Stop protegido",
-  STRATEGY_EXIT: "Señal de salida",
-  YEAR_END: "Cierre 31/12",
-  END_OF_DATA: "Fin período",
+  STRATEGY_EXIT: "Rotación",
 };
 
 export function PortfolioYearlyReplayView({
@@ -180,11 +183,11 @@ export function PortfolioYearlyReplayView({
         <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[var(--positive)]" />
         <div>
           <strong className="text-[var(--text-primary)]">
-            Simulación genuina día por día (cero look-ahead bias):
+            Buy &amp; Hold Inteligente día por día (cero look-ahead bias):
           </strong>{" "}
-          al evaluar {activeReport.year}, el sistema eliminó físicamente cualquier vela posterior al
-          31/12/{activeReport.year} y cada día solo leyó velas cerradas hasta esa fecha. Las
-          posiciones abiertas al cierre del año se valúan al precio del último día hábil.
+          al evaluar {activeReport.year}, se descartó físicamente cualquier vela posterior al
+          31/12/{activeReport.year}. Compra y acumula caídas reales de buenas empresas, deja correr
+          ganadores sin venderlos temprano y rota únicamente si aparece una oportunidad superior.
         </div>
       </div>
 
@@ -424,11 +427,11 @@ export function PortfolioYearlyReplayView({
               <thead className="border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[11px] font-medium text-[var(--text-muted)]">
                 <tr>
                   <th className="px-5 py-2.5">Activo</th>
-                  <th className="px-3 py-2.5">Compra</th>
-                  <th className="px-3 py-2.5">Venta</th>
+                  <th className="px-3 py-2.5">Compra (prom.)</th>
+                  <th className="px-3 py-2.5">Venta / Valuación</th>
                   <th className="px-3 py-2.5 text-right">Invertido</th>
-                  <th className="px-3 py-2.5">Oportunidad / Motivo</th>
-                  <th className="px-3 py-2.5">Salida</th>
+                  <th className="px-3 py-2.5">Motivo de compra</th>
+                  <th className="px-3 py-2.5">Estado</th>
                   <th className="px-5 py-2.5 text-right">Resultado</th>
                 </tr>
               </thead>

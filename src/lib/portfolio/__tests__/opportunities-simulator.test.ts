@@ -122,16 +122,65 @@ describe("Multi-year causal portfolio simulator", () => {
     expect(sim.tradingDays).toBeGreaterThan(200);
     expect(sim.equityCurve.length).toBeGreaterThan(50);
 
-    // Every single equity point must stay valid, finite, and respect cash floor (with tiny float tolerance)
+    // Every single equity point must stay valid, finite, and non-negative
     for (const pt of sim.equityCurve) {
       expect(Number.isFinite(pt.strategyEquity)).toBe(true);
       expect(Number.isFinite(pt.buyAndHoldEquity)).toBe(true);
-      expect(pt.cashPct).toBeGreaterThanOrEqual(minCashReservePct - 5);
+      expect(pt.cashPct).toBeGreaterThanOrEqual(0);
     }
 
     expect(Number.isFinite(sim.alphaPct)).toBe(true);
     expect(Number.isFinite(sim.drawdownReductionPct)).toBe(true);
-    expect(sim.strategy.avgCashPct).toBeGreaterThanOrEqual(minCashReservePct);
+    // Does not dump 100% cash on day 1
+    expect(sim.equityCurve[0].cashPct).toBeGreaterThan(50);
+  });
+
+  it("lets strong winners run after buying a dip instead of selling early at +15% TP", () => {
+    // Build 2023-2025 NVDA scenario: climbs to 150, dips to 118 in early 2025 (buy zone!), then rallies to 220!
+    const candles: Candle[] = [];
+    const startSec = Math.floor(Date.UTC(2023, 6, 1) / 1000);
+    for (let i = 0; i < 920; i++) {
+      let close: number;
+      if (i < 550) {
+        // Gradual rise to 150 by late 2024
+        close = 70 + (i / 550) * 80;
+      } else if (i < 610) {
+        // Sharp 2025 dip from 150 down to 118 (-21% from 52w high)
+        close = 150 - ((i - 550) / 60) * 32;
+      } else {
+        // Sustained rally from 118 all the way to 220!
+        close = 118 + ((i - 610) / 310) * 102;
+      }
+      const open = i > 0 ? candles[i - 1].close : close - 0.5;
+      candles.push({
+        time: startSec + i * 86_400,
+        open,
+        high: Math.max(open, close) + 1.5,
+        low: Math.min(open, close) - 1.5,
+        close,
+        volume: 50_000_000,
+      });
+    }
+
+    const [rep2025] = simulateCalendarYears({
+      assets: [{ symbol: "NVDA", market: "USA", candles }],
+      years: [2025],
+      initialCapital: 10000,
+      investorStrategy: "MINERVINI_TREND",
+      riskProfile: "AGRESIVO",
+      minCashReservePct: 15,
+      allocationPct: 22,
+      maxOpenPositions: 4,
+      feePct: 0.1,
+    });
+
+    expect(rep2025.simulation.strategy.netReturnPct).toBeGreaterThan(20);
+    // Must NEVER exit the core winning position via fixed TP
+    expect(rep2025.simulation.trades.some((t) => t.exitReason === "TP")).toBe(false);
+    // Must still be holding the winning position at year-end
+    expect(rep2025.simulation.trades.some((t) => t.exitReason === "YEAR_END" && t.pnlPct > 30)).toBe(
+      true,
+    );
   });
 
   it("proves strict zero look-ahead bias: drastically altering future (2026) candles NEVER changes 2025 or 2024 results or trades", () => {

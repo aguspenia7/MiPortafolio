@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { fetchHistoricalCandles } from "@/lib/market";
 import {
+  ANNUAL_MODEL_VERSION_DATE,
   ensurePresetPortfolios,
   saveSimulatedAnnualResults,
   syncAllPortfolios,
@@ -27,7 +28,10 @@ export async function POST() {
       orderBy: [{ isPreset: "desc" }, { createdAt: "asc" }],
     });
     const existingAnnual = await prisma.portfolioAnnualResult.findMany({
-      where: { year: { in: [prevYear1, prevYear2] } },
+      where: {
+        year: { in: [prevYear1, prevYear2] },
+        closedAt: { gte: ANNUAL_MODEL_VERSION_DATE },
+      },
       select: { accountId: true, year: true },
     });
 

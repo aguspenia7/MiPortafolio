@@ -52,20 +52,20 @@ export function MethodologyModal({ open, onClose }: MethodologyModalProps) {
         <div className="space-y-6 overflow-y-auto p-6 text-xs">
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             <Pillar
-              title="Preservación de Liquidez"
-              body="Cada cartera mantiene un piso mínimo de efectivo (15%–30% USD) y escala entradas de forma gradual. Nunca invierte el 100% el primer día."
+              title="Buy & Hold Inteligente (Sin Longs ni Shorts)"
+              body="Compramos acciones y bonos reales sin apalancamiento ni techos fijos que corten ganadores temprano. Si comprás NVDA en una caída, la dejamos crecer durante todo el año."
             />
             <Pillar
-              title="Precios Objetivo Explicados"
-              body="Cruza soportes y resistencias pivote causales (5,5) y (10,10), medias móviles (EMA 20/50/200), Bollinger y Z-Score para mostrar exactamente qué precio buscamos."
+              title="Acumulación en Caídas + Calidad"
+              body="Evaluamos de qué es capaz cada empresa (calidad A+/A/B y su rango típico de corrección desde máximos de 52 semanas) para acumular hasta 3 tandas cuando aparece un descuento real."
+            />
+            <Pillar
+              title="Rotación por Mejor Oportunidad"
+              body="Conservamos reserva táctica de liquidez para aprovechar caídas. Si surge una oportunidad excepcional y falta efectivo, rotamos desde un bono refugio o una posición estancada."
             />
             <Pillar
               title="Cero Look-Ahead Bias"
-              body="Tanto el análisis actual como el simulador de 1 a 3 años evalúan solo velas cerradas ≤ t. Ante ambigüedad intravela, el Stop Loss se ejecuta antes que el Take Profit."
-            />
-            <Pillar
-              title="Wilson 90% + Consistencia"
-              body="Penaliza muestras pequeñas y verifica que los patrones mantengan rendimiento en distintos períodos antes de marcar una oportunidad."
+              body="En 2025, 2024 y multi-año, el motor descarta físicamente toda vela futura antes de calcular indicadores. Cada decisión usa únicamente la información disponible ese día."
             />
           </div>
 

@@ -136,7 +136,7 @@ export function SignalRadarPanel({
 }: SignalRadarPanelProps) {
   const [marketFilter, setMarketFilter] = useState<"ALL" | MarketType>("ALL");
   const [timeframes, setTimeframes] = useState<Array<"1h" | "4h" | "1d">>(["4h"]);
-  const [sideFilter, setSideFilter] = useState<"ALL" | "LONG" | "SHORT">("ALL");
+  const [sideFilter] = useState<"ALL" | "LONG" | "SHORT">("LONG");
   const [minWinRatePct, setMinWinRatePct] = useState(55);
   const [minTrades, setMinTrades] = useState(6);
   const [minProfitFactor, setMinProfitFactor] = useState(1.1);
@@ -343,7 +343,7 @@ export function SignalRadarPanel({
           Estudio de Mercado
         </h1>
         <p className="mt-1 text-xs text-[var(--text-secondary)]">
-          Escáner de 22 patrones históricos sobre acciones, bonos del Tesoro, materias primas y cripto.
+          Oportunidades de compra en acciones, bonos del Tesoro, materias primas y cripto detectadas con 22 criterios históricos.
         </p>
       </div>
 
@@ -448,19 +448,7 @@ export function SignalRadarPanel({
       {/* Collapsible Filters & Watchlist */}
       {showFilters && (
         <div className="space-y-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-            <label className="block">
-              <span className="mb-1 block text-[11px] text-[var(--text-muted)]">Dirección</span>
-              <select
-                value={sideFilter}
-                onChange={(e) => setSideFilter(e.target.value as "ALL" | "LONG" | "SHORT")}
-                className="h-9 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-2.5 text-xs text-[var(--text-primary)] outline-none"
-              >
-                <option value="ALL">LONG &amp; SHORT</option>
-                <option value="LONG">Solo LONG</option>
-                <option value="SHORT">Solo SHORT</option>
-              </select>
-            </label>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <label className="block">
               <span className="mb-1 block text-[11px] text-[var(--text-muted)]">Win Rate mín. (%)</span>
               <input
@@ -686,13 +674,9 @@ export function SignalRadarPanel({
                   <div>
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
-                        <span
-                          className={`inline-flex items-center gap-1 font-mono text-[11px] font-semibold ${
-                            isLong ? "text-[var(--positive)]" : "text-[var(--negative)]"
-                          }`}
-                        >
-                          {isLong ? <TrendingUp className="h-3.5 w-3.5" /> : <TrendingDown className="h-3.5 w-3.5" />}
-                          {sig.side}
+                        <span className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-[var(--positive)]">
+                          <TrendingUp className="h-3.5 w-3.5" />
+                          COMPRA
                         </span>
                         <span className="font-mono text-sm font-bold text-[var(--text-primary)]">
                           {sig.symbol}
@@ -723,18 +707,14 @@ export function SignalRadarPanel({
                       </p>
                     </div>
 
-                    <div className="mt-3 grid grid-cols-3 gap-2 rounded-lg bg-[var(--bg-subtle)] p-2.5 font-mono text-[11px] tabular-nums">
+                    <div className="mt-3 grid grid-cols-2 gap-2 rounded-lg bg-[var(--bg-subtle)] p-2.5 font-mono text-[11px] tabular-nums">
                       <div>
-                        <div className="text-[10px] text-[var(--text-muted)]">ENTRADA</div>
+                        <div className="text-[10px] text-[var(--text-muted)]">PRECIO ACTUAL</div>
                         <div className="font-semibold text-[var(--text-primary)]">${fmtPrice(sig.currentPrice)}</div>
                       </div>
                       <div>
-                        <div className="text-[10px] text-[var(--text-muted)]">SL</div>
-                        <div className="font-semibold text-[var(--negative)]">${fmtPrice(sig.stopLoss)}</div>
-                      </div>
-                      <div>
-                        <div className="text-[10px] text-[var(--text-muted)]">TP</div>
-                        <div className="font-semibold text-[var(--positive)]">${fmtPrice(sig.takeProfit)}</div>
+                        <div className="text-[10px] text-[var(--text-muted)]">REFERENCIA / SOPORTE</div>
+                        <div className="font-semibold text-[var(--positive)]">${fmtPrice(sig.stopLoss)}</div>
                       </div>
                     </div>
 

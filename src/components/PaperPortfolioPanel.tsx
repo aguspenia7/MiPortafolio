@@ -920,10 +920,12 @@ export function PaperPortfolioPanel({
                           </span>
                         </div>
                         <div className="mt-1 flex flex-wrap gap-x-4 font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">
-                          <span>Compra ${fmtPrice(p.entryPrice)}</span>
+                          <span>Prom. compra ${fmtPrice(p.entryPrice)}</span>
                           <span>Actual ${fmtPrice(p.currentPrice)}</span>
-                          <span>SL ${fmtPrice(p.stopLoss)}</span>
-                          <span>Obj. ${fmtPrice(p.takeProfit)}</span>
+                          <span>Invertido {fmtUsd(p.allocatedUsd)}</span>
+                          <span className="font-sans text-[var(--text-muted)]">
+                            Buy &amp; Hold
+                          </span>
                         </div>
                       </div>
 

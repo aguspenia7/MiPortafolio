@@ -18,6 +18,8 @@ import { fetchLivePricesWithVenue } from "./prices";
 
 export const DEFAULT_ACCOUNT_ID = "default";
 const SNAPSHOT_MIN_INTERVAL_MS = 5 * 60_000;
+/** Bump whenever the annual simulation engine changes so cached 2025/2024 snapshots auto-refresh */
+export const ANNUAL_MODEL_VERSION_DATE = new Date("2026-12-31T01:20:00.000Z");
 
 export type CloseReason =
   | "TP"
@@ -87,19 +89,23 @@ export function checkStopTakeProfitHit(params: {
   liquidationPrice?: number | null;
 }): { hit: "LIQUIDATED" | "TP" | "SL" | null; fillPrice: number } {
   const { side, markPrice, stopLoss, takeProfit, liquidationPrice } = params;
+  // Pure Buy & Hold position (no automatic SL/TP exit)
+  if (stopLoss <= 0 && takeProfit <= 0 && !liquidationPrice) {
+    return { hit: null, fillPrice: markPrice };
+  }
   if (side === "LONG") {
     if (liquidationPrice && markPrice <= liquidationPrice) {
       return { hit: "LIQUIDATED", fillPrice: liquidationPrice };
     }
-    if (markPrice <= stopLoss) return { hit: "SL", fillPrice: stopLoss };
-    if (markPrice >= takeProfit) return { hit: "TP", fillPrice: takeProfit };
+    if (stopLoss > 0 && markPrice <= stopLoss) return { hit: "SL", fillPrice: stopLoss };
+    if (takeProfit > 0 && markPrice >= takeProfit) return { hit: "TP", fillPrice: takeProfit };
     return { hit: null, fillPrice: markPrice };
   }
   if (liquidationPrice && markPrice >= liquidationPrice) {
     return { hit: "LIQUIDATED", fillPrice: liquidationPrice };
   }
-  if (markPrice >= stopLoss) return { hit: "SL", fillPrice: stopLoss };
-  if (markPrice <= takeProfit) return { hit: "TP", fillPrice: takeProfit };
+  if (stopLoss > 0 && markPrice >= stopLoss) return { hit: "SL", fillPrice: stopLoss };
+  if (takeProfit > 0 && markPrice <= takeProfit) return { hit: "TP", fillPrice: takeProfit };
   return { hit: null, fillPrice: markPrice };
 }
 
@@ -597,11 +603,18 @@ export async function openPaperPosition(
         where: { accountId: account.id, status: "OPEN" },
       });
 
-      if (openPositions.some((p) => p.symbol === symbol)) {
+      const existingSameSymbol = openPositions.find((p) => p.symbol === symbol);
+      const isBuyAndHoldAccumulation =
+        Boolean(existingSameSymbol) &&
+        input.side === "LONG" &&
+        existingSameSymbol?.side === "LONG" &&
+        (existingSameSymbol?.leverage ?? 1) === 1;
+
+      if (existingSameSymbol && !isBuyAndHoldAccumulation) {
         throw new Error(`Ya tenés una posición abierta en ${symbol} en esta cartera.`);
       }
 
-      if (openPositions.length >= account.maxOpenPositions) {
+      if (!existingSameSymbol && openPositions.length >= account.maxOpenPositions) {
         throw new Error(
           `Límite alcanzado (${account.maxOpenPositions} posiciones abiertas simultáneas).`,
         );
@@ -651,6 +664,64 @@ export async function openPaperPosition(
         quantity,
       });
 
+      // Atomic conditional cash decrement (never allows negative balance or phantom equity)
+      const dec = await tx.paperAccount.updateMany({
+        where: { id: account.id, cashBalance: { gte: allocatedUsd } },
+        data: { cashBalance: { decrement: allocatedUsd } },
+      });
+      if (dec.count === 0) {
+        throw new Error("Saldo disponible insuficiente para abrir esta posición.");
+      }
+
+      // Accumulate into existing Buy & Hold holding (weighted average entry price)
+      if (existingSameSymbol && isBuyAndHoldAccumulation) {
+        const totalQty = existingSameSymbol.quantity + quantity;
+        const totalAlloc = Math.round((existingSameSymbol.allocatedUsd + allocatedUsd) * 100) / 100;
+        const totalNotional = existingSameSymbol.notionalUsd + notionalUsd;
+        const totalEntryFee = existingSameSymbol.entryFeeUsd + entryFeeUsd;
+        const weightedAvgPrice =
+          totalQty > 0
+            ? (existingSameSymbol.entryPrice * existingSameSymbol.quantity +
+                fill.filledPrice * quantity) /
+              totalQty
+            : fill.filledPrice;
+
+        const accVal = computePositionValuation({
+          side: "LONG",
+          entryPrice: weightedAvgPrice,
+          markPrice: fill.filledPrice,
+          quantity: totalQty,
+          allocatedUsd: totalAlloc,
+          entryFeeUsd: totalEntryFee,
+          feePct: account.feePct,
+        });
+
+        await tx.portfolioDecisionLog.create({
+          data: {
+            accountId: account.id,
+            action: "BUY",
+            symbol,
+            side: "LONG",
+            reason: `Acumulación Buy & Hold (+$${allocatedUsd.toFixed(0)}) a $${fill.filledPrice.toFixed(2)} — precio prom. $${weightedAvgPrice.toFixed(2)}.`,
+            equityUsd: currentEquity,
+          },
+        });
+
+        return tx.paperPosition.update({
+          where: { id: existingSameSymbol.id },
+          data: {
+            entryPrice: weightedAvgPrice,
+            currentPrice: fill.filledPrice,
+            quantity: totalQty,
+            allocatedUsd: totalAlloc,
+            notionalUsd: totalNotional,
+            entryFeeUsd: totalEntryFee,
+            unrealizedPnlUsd: accVal.unrealizedPnlUsd,
+            unrealizedPnlPct: accVal.unrealizedPnlPct,
+          },
+        });
+      }
+
       const val = computePositionValuation({
         side: input.side,
         entryPrice: fill.filledPrice,
@@ -660,15 +731,6 @@ export async function openPaperPosition(
         entryFeeUsd,
         feePct: account.feePct,
       });
-
-      // Atomic conditional cash decrement (never allows negative balance or phantom equity)
-      const dec = await tx.paperAccount.updateMany({
-        where: { id: account.id, cashBalance: { gte: allocatedUsd } },
-        data: { cashBalance: { decrement: allocatedUsd } },
-      });
-      if (dec.count === 0) {
-        throw new Error("Saldo disponible insuficiente para abrir esta posición.");
-      }
 
       return tx.paperPosition.create({
         data: {

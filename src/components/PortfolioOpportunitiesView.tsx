@@ -392,10 +392,10 @@ export function OpportunityInspectorCard({
       <div className="flex items-start justify-between gap-2">
         <div>
           <h3 className="text-[15px] font-semibold tracking-tight text-[var(--text-primary)]">
-            {opp.symbol} · Plan de Compra
+            {opp.companyName} ({opp.symbol})
           </h3>
           <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-            {ASSET_CLASS_LABEL[opp.assetClass]} · Score {opp.opportunityScore}/100
+            {opp.sector} · Calidad {opp.qualityTier} · Score {opp.opportunityScore}/100
           </p>
         </div>
         <span
@@ -406,7 +406,7 @@ export function OpportunityInspectorCard({
             className="h-1.5 w-1.5 rounded-full"
             style={{ backgroundColor: st.dotColor }}
           />
-          {st.shortLabel}
+          {opp.isHighConvictionDip ? "Gran caída" : st.shortLabel}
         </span>
       </div>
 
@@ -459,14 +459,25 @@ export function OpportunityInspectorCard({
         </div>
       </div>
 
-      {/* Plain Spanish Explanation */}
-      <div className="mt-5 rounded-lg bg-[var(--bg-subtle)] p-3.5 text-xs leading-relaxed text-[var(--text-secondary)]">
+      {/* Company Capability + Plain Spanish Buy & Hold Explanation */}
+      <div className="mt-5 space-y-2.5 rounded-lg bg-[var(--bg-subtle)] p-3.5 text-xs leading-relaxed text-[var(--text-secondary)]">
         <p className="font-medium text-[var(--text-primary)]">{opp.headline}</p>
-        <p className="mt-1.5">{opp.priceExplanation}</p>
-        <p className="mt-2 border-t border-[var(--border-subtle)] pt-2 text-[11px] text-[var(--text-muted)]">
-          Stop sugerido: <span className="font-mono text-[var(--negative)]">{fmtAssetPx(opp.stopLossPrice)}</span>
-          {" · "}R:R <span className="font-mono text-[var(--text-primary)]">{opp.riskRewardRatio.toFixed(1)}:1</span>
-        </p>
+        <p>{opp.priceExplanation}</p>
+        <div className="border-t border-[var(--border-subtle)] pt-2.5">
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+            Por qué vale la pena ({opp.companyName})
+          </div>
+          <p className="mt-1 text-[11px] text-[var(--text-secondary)]">
+            {opp.capabilitySummary}
+          </p>
+        </div>
+        <div className="border-t border-[var(--border-subtle)] pt-2 text-[11px] text-[var(--text-muted)]">
+          Caída desde máx. 52s:{" "}
+          <span className="font-mono font-medium text-[var(--text-primary)]">
+            -{opp.drawdownFrom52wHighPct.toFixed(1)}%
+          </span>
+          {" · "}Rango ideal: -{opp.idealDipMinPct}% a -{opp.idealDipMaxPct}%
+        </div>
       </div>
 
       {/* Professional Investor Alignment Bars (Mockup A/B signature element) */}
@@ -511,41 +522,58 @@ export function OpportunityInspectorCard({
         {opp.patternInsight}
       </div>
 
-      {/* Action Buttons */}
+      {/* Action Buttons (Buy & Hold: allow accumulating MORE into held stocks!) */}
       <div className="mt-5 space-y-2">
         {openPos ? (
-          <div className="grid grid-cols-2 gap-2">
+          <>
             <button
               type="button"
               disabled={busy}
               onClick={async () => {
                 setBusy(true);
                 try {
-                  await onSellPosition(openPos.id, 50);
+                  await onBuyAsset(opp);
                 } finally {
                   setBusy(false);
                 }
               }}
-              className="h-10 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-xs font-semibold text-[var(--text-primary)] transition hover:border-[var(--border-strong)] disabled:opacity-50"
+              className="flex h-10 w-full items-center justify-center rounded-lg bg-[var(--cta-bg)] text-xs font-semibold text-[var(--cta-text)] transition hover:bg-[var(--cta-hover)] disabled:opacity-50"
             >
-              Vender 50%
+              {busy ? "Comprando..." : `Acumular más ${opp.symbol}`}
             </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={async () => {
-                setBusy(true);
-                try {
-                  await onSellPosition(openPos.id, 100);
-                } finally {
-                  setBusy(false);
-                }
-              }}
-              className="h-10 rounded-lg bg-[var(--negative)] text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-50"
-            >
-              Vender todo
-            </button>
-          </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  try {
+                    await onSellPosition(openPos.id, 50);
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+                className="h-9 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-xs font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)] disabled:opacity-50"
+              >
+                Vender 50%
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  try {
+                    await onSellPosition(openPos.id, 100);
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+                className="h-9 rounded-lg border border-[var(--negative)]/30 bg-[var(--negative-soft)] text-xs font-medium text-[var(--negative)] transition hover:opacity-90 disabled:opacity-50"
+              >
+                Vender todo
+              </button>
+            </div>
+          </>
         ) : (
           <button
             type="button"
