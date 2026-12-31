@@ -14,6 +14,11 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import {
+  ArgentinaMacroData,
+  CurrencyMode,
+  computeArsPerformance,
+} from "@/lib/argentina/cedears";
 import type { PortfolioSimulationResult } from "@/lib/portfolio/simulator";
 import { AssetLogo } from "./AssetLogo";
 
@@ -21,6 +26,8 @@ interface PortfolioSimulationViewProps {
   simulation: PortfolioSimulationResult | null;
   years: 1 | 2 | 3;
   loading: boolean;
+  currencyMode?: CurrencyMode;
+  argMacro?: ArgentinaMacroData | null;
   onChangeYears: (years: 1 | 2 | 3) => void;
   onRefresh: () => Promise<void>;
 }
@@ -40,9 +47,12 @@ export function PortfolioSimulationView({
   simulation,
   years,
   loading,
+  currencyMode = "USD",
+  argMacro = null,
   onChangeYears,
   onRefresh,
 }: PortfolioSimulationViewProps) {
+  const isArs = currencyMode === "ARS" && argMacro !== null;
   if (loading && !simulation) {
     return (
       <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] py-20 text-xs text-[var(--text-secondary)]">
@@ -113,6 +123,38 @@ export function PortfolioSimulationView({
           </button>
         </div>
       </div>
+
+      {/* Argentina ARS / Inflation / Real USD Banner */}
+      {isArs && argMacro && (() => {
+        const perf = computeArsPerformance({
+          usdReturnPct: strategy.netReturnPct,
+          fromDate: simulation.fromDate,
+          toDate: simulation.toDate,
+          macro: argMacro,
+        });
+        return (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <KpiCard
+              label="Retorno en Pesos (ARS)"
+              value={fmtSignedPct(perf.arsReturnPct)}
+              valueCls={perf.arsReturnPct >= 0 ? "text-[var(--positive)]" : "text-[var(--negative)]"}
+              sub={`CCL ${fmtSignedPct(perf.cclChangePct)} (${simulation.fromDate} → ${simulation.toDate})`}
+            />
+            <KpiCard
+              label={`vs Inflación INDEC (+${perf.inflationPct.toFixed(1)}%)`}
+              value={fmtSignedPct(perf.realVsInflationPct)}
+              valueCls={perf.realVsInflationPct >= 0 ? "text-[var(--positive)]" : "text-[var(--negative)]"}
+              sub={perf.realVsInflationPct >= 0 ? "Retorno real sobre inflación" : "Debajo de inflación"}
+            />
+            <KpiCard
+              label="Retorno Real en Dólares"
+              value={`${fmtSignedPct(perf.usdReturnPct)} USD`}
+              valueCls={perf.usdReturnPct >= 0 ? "text-[var(--positive)]" : "text-[var(--negative)]"}
+              sub={`En USD constantes (CCL)`}
+            />
+          </div>
+        );
+      })()}
 
       {/* KPI Strip */}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">

@@ -13,6 +13,11 @@ import {
   YAxis,
 } from "recharts";
 import {
+  ArgentinaMacroData,
+  CurrencyMode,
+  formatArs,
+} from "@/lib/argentina/cedears";
+import {
   DIVIDEND_PROFILE_LIST,
   DividendProfileId,
   calculateDividendProjection,
@@ -22,6 +27,8 @@ import { AssetLogo } from "./AssetLogo";
 
 interface DividendCalculatorPanelProps {
   experienceLevel?: ExperienceLevel;
+  currencyMode?: CurrencyMode;
+  argMacro?: ArgentinaMacroData | null;
   onCreated: (payload: {
     id: string;
     name: string;
@@ -60,9 +67,13 @@ function fmtUsd2(v: number): string {
 
 export function DividendCalculatorPanel({
   experienceLevel = "INTERMEDIATE",
+  currencyMode = "USD",
+  argMacro = null,
   onCreated,
 }: DividendCalculatorPanelProps) {
   const isSimple = experienceLevel === "BEGINNER";
+  const isArs = currencyMode === "ARS" && argMacro !== null;
+  const ccl = argMacro?.live.ccl ?? 0;
   const [profileId, setProfileId] = useState<DividendProfileId>("EQUILIBRADO");
   const [capitalUsd, setCapitalUsd] = useState<number>(100_000);
   const [taxWithholdingPct, setTaxWithholdingPct] = useState<number>(isSimple ? 0 : 30);
@@ -331,15 +342,21 @@ export function DividendCalculatorPanel({
           value={fmtUsd2(calc.annualNetUsd)}
           valueCls="text-[var(--positive)]"
           sub={
-            isSimple
-              ? `${fmtUsd2(calc.dailyNetUsd)} por día`
-              : `Bruto: ${fmtUsd(calc.annualGrossUsd)} · ${fmtUsd2(calc.dailyNetUsd)}/día`
+            isArs
+              ? `≈ ${formatArs(calc.annualNetUsd * ccl)}/año al CCL`
+              : isSimple
+                ? `${fmtUsd2(calc.dailyNetUsd)} por día`
+                : `Bruto: ${fmtUsd(calc.annualGrossUsd)} · ${fmtUsd2(calc.dailyNetUsd)}/día`
           }
         />
         <KpiCard
           label="Ingreso Mensual Estimado"
           value={fmtUsd2(calc.monthlyNetUsd)}
-          sub={`Para $1,000/mes necesitás ~${fmtUsd(calc.capitalFor1000MonthlyUsd)}`}
+          sub={
+            isArs
+              ? `≈ ${formatArs(calc.monthlyNetUsd * ccl)}/mes · CEDEARs pagan en USD`
+              : `Para $1,000/mes necesitás ~${fmtUsd(calc.capitalFor1000MonthlyUsd)}`
+          }
         />
         <KpiCard
           label="Rendimiento Anual"

@@ -2,6 +2,13 @@
 
 import React, { useState } from "react";
 import { BarChart3, Loader2, Plus, X } from "lucide-react";
+import {
+  ArgentinaMacroData,
+  CurrencyMode,
+  computeCedearPriceArs,
+  formatArs,
+  getCedearSpec,
+} from "@/lib/argentina/cedears";
 import type { PaperPortfolioState } from "@/lib/paper/portfolio";
 import { AssetClass } from "@/lib/paper/presets";
 import type {
@@ -81,6 +88,8 @@ interface OpportunityTableProps {
   selectedSymbol: string | null;
   loading: boolean;
   experienceLevel?: ExperienceLevel;
+  currencyMode?: CurrencyMode;
+  argMacro?: ArgentinaMacroData | null;
   onSelectSymbol: (symbol: string) => void;
   onUpdateSymbols: (nextSymbols: string[]) => Promise<void>;
   onBuyAsset: (opp: AssetOpportunityAnalysis) => Promise<void>;
@@ -92,11 +101,15 @@ export function OpportunityTable({
   selectedSymbol,
   loading,
   experienceLevel = "INTERMEDIATE",
+  currencyMode = "USD",
+  argMacro = null,
   onSelectSymbol,
   onUpdateSymbols,
   onBuyAsset,
 }: OpportunityTableProps) {
   const isSimple = experienceLevel === "BEGINNER";
+  const isArs = currencyMode === "ARS" && argMacro !== null;
+  const ccl = argMacro?.live.ccl ?? 0;
   const [tickerInput, setTickerInput] = useState("");
   const [editing, setEditing] = useState(false);
   const [updatingSymbols, setUpdatingSymbols] = useState(false);
@@ -239,6 +252,11 @@ export function OpportunityTable({
                 const isSelected = selectedSymbol?.toUpperCase() === opp.symbol.toUpperCase();
                 const inPortfolio = openBySymbol.has(opp.symbol.toUpperCase());
                 const isBuying = buyingSymbol === opp.symbol;
+                const cedear = isArs ? getCedearSpec(opp.symbol) : null;
+                const cedearPxArs =
+                  cedear && ccl > 0 ? computeCedearPriceArs(opp.currentPrice, ccl, cedear.ratio) : null;
+                const cedearTargetArs =
+                  cedear && ccl > 0 ? computeCedearPriceArs(opp.targetBuyPrice, ccl, cedear.ratio) : null;
 
                 return (
                   <tr
@@ -254,15 +272,23 @@ export function OpportunityTable({
                       <div className="flex items-center gap-2.5">
                         <AssetLogo symbol={opp.symbol} size="sm" />
                         <div className="min-w-0">
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
                             <span className="truncate text-[13px] font-semibold text-[var(--text-primary)]">
                               {isSimple ? opp.companyName : opp.symbol}
                             </span>
-                            {!isSimple && (
+                            {isArs && cedear ? (
+                              <span className="rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[9.5px] font-medium text-[var(--text-secondary)]">
+                                CEDEAR {cedear.bymaTicker} {cedear.ratio}:1
+                              </span>
+                            ) : isArs && !cedear ? (
+                              <span className="rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[9.5px] text-[var(--text-muted)]">
+                                Solo EE.UU.
+                              </span>
+                            ) : !isSimple ? (
                               <span className="text-[11px] text-[var(--text-muted)]">
                                 {ASSET_CLASS_LABEL[opp.assetClass]}
                               </span>
-                            )}
+                            ) : null}
                             {inPortfolio && (
                               <span className="rounded bg-[var(--brand-accent-soft)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--brand-accent)]">
                                 En cartera
@@ -279,18 +305,43 @@ export function OpportunityTable({
                     </td>
 
                     <td className="px-3 py-3.5 text-right font-mono text-[13px] font-medium text-[var(--text-primary)]">
-                      {fmtAssetPx(opp.currentPrice)}
+                      {isArs && cedearPxArs !== null ? (
+                        <div>
+                          <div>{formatArs(cedearPxArs)}</div>
+                          <div className="text-[10px] font-normal text-[var(--text-muted)]">
+                            US$ {opp.currentPrice.toFixed(2)}
+                          </div>
+                        </div>
+                      ) : (
+                        fmtAssetPx(opp.currentPrice)
+                      )}
                     </td>
 
                     {!isSimple && (
                       <td className="px-3 py-3.5 font-mono text-xs text-[var(--text-secondary)]">
-                        <span className="font-medium text-[var(--text-primary)]">
-                          {fmtAssetPx(opp.targetBuyPrice)}
-                        </span>
-                        {opp.distanceToTargetPct < -0.5 && (
-                          <span className="ml-1.5 text-[11px] text-[var(--text-muted)]">
-                            ({opp.distanceToTargetPct.toFixed(1)}%)
-                          </span>
+                        {isArs && cedearTargetArs !== null ? (
+                          <div>
+                            <div className="font-medium text-[var(--text-primary)]">
+                              {formatArs(cedearTargetArs)}
+                            </div>
+                            <div className="text-[10px] text-[var(--text-muted)]">
+                              US$ {opp.targetBuyPrice.toFixed(2)}
+                              {opp.distanceToTargetPct < -0.5
+                                ? ` (${opp.distanceToTargetPct.toFixed(1)}%)`
+                                : ""}
+                            </div>
+                          </div>
+                        ) : (
+                          <>
+                            <span className="font-medium text-[var(--text-primary)]">
+                              {fmtAssetPx(opp.targetBuyPrice)}
+                            </span>
+                            {opp.distanceToTargetPct < -0.5 && (
+                              <span className="ml-1.5 text-[11px] text-[var(--text-muted)]">
+                                ({opp.distanceToTargetPct.toFixed(1)}%)
+                              </span>
+                            )}
+                          </>
                         )}
                       </td>
                     )}
@@ -355,6 +406,8 @@ interface OpportunityInspectorCardProps {
   portfolio: PaperPortfolioState;
   loading: boolean;
   experienceLevel?: ExperienceLevel;
+  currencyMode?: CurrencyMode;
+  argMacro?: ArgentinaMacroData | null;
   onBuyAsset: (opp: AssetOpportunityAnalysis) => Promise<void>;
   onSellPosition: (positionId: string, sellPct: number) => Promise<void>;
   onViewChart: (params: {
@@ -371,6 +424,8 @@ export function OpportunityInspectorCard({
   portfolio,
   loading,
   experienceLevel = "INTERMEDIATE",
+  currencyMode = "USD",
+  argMacro = null,
   onBuyAsset,
   onSellPosition,
   onViewChart,
@@ -378,6 +433,8 @@ export function OpportunityInspectorCard({
   const [busy, setBusy] = useState(false);
   const isSimple = experienceLevel === "BEGINNER";
   const isPro = experienceLevel === "PRO";
+  const isArs = currencyMode === "ARS" && argMacro !== null;
+  const ccl = argMacro?.live.ccl ?? 0;
 
   if (loading && !opp) {
     return (
@@ -453,22 +510,47 @@ export function OpportunityInspectorCard({
         </span>
       </div>
 
-      {/* Big Current Price */}
-      <div className="mt-4 flex items-baseline justify-between gap-2">
-        <span className="font-mono text-3xl font-semibold tracking-tight tabular-nums text-[var(--text-primary)]">
-          {fmtAssetPx(opp.currentPrice)}
-        </span>
-        {!isSimple &&
-          (opp.distanceToTargetPct < -0.5 ? (
-            <span className="font-mono text-xs text-[var(--text-muted)]">
-              Obj. {fmtAssetPx(opp.targetBuyPrice)} ({opp.distanceToTargetPct.toFixed(1)}%)
-            </span>
-          ) : (
-            <span className="text-xs font-medium text-[var(--positive)]">
-              En zona buscada
-            </span>
-          ))}
-      </div>
+      {/* Big Current Price (CEDEAR ARS when Argentina mode is active) */}
+      {(() => {
+        const cedear = isArs ? getCedearSpec(opp.symbol) : null;
+        const pxArs = cedear && ccl > 0 ? computeCedearPriceArs(opp.currentPrice, ccl, cedear.ratio) : null;
+        const targetArs = cedear && ccl > 0 ? computeCedearPriceArs(opp.targetBuyPrice, ccl, cedear.ratio) : null;
+
+        return (
+          <div className="mt-4">
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="font-mono text-3xl font-semibold tracking-tight tabular-nums text-[var(--text-primary)]">
+                {pxArs !== null ? formatArs(pxArs) : fmtAssetPx(opp.currentPrice)}
+              </span>
+              {!isSimple &&
+                (opp.distanceToTargetPct < -0.5 ? (
+                  <span className="font-mono text-xs text-[var(--text-muted)]">
+                    Obj. {targetArs !== null ? formatArs(targetArs) : fmtAssetPx(opp.targetBuyPrice)} (
+                    {opp.distanceToTargetPct.toFixed(1)}%)
+                  </span>
+                ) : (
+                  <span className="text-xs font-medium text-[var(--positive)]">
+                    En zona buscada
+                  </span>
+                ))}
+            </div>
+            {isArs && (
+              <div className="mt-1 flex flex-wrap items-center gap-2 font-mono text-[11px] text-[var(--text-muted)]">
+                <span>US$ {opp.currentPrice.toFixed(2)} en EE.UU.</span>
+                {cedear ? (
+                  <span className="rounded bg-[var(--brand-accent-soft)] px-1.5 py-0.5 font-sans text-[10px] font-medium text-[var(--brand-accent)]">
+                    {cedear.isProxy
+                      ? `${cedear.proxyNote} (${cedear.ratio}:1)`
+                      : `CEDEAR ${cedear.bymaTicker} · Ratio ${cedear.ratio}:1`}
+                  </span>
+                ) : (
+                  <span className="font-sans text-[10px]">No cotiza como CEDEAR en BYMA</span>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Clean Price Thermometer — shown in Intermedio & Pro */}
       {!isSimple && (

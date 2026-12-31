@@ -19,6 +19,12 @@ import { PortfolioBuilderModal } from "@/components/PortfolioBuilderModal";
 import { PortfoliosHubPanel } from "@/components/PortfoliosHubPanel";
 import { SignalRadarPanel } from "@/components/SignalRadarPanel";
 import { BacktestRunResult } from "@/lib/backtest/types";
+import {
+  ArgentinaMacroData,
+  CURRENCY_STORAGE_KEY,
+  CurrencyMode,
+  isValidCurrencyMode,
+} from "@/lib/argentina/cedears";
 import type {
   PaperPortfolioState,
   PortfoliosLeaderboardResponse,
@@ -47,6 +53,9 @@ export function BacktestStudioClient() {
   const [searchQuery, setSearchQuery] = useState("");
   const [isDark, setIsDark] = useState(false);
   const [experienceLevel, setExperienceLevel] = useState<ExperienceLevel>("INTERMEDIATE");
+  const [currencyMode, setCurrencyMode] = useState<CurrencyMode>("USD");
+  const [argMacro, setArgMacro] = useState<ArgentinaMacroData | null>(null);
+  const macroFetchedRef = React.useRef(false);
   const [backfillingAnnual, setBackfillingAnnual] = useState(false);
   const [focusYear, setFocusYear] = useState<number | null>(null);
   const backfillTriggeredRef = React.useRef(false);
@@ -82,6 +91,36 @@ export function BacktestStudioClient() {
       if (isValidExperienceLevel(saved)) {
         setExperienceLevel(saved);
       }
+      const savedCur = localStorage.getItem(CURRENCY_STORAGE_KEY);
+      if (isValidCurrencyMode(savedCur)) {
+        setCurrencyMode(savedCur);
+      }
+    } catch {
+      // ignore storage failure
+    }
+  }, []);
+
+  useEffect(() => {
+    if (currencyMode !== "ARS" || macroFetchedRef.current) return;
+    macroFetchedRef.current = true;
+    fetch("/api/argentina/macro")
+      .then(async (r) => {
+        if (r.ok) {
+          const data = (await r.json()) as ArgentinaMacroData;
+          setArgMacro(data);
+        } else {
+          macroFetchedRef.current = false;
+        }
+      })
+      .catch(() => {
+        macroFetchedRef.current = false;
+      });
+  }, [currencyMode]);
+
+  const handleChangeCurrency = useCallback((next: CurrencyMode) => {
+    setCurrencyMode(next);
+    try {
+      localStorage.setItem(CURRENCY_STORAGE_KEY, next);
     } catch {
       // ignore storage failure
     }
@@ -603,6 +642,35 @@ export function BacktestStudioClient() {
             <div
               className="hidden items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-0.5 sm:flex"
               role="group"
+              aria-label="Moneda"
+            >
+              {(["USD", "ARS"] as const).map((cur) => {
+                const active = currencyMode === cur;
+                return (
+                  <button
+                    key={cur}
+                    type="button"
+                    title={
+                      cur === "ARS"
+                        ? "Modo Argentina: CEDEARs en pesos, inflación INDEC y Dólar CCL"
+                        : "Modo Dólares (USD)"
+                    }
+                    onClick={() => handleChangeCurrency(cur)}
+                    className={`rounded-md px-2 py-1 font-mono text-[11px] font-semibold transition ${
+                      active
+                        ? "bg-[var(--bg-card)] text-[var(--text-primary)] shadow-sm"
+                        : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    {cur === "ARS" ? "AR$ ARS" : "USD"}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div
+              className="hidden items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-0.5 sm:flex"
+              role="group"
               aria-label="Nivel de detalle"
             >
               {EXPERIENCE_LEVELS.map((lvl) => {
@@ -685,27 +753,73 @@ export function BacktestStudioClient() {
               Mercado
             </NavTab>
           )}
-          <div className="ml-auto flex shrink-0 items-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-0.5 sm:hidden">
-            {EXPERIENCE_LEVELS.map((lvl) => {
-              const active = experienceLevel === lvl.id;
-              return (
-                <button
-                  key={lvl.id}
-                  type="button"
-                  onClick={() => handleChangeExperience(lvl.id)}
-                  className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
-                    active
-                      ? "bg-[var(--bg-card)] text-[var(--text-primary)] shadow-sm"
-                      : "text-[var(--text-muted)]"
-                  }`}
-                >
-                  {lvl.id === "BEGINNER" ? "Simple" : lvl.id === "INTERMEDIATE" ? "Med" : "Pro"}
-                </button>
-              );
-            })}
+          <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:hidden">
+            <button
+              type="button"
+              onClick={() => handleChangeCurrency(currencyMode === "ARS" ? "USD" : "ARS")}
+              className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--text-primary)]"
+            >
+              {currencyMode === "ARS" ? "ARS" : "USD"}
+            </button>
+            <div className="flex items-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-0.5">
+              {EXPERIENCE_LEVELS.map((lvl) => {
+                const active = experienceLevel === lvl.id;
+                return (
+                  <button
+                    key={lvl.id}
+                    type="button"
+                    onClick={() => handleChangeExperience(lvl.id)}
+                    className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                      active
+                        ? "bg-[var(--bg-card)] text-[var(--text-primary)] shadow-sm"
+                        : "text-[var(--text-muted)]"
+                    }`}
+                  >
+                    {lvl.id === "BEGINNER" ? "Simple" : lvl.id === "INTERMEDIATE" ? "Med" : "Pro"}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
       </header>
+
+      {/* Slim Live Argentina Macro Bar when ARS (CEDEARs) mode is active */}
+      {currencyMode === "ARS" && (
+        <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)]">
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-6 gap-y-1 px-4 py-2 text-[11px] lg:px-8">
+            <span className="font-medium text-[var(--text-primary)]">
+              Modo Argentina (CEDEARs en Pesos) · Precios convertidos con paridad BYMA y Dólar CCL real
+            </span>
+            {argMacro ? (
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-0.5 font-mono text-[11px] tabular-nums text-[var(--text-secondary)]">
+                <span>
+                  CCL:{" "}
+                  <strong className="text-[var(--text-primary)]">
+                    ${argMacro.live.ccl.toLocaleString("es-AR", { maximumFractionDigits: 0 })}
+                  </strong>
+                </span>
+                <span>
+                  MEP:{" "}
+                  <strong className="text-[var(--text-primary)]">
+                    ${argMacro.live.mep.toLocaleString("es-AR", { maximumFractionDigits: 0 })}
+                  </strong>
+                </span>
+                {argMacro.annualMacro[2026] && (
+                  <span>
+                    Inflación 2026:{" "}
+                    <strong className="text-[var(--warning)]">
+                      +{argMacro.annualMacro[2026].inflationPct.toFixed(1)}%
+                    </strong>
+                  </span>
+                )}
+              </div>
+            ) : (
+              <span className="text-[var(--text-muted)]">Cargando CCL e inflación INDEC…</span>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Subtle Toast Notifications */}
       {(toast || error) && (
@@ -744,6 +858,8 @@ export function BacktestStudioClient() {
             rebalancing={rebalancingAll}
             backfillingAnnual={backfillingAnnual}
             experienceLevel={experienceLevel}
+            currencyMode={currencyMode}
+            argMacro={argMacro}
             onSelectPortfolio={handleSelectPortfolio}
             onOpenBuilder={() => setShowBuilderModal(true)}
             onOpenDividends={() => setView("DIVIDENDS")}
@@ -755,6 +871,8 @@ export function BacktestStudioClient() {
         {view === "DIVIDENDS" && (
           <DividendCalculatorPanel
             experienceLevel={experienceLevel}
+            currencyMode={currencyMode}
+            argMacro={argMacro}
             onCreated={handlePortfolioCreated}
           />
         )}
@@ -765,6 +883,8 @@ export function BacktestStudioClient() {
             allPortfolios={leaderboard?.portfolios ?? []}
             syncing={syncing}
             experienceLevel={experienceLevel}
+            currencyMode={currencyMode}
+            argMacro={argMacro}
             onSyncNow={() => syncPortfolio(true, selectedAccountId)}
             onSelectPortfolio={handleSelectPortfolio}
             onBackToHub={() => {
@@ -795,6 +915,8 @@ export function BacktestStudioClient() {
       <PortfolioBuilderModal
         open={showBuilderModal}
         experienceLevel={experienceLevel}
+        currencyMode={currencyMode}
+        argMacro={argMacro}
         onClose={() => setShowBuilderModal(false)}
         onCreated={handlePortfolioCreated}
         onOpenDividendCalculator={() => {

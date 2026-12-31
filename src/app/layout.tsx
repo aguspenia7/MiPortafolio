@@ -17,9 +17,9 @@ const ibmPlexMono = IBM_Plex_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "QuantRadar — Armador de Carteras, Oportunidades & Simulación",
+  title: "QuantRadar — El mayor rendimiento de tu plata",
   description:
-    "Armá tu cartera según tus preferencias (acciones, bonos, ETFs, oro y cripto). Estudiamos soportes, resistencias, patrones históricos y estrategias de inversores profesionales para comprar solo en oportunidades reales.",
+    "Cuidamos tu plata y buscamos el mayor rendimiento posible en cada cartera. Invertí en dólares o desde Argentina con CEDEARs en pesos, superando la inflación con oportunidades reales.",
 };
 
 const themeInitScript = `

@@ -3,6 +3,12 @@
 import React, { useMemo, useState } from "react";
 import { Check, Loader2, Play, Plus, X } from "lucide-react";
 import {
+  ArgentinaMacroData,
+  CurrencyMode,
+  formatArs,
+  getCedearSpec,
+} from "@/lib/argentina/cedears";
+import {
   INVESTOR_STRATEGY_LIST,
   InvestorStrategyId,
   PORTFOLIO_THEMES,
@@ -17,6 +23,8 @@ import { AssetLogo } from "./AssetLogo";
 interface PortfolioBuilderModalProps {
   open: boolean;
   experienceLevel?: ExperienceLevel;
+  currencyMode?: CurrencyMode;
+  argMacro?: ArgentinaMacroData | null;
   onClose: () => void;
   onOpenDividendCalculator?: () => void;
   onCreated: (payload: {
@@ -32,11 +40,15 @@ const RISK_ORDER: RiskProfile[] = ["CONSERVADOR", "MODERADO", "AGRESIVO"];
 export function PortfolioBuilderModal({
   open,
   experienceLevel = "INTERMEDIATE",
+  currencyMode = "USD",
+  argMacro = null,
   onClose,
   onOpenDividendCalculator,
   onCreated,
 }: PortfolioBuilderModalProps) {
   const isSimple = experienceLevel === "BEGINNER";
+  const isArs = currencyMode === "ARS" && argMacro !== null;
+  const ccl = argMacro?.live.ccl ?? 0;
   const [selectedThemes, setSelectedThemes] = useState<string[]>(["bonds", "dividends"]);
   const [symbols, setSymbols] = useState<string[]>([
     "SHY",
@@ -398,22 +410,30 @@ export function PortfolioBuilderModal({
                     Elegí una temática arriba o agregá tickers manualmente.
                   </span>
                 ) : (
-                  symbols.map((sym) => (
-                    <span
-                      key={sym}
-                      className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-card)] py-0.5 pl-1 pr-2 font-mono text-[11px] text-[var(--text-primary)]"
-                    >
-                      <AssetLogo symbol={sym} size="xs" />
-                      {sym}
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveSymbol(sym)}
-                        className="text-[var(--text-muted)] hover:text-[var(--negative)]"
+                  symbols.map((sym) => {
+                    const cedear = isArs ? getCedearSpec(sym) : null;
+                    return (
+                      <span
+                        key={sym}
+                        className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-card)] py-0.5 pl-1 pr-2 font-mono text-[11px] text-[var(--text-primary)]"
                       >
-                        <X className="h-3 w-3" />
-                      </button>
-                    </span>
-                  ))
+                        <AssetLogo symbol={sym} size="xs" />
+                        <span>{sym}</span>
+                        {cedear && (
+                          <span className="text-[9.5px] text-[var(--text-muted)]">
+                            {cedear.ratio}:1
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveSymbol(sym)}
+                          className="text-[var(--text-muted)] hover:text-[var(--negative)]"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </span>
+                    );
+                  })
                 )}
               </div>
 
@@ -475,6 +495,11 @@ export function PortfolioBuilderModal({
                   onChange={(e) => setInitialBalance(Number(e.target.value))}
                   className="h-10 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 font-mono text-xs text-[var(--text-primary)] outline-none focus:border-[var(--border-strong)]"
                 />
+                {isArs && ccl > 0 && (
+                  <span className="mt-1 block font-mono text-[10px] text-[var(--text-muted)]">
+                    ≈ {formatArs((Number(initialBalance) || 0) * ccl)} al CCL
+                  </span>
+                )}
               </label>
             </div>
 

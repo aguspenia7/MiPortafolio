@@ -8,6 +8,12 @@ import {
   RefreshCw,
   Trash2,
 } from "lucide-react";
+import {
+  ArgentinaMacroData,
+  CurrencyMode,
+  formatArs,
+  isPortfolioCedearFriendly,
+} from "@/lib/argentina/cedears";
 import type {
   PortfolioLeaderboardCard,
   PortfoliosLeaderboardResponse,
@@ -27,6 +33,8 @@ interface PortfoliosHubPanelProps {
   rebalancing: boolean;
   backfillingAnnual?: boolean;
   experienceLevel?: ExperienceLevel;
+  currencyMode?: CurrencyMode;
+  argMacro?: ArgentinaMacroData | null;
   onSelectPortfolio: (accountId: string, opts?: { openHistoryYear?: number }) => void;
   onOpenBuilder: () => void;
   onOpenDividends?: () => void;
@@ -36,6 +44,7 @@ interface PortfoliosHubPanelProps {
 
 type HubTab =
   | "ALL"
+  | "CEDEARS"
   | "CONSERVATIVE"
   | "QUALITY"
   | "GROWTH"
@@ -95,6 +104,8 @@ export function PortfoliosHubPanel({
   rebalancing,
   backfillingAnnual = false,
   experienceLevel = "INTERMEDIATE",
+  currencyMode = "USD",
+  argMacro = null,
   onSelectPortfolio,
   onOpenBuilder,
   onOpenDividends,
@@ -104,6 +115,7 @@ export function PortfoliosHubPanel({
   const [tab, setTab] = useState<HubTab>("ALL");
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const isSimple = experienceLevel === "BEGINNER";
+  const isArs = currencyMode === "ARS" && argMacro !== null;
 
   React.useEffect(() => {
     if (isSimple && tab === "HISTORY") setTab("ALL");
@@ -133,6 +145,9 @@ export function PortfoliosHubPanel({
     );
   };
 
+  const cedearsList = portfolios.filter(
+    (p) => (p.category === "CEDEARS" || isPortfolioCedearFriendly(p.symbols)) && matchesSearch(p),
+  );
   const conservativeList = portfolios.filter(
     (p) => (p.riskProfile === "CONSERVADOR" || p.category === "BONDS") && matchesSearch(p),
   );
@@ -157,15 +172,17 @@ export function PortfoliosHubPanel({
   const allFiltered = portfolios.filter(matchesSearch);
 
   const visibleList: PortfolioLeaderboardCard[] =
-    tab === "CONSERVATIVE"
-      ? conservativeList
-      : tab === "QUALITY"
-        ? qualityList
-        : tab === "GROWTH"
-          ? growthList
-          : tab === "CUSTOM"
-            ? customs
-            : allFiltered;
+    tab === "CEDEARS"
+      ? cedearsList
+      : tab === "CONSERVATIVE"
+        ? conservativeList
+        : tab === "QUALITY"
+          ? qualityList
+          : tab === "GROWTH"
+            ? growthList
+            : tab === "CUSTOM"
+              ? customs
+              : allFiltered;
 
   const handleDelete = async (e: React.MouseEvent, id: string, name: string) => {
     e.stopPropagation();
@@ -184,15 +201,17 @@ export function PortfoliosHubPanel({
       <section className="flex flex-col justify-between gap-6 border-b border-[var(--border-subtle)] pb-8 lg:flex-row lg:items-end">
         <div className="max-w-2xl">
           <p className="text-xs font-medium text-[var(--text-muted)]">
-            Estudio de Carteras &amp; Oportunidades
+            QuantRadar · Cuidamos tu plata
           </p>
           <h1 className="mt-2 text-2xl font-bold tracking-tight text-[var(--text-primary)] sm:text-3xl">
-            Armá tu cartera según tu perfil. Comprá solo cuando hay precio.
+            Buscamos el mayor rendimiento de tu plata.
           </h1>
           <p className="mt-2.5 text-sm leading-relaxed text-[var(--text-secondary)]">
-            {isSimple
-              ? "Elegí una cartera según tu riesgo y mirá cuánto habría ganado siguiendo nuestras compras recomendadas. Siempre cuidamos parte de tu dinero en efectivo."
-              : "Analizamos acciones, bonos del Tesoro, ETFs, oro y cripto con soportes, resistencias y estrategias de inversores profesionales (Buffett, Minervini, Dalio y Antonacci). Siempre conservamos liquidez esperando el punto exacto."}
+            {isArs
+              ? "Invertí desde Argentina con CEDEARs en pesos, protegiéndote del dólar, ganándole a la inflación y maximizando tu rendimiento real en dólares."
+              : isSimple
+                ? "Elegí una cartera según tu riesgo y mirá cuánto habría ganado siguiendo nuestras compras recomendadas. Siempre cuidamos parte de tu dinero en efectivo."
+                : "Estudiamos cada empresa, bono y ETF para comprar en oportunidades reales, cuidar tu capital y generar el mayor retorno posible en cada cartera."}
           </p>
         </div>
 
@@ -237,6 +256,9 @@ export function PortfoliosHubPanel({
         <div className="flex items-center gap-5 overflow-x-auto border-b border-[var(--border-subtle)] pb-px">
           <TabLink active={tab === "ALL"} onClick={() => setTab("ALL")}>
             Todas ({allFiltered.length})
+          </TabLink>
+          <TabLink active={tab === "CEDEARS"} onClick={() => setTab("CEDEARS")}>
+            CEDEARs Argentina ({cedearsList.length})
           </TabLink>
           <TabLink active={tab === "CONSERVATIVE"} onClick={() => setTab("CONSERVATIVE")}>
             Conservadoras &amp; Bonos
@@ -413,24 +435,64 @@ export function PortfoliosHubPanel({
                   </p>
 
                   {/* Hero return + sparkline */}
-                  <div className="mt-5 flex items-end justify-between gap-3">
-                    <div>
-                      <div className="font-mono text-2xl font-semibold tracking-tight tabular-nums text-[var(--text-primary)]">
-                        {fmtUsd(p.summary.equityUsd)}
-                      </div>
-                      <div
-                        className={`mt-0.5 font-mono text-xs font-medium tabular-nums ${
-                          isUp ? "text-[var(--positive)]" : "text-[var(--negative)]"
-                        }`}
-                      >
-                        {isUp ? "+" : ""}
-                        {p.summary.totalReturnPct.toFixed(2)}% en {p.cycleYear}
-                        {p.cycleYear < 2027 ? " (desde 01/01)" : " (en vivo)"}
-                      </div>
-                    </div>
+                  {(() => {
+                    const ccl = isArs && argMacro ? argMacro.live.ccl : 1;
+                    const yrMacro = isArs && argMacro ? argMacro.annualMacro[p.cycleYear] : null;
+                    const arsFactor = (1 + p.summary.totalReturnPct / 100) * (yrMacro ? 1 + yrMacro.cclChangePct / 100 : 1);
+                    const arsRetPct = (arsFactor - 1) * 100;
+                    const realVsInf = yrMacro ? (arsFactor / (1 + yrMacro.inflationPct / 100) - 1) * 100 : null;
+                    const cedearOk = isPortfolioCedearFriendly(p.symbols);
 
-                    <MiniSparkline values={p.sparkline} positive={isUp} />
-                  </div>
+                    return (
+                      <div className="mt-5 flex items-end justify-between gap-3">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <div className="font-mono text-2xl font-semibold tracking-tight tabular-nums text-[var(--text-primary)]">
+                              {isArs ? formatArs(p.summary.equityUsd * ccl) : fmtUsd(p.summary.equityUsd)}
+                            </div>
+                            {isArs && cedearOk && (
+                              <span className="rounded bg-[var(--brand-accent-soft)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--brand-accent)]">
+                                CEDEARs
+                              </span>
+                            )}
+                          </div>
+                          {isArs ? (
+                            <div className="mt-0.5 space-y-0.5 font-mono text-[11px] tabular-nums">
+                              <div className={arsRetPct >= 0 ? "font-medium text-[var(--positive)]" : "font-medium text-[var(--negative)]"}>
+                                {arsRetPct >= 0 ? "+" : ""}
+                                {arsRetPct.toFixed(1)}% en pesos ·{" "}
+                                <span className={isUp ? "text-[var(--positive)]" : "text-[var(--negative)]"}>
+                                  {isUp ? "+" : ""}
+                                  {p.summary.totalReturnPct.toFixed(1)}% USD
+                                </span>
+                              </div>
+                              {realVsInf !== null && (
+                                <div className="text-[10.5px] text-[var(--text-muted)]">
+                                  vs Inflación:{" "}
+                                  <span className={realVsInf >= 0 ? "font-medium text-[var(--positive)]" : "font-medium text-[var(--negative)]"}>
+                                    {realVsInf >= 0 ? "+" : ""}
+                                    {realVsInf.toFixed(1)}% real
+                                  </span>
+                                </div>
+                              )}
+                            </div>
+                          ) : (
+                            <div
+                              className={`mt-0.5 font-mono text-xs font-medium tabular-nums ${
+                                isUp ? "text-[var(--positive)]" : "text-[var(--negative)]"
+                              }`}
+                            >
+                              {isUp ? "+" : ""}
+                              {p.summary.totalReturnPct.toFixed(2)}% en {p.cycleYear}
+                              {p.cycleYear < 2027 ? " (desde 01/01)" : " (en vivo)"}
+                            </div>
+                          )}
+                        </div>
+
+                        <MiniSparkline values={p.sparkline} positive={isArs ? arsRetPct >= 0 : isUp} />
+                      </div>
+                    );
+                  })()}
 
                   {/* Thin minimalist liquidity bar */}
                   <div className="mt-5">
@@ -467,6 +529,10 @@ export function PortfoliosHubPanel({
                         {p.annualSnapshots.slice(0, 3).map((snap) => {
                           const win = snap.returnPct >= 0;
                           const isCurrentYtd = snap.year === cycle.year && cycle.year < 2027;
+                          const m = isArs && argMacro ? argMacro.annualMacro[snap.year] : null;
+                          const arsFactor = (1 + snap.returnPct / 100) * (m ? 1 + m.cclChangePct / 100 : 1);
+                          const arsPct = (arsFactor - 1) * 100;
+                          const vsInf = m ? (arsFactor / (1 + m.inflationPct / 100) - 1) * 100 : null;
                           return (
                             <button
                               key={snap.year}
@@ -481,17 +547,40 @@ export function PortfoliosHubPanel({
                               <span className="font-sans text-[10px] text-[var(--text-muted)]">
                                 {isCurrentYtd ? `${snap.year} YTD` : snap.year}
                               </span>
-                              <span className="font-semibold leading-tight text-[var(--text-primary)]">
-                                {fmtUsd(snap.endEquity).replace(".00", "")}
-                              </span>
-                              <span
-                                className={`text-[10px] font-medium ${
-                                  win ? "text-[var(--positive)]" : "text-[var(--negative)]"
-                                }`}
-                              >
-                                {win ? "+" : ""}
-                                {snap.returnPct.toFixed(1)}%
-                              </span>
+                              {isArs && m ? (
+                                <>
+                                  <span
+                                    className={`font-semibold leading-tight ${
+                                      arsPct >= 0 ? "text-[var(--positive)]" : "text-[var(--negative)]"
+                                    }`}
+                                  >
+                                    {arsPct >= 0 ? "+" : ""}
+                                    {arsPct.toFixed(0)}% AR$
+                                  </span>
+                                  <span
+                                    className={`text-[9.5px] font-medium ${
+                                      (vsInf ?? 0) >= 0 ? "text-[var(--positive)]" : "text-[var(--negative)]"
+                                    }`}
+                                  >
+                                    {(vsInf ?? 0) >= 0 ? "+" : ""}
+                                    {(vsInf ?? 0).toFixed(0)}% real
+                                  </span>
+                                </>
+                              ) : (
+                                <>
+                                  <span className="font-semibold leading-tight text-[var(--text-primary)]">
+                                    {fmtUsd(snap.endEquity).replace(".00", "")}
+                                  </span>
+                                  <span
+                                    className={`text-[10px] font-medium ${
+                                      win ? "text-[var(--positive)]" : "text-[var(--negative)]"
+                                    }`}
+                                  >
+                                    {win ? "+" : ""}
+                                    {snap.returnPct.toFixed(1)}%
+                                  </span>
+                                </>
+                              )}
                             </button>
                           );
                         })}

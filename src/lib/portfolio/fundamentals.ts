@@ -575,6 +575,66 @@ const KNOWN_PROFILES: Record<string, Omit<AssetFundamentalProfile, "symbol">> = 
     capabilitySummary:
       "Red global de pagos digitales con márgenes excepcionales que crece junto al consumo y la inflación mundial.",
   },
+  MELI: {
+    companyName: "Mercado Libre",
+    sector: "E-Commerce & Fintech LATAM",
+    assetClass: "STOCK",
+    qualityTier: "A+",
+    qualityBonus: 11,
+    idealDipMinPct: 12,
+    idealDipMaxPct: 28,
+    dividendYieldPct: 0,
+    dividendGrowth5yPct: 0,
+    payoutFrequency: "NINGUNO",
+    investorRole: "Compounder líder de América Latina",
+    growthDrivers: [
+      "Ecosistema dominante entre marketplace, logística propia y Mercado Pago",
+      "Fuerte expansión crediticia y publicitaria en Brasil, México y Argentina",
+    ],
+    keyRisk: "Riesgo macro/cambiario latinoamericano y volatilidad trimestral en crédito.",
+    capabilitySummary:
+      "La mayor empresa tecnológica de América Latina. Combina comercio electrónico, logística y fintech con enorme potencial de largo plazo.",
+  },
+  GLD: {
+    companyName: "SPDR Gold Trust (ETF Oro)",
+    sector: "Refugio & Metales",
+    assetClass: "ETF",
+    qualityTier: "A+",
+    qualityBonus: 9,
+    idealDipMinPct: 5,
+    idealDipMaxPct: 14,
+    dividendYieldPct: 0,
+    dividendGrowth5yPct: 0,
+    payoutFrequency: "NINGUNO",
+    investorRole: "Refugio patrimonial vía CEDEAR",
+    growthDrivers: [
+      "Replica oro físico de forma líquida y operable en pesos vía CEDEAR",
+      "Cobertura histórica frente a inflación, crisis geopolíticas y emisión monetaria",
+    ],
+    keyRisk: "No paga dividendos y sufre presión cuando suben fuerte las tasas reales.",
+    capabilitySummary:
+      "ETF respaldado en oro físico ideal para proteger valor a largo plazo, disponible en Argentina como CEDEAR GLD (ratio 50:1).",
+  },
+  IBIT: {
+    companyName: "iShares Bitcoin Trust (ETF)",
+    sector: "Cripto Activos",
+    assetClass: "ETF",
+    qualityTier: "A+",
+    qualityBonus: 8,
+    idealDipMinPct: 14,
+    idealDipMaxPct: 32,
+    dividendYieldPct: 0,
+    dividendGrowth5yPct: 0,
+    payoutFrequency: "NINGUNO",
+    investorRole: "Bitcoin institucional vía CEDEAR",
+    growthDrivers: [
+      "Acceso regulado a Bitcoin spot respaldado por BlackRock",
+      "Operable directamente desde brokers argentinos en pesos vía CEDEAR",
+    ],
+    keyRisk: "Alta volatilidad y caídas cíclicas profundas del mercado cripto.",
+    capabilitySummary:
+      "ETF spot de Bitcoin gestionado por BlackRock, ideal para dolarizar y sumar exposición cripto vía CEDEAR IBIT (ratio 10:1).",
+  },
 
   // --- Dividendos & Renta Pasiva ---
   O: {

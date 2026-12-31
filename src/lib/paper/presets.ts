@@ -11,6 +11,7 @@ export type PortfolioCategory =
   | "GOLD"
   | "CRYPTO"
   | "COMMODITIES"
+  | "CEDEARS"
   | "CUSTOM";
 
 export type RiskProfile = "CONSERVADOR" | "MODERADO" | "AGRESIVO";
@@ -90,6 +91,7 @@ export const EQUITY_ETFS = new Set<string>([
   "VTI",
   "GLD",
   "SLV",
+  "IBIT",
   "VYM",
   "VIG",
   "JEPI",
@@ -246,6 +248,11 @@ export const CATEGORY_META: Record<
     badgeClass: "border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-secondary)]",
     dotClass: "bg-[#b45309] dark:bg-[#d4a359]",
   },
+  CEDEARS: {
+    label: "CEDEARs Argentina",
+    badgeClass: "border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-secondary)]",
+    dotClass: "bg-[#0ea5e9] dark:bg-[#38bdf8]",
+  },
   CUSTOM: {
     label: "Personalizada",
     badgeClass: "border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-secondary)]",
@@ -333,6 +340,16 @@ export const PORTFOLIO_THEMES: PortfolioThemeDef[] = [
     badgeClass: "border-emerald-500/35 bg-emerald-500/10 text-emerald-200",
   },
   {
+    id: "cedears_arg",
+    label: "CEDEARs Argentina (BYMA)",
+    shortDesc: "Activos 100% operables en pesos desde Argentina atados al Dólar CCL.",
+    category: "CEDEARS",
+    suggestedRisk: "MODERADO",
+    suggestedStrategy: "BUFFETT_VALUE",
+    symbols: ["SPY", "QQQ", "AAPL", "MSFT", "GOOGL", "AMZN", "NVDA", "KO", "MELI", "GLD"],
+    badgeClass: "border-sky-500/35 bg-sky-500/10 text-sky-200",
+  },
+  {
     id: "sp500",
     label: "S&P 500 & Índices USA",
     shortDesc: "Exposición core diversificada a índices accionarios estadounidenses.",
@@ -395,6 +412,40 @@ export const PORTFOLIO_THEMES: PortfolioThemeDef[] = [
 ];
 
 export const PRESET_PORTFOLIOS: PresetPortfolioDef[] = [
+  {
+    id: "preset-cedears-conservador",
+    name: "CEDEARs Argentina · Conservadora",
+    description:
+      "100% operable en pesos desde Argentina (SPY, KO, PG, JNJ, BRK-B, GLD, DIA). Busca cubrirte del dólar, ganarle a la inflación y sumar dividendos en USD.",
+    category: "CEDEARS",
+    riskProfile: "CONSERVADOR",
+    investorStrategy: "BUFFETT_VALUE",
+    minCashReservePct: 20,
+    symbols: ["SPY", "KO", "PG", "JNJ", "BRK-B", "GLD", "DIA"],
+    allowShorts: false,
+    maxLeverage: 1,
+    autoLeverage: false,
+    allocationPct: 16,
+    maxOpenPositions: 7,
+    initialBalance: 10000,
+  },
+  {
+    id: "preset-cedears-crecimiento",
+    name: "CEDEARs Argentina · Crecimiento Tech & IA",
+    description:
+      "100% operable en pesos vía BYMA (QQQ, MSFT, AAPL, GOOGL, AMZN, META, NVDA, MELI). Busca el mayor rendimiento real en dólares y pesos.",
+    category: "CEDEARS",
+    riskProfile: "MODERADO",
+    investorStrategy: "MINERVINI_TREND",
+    minCashReservePct: 15,
+    symbols: ["QQQ", "MSFT", "AAPL", "GOOGL", "AMZN", "META", "NVDA", "MELI"],
+    allowShorts: false,
+    maxLeverage: 1,
+    autoLeverage: false,
+    allocationPct: 16,
+    maxOpenPositions: 8,
+    initialBalance: 10000,
+  },
   {
     id: "preset-bonds",
     name: "Renta Fija & Bonos USA",

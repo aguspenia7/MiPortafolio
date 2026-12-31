@@ -22,6 +22,11 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import {
+  ArgentinaMacroData,
+  CurrencyMode,
+  formatArs,
+} from "@/lib/argentina/cedears";
 import type {
   PaperPortfolioState,
   PortfolioLeaderboardCard,
@@ -53,6 +58,8 @@ interface PaperPortfolioPanelProps {
   allPortfolios?: PortfolioLeaderboardCard[];
   syncing: boolean;
   experienceLevel?: ExperienceLevel;
+  currencyMode?: CurrencyMode;
+  argMacro?: ArgentinaMacroData | null;
   onSyncNow: () => Promise<void>;
   onSelectPortfolio?: (accountId: string) => void;
   onBackToHub?: () => void;
@@ -129,6 +136,8 @@ export function PaperPortfolioPanel({
   allPortfolios = [],
   syncing,
   experienceLevel = "INTERMEDIATE",
+  currencyMode = "USD",
+  argMacro = null,
   onSyncNow,
   onSelectPortfolio,
   onBackToHub,
@@ -156,6 +165,8 @@ export function PaperPortfolioPanel({
   const [annualReports, setAnnualReports] = useState<AnnualBacktestReport[]>([]);
   const [selectedSymbol, setSelectedSymbol] = useState<string | null>(null);
   const isSimple = experienceLevel === "BEGINNER";
+  const isArs = currencyMode === "ARS" && argMacro !== null;
+  const ccl = argMacro?.live.ccl ?? 0;
 
   useEffect(() => {
     if (isSimple && subTab === "SIMULATION") {
@@ -537,15 +548,20 @@ export function PaperPortfolioPanel({
 
               <div className="mt-2.5 flex flex-wrap items-baseline gap-3">
                 <span className="font-mono text-4xl font-semibold tracking-tight tabular-nums text-[var(--text-primary)]">
-                  {fmtUsd(summary.equityUsd)}
+                  {isArs ? formatArs(summary.equityUsd * ccl) : fmtUsd(summary.equityUsd)}
                 </span>
+                {isArs && (
+                  <span className="font-mono text-xs text-[var(--text-muted)] tabular-nums">
+                    ≈ {fmtUsd(summary.equityUsd)} USD
+                  </span>
+                )}
                 <span
                   className={`font-mono text-sm font-medium tabular-nums ${
                     liveIsUp ? "text-[var(--positive)]" : "text-[var(--negative)]"
                   }`}
                 >
                   {liveIsUp ? "↗ +" : "↘ "}
-                  {summary.totalReturnPct.toFixed(2)}% en {account.cycleYear}
+                  {summary.totalReturnPct.toFixed(2)}% USD en {account.cycleYear}
                   {account.cycleYear < 2027 ? " (desde 01/01)" : " (en vivo)"}
                 </span>
                 {simulation && (
@@ -566,7 +582,8 @@ export function PaperPortfolioPanel({
                 </div>
                 <p className="mt-2 text-xs text-[var(--text-secondary)]">
                   <strong className="font-mono font-medium text-[var(--text-primary)]">
-                    {cashPct.toFixed(0)}% en efectivo ({fmtUsd(summary.cashUsd)})
+                    {cashPct.toFixed(0)}% en efectivo (
+                    {isArs ? formatArs(summary.cashUsd * ccl) : fmtUsd(summary.cashUsd)})
                   </strong>{" "}
                   esperando oportunidades · {investedPct.toFixed(0)}% invertido · Piso mínimo{" "}
                   {account.minCashReservePct}%
@@ -785,6 +802,8 @@ export function PaperPortfolioPanel({
               selectedSymbol={activeOpp?.symbol ?? null}
               loading={studyLoading}
               experienceLevel={experienceLevel}
+              currencyMode={currencyMode}
+              argMacro={argMacro}
               onSelectSymbol={setSelectedSymbol}
               onUpdateSymbols={async (nextSymbols) => {
                 await onUpdateSettings({ symbols: nextSymbols });
@@ -800,6 +819,8 @@ export function PaperPortfolioPanel({
               portfolio={portfolio}
               loading={studyLoading}
               experienceLevel={experienceLevel}
+              currencyMode={currencyMode}
+              argMacro={argMacro}
               onBuyAsset={onBuyOpportunity}
               onSellPosition={handleClose}
               onViewChart={onViewChart}
@@ -815,6 +836,8 @@ export function PaperPortfolioPanel({
           selectedYear={selectedReplayYear}
           loading={studyLoading}
           experienceLevel={experienceLevel}
+          currencyMode={currencyMode}
+          argMacro={argMacro}
           onSelectYear={setSelectedReplayYear}
         />
       )}
@@ -825,6 +848,8 @@ export function PaperPortfolioPanel({
           simulation={simulation}
           years={simYears}
           loading={studyLoading}
+          currencyMode={currencyMode}
+          argMacro={argMacro}
           onChangeYears={(y) => setSimYears(y)}
           onRefresh={() => fetchStudy(account.id, simYears)}
         />

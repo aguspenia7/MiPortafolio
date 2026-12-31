@@ -14,6 +14,11 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import {
+  ArgentinaMacroData,
+  CurrencyMode,
+  computeArsPerformance,
+} from "@/lib/argentina/cedears";
 import type { AnnualBacktestReport } from "@/lib/portfolio/simulator";
 import type { ExperienceLevel } from "@/lib/ui/experience";
 import { AssetLogo } from "./AssetLogo";
@@ -23,6 +28,8 @@ interface PortfolioYearlyReplayViewProps {
   selectedYear: number | null;
   loading: boolean;
   experienceLevel?: ExperienceLevel;
+  currencyMode?: CurrencyMode;
+  argMacro?: ArgentinaMacroData | null;
   onSelectYear: (year: number) => void;
 }
 
@@ -56,11 +63,14 @@ export function PortfolioYearlyReplayView({
   selectedYear,
   loading,
   experienceLevel = "INTERMEDIATE",
+  currencyMode = "USD",
+  argMacro = null,
   onSelectYear,
 }: PortfolioYearlyReplayViewProps) {
   const [symbolFilter, setSymbolFilter] = useState<string>("ALL");
   const [outcomeFilter, setOutcomeFilter] = useState<TradeOutcomeFilter>("ALL");
   const isSimple = experienceLevel === "BEGINNER";
+  const isArs = currencyMode === "ARS" && argMacro !== null;
 
   const activeReport =
     reports.find((r) => r.year === selectedYear) ?? reports[0] ?? null;
@@ -203,6 +213,69 @@ export function PortfolioYearlyReplayView({
           );
         })}
       </div>
+
+      {/* Argentina Pesos vs Inflación vs Dólar CCL Banner when ARS mode is active */}
+      {isArs && argMacro && (() => {
+        const perf = computeArsPerformance({
+          usdReturnPct: sim.strategy.netReturnPct,
+          fromDate: sim.fromDate,
+          toDate: sim.toDate,
+          macro: argMacro,
+        });
+        return (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
+              <div className="text-[11px] font-medium text-[var(--text-muted)]">
+                Rendimiento en Pesos ({activeReport.year})
+              </div>
+              <div
+                className={`mt-1 font-mono text-2xl font-semibold tabular-nums ${
+                  perf.arsReturnPct >= 0 ? "text-[var(--positive)]" : "text-[var(--negative)]"
+                }`}
+              >
+                {perf.arsReturnPct >= 0 ? "+" : ""}
+                {perf.arsReturnPct.toFixed(1)}%
+              </div>
+              <div className="mt-0.5 font-mono text-[10.5px] text-[var(--text-secondary)]">
+                CCL {perf.cclChangePct >= 0 ? "+" : ""}
+                {perf.cclChangePct.toFixed(1)}% en el período
+              </div>
+            </div>
+            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
+              <div className="text-[11px] font-medium text-[var(--text-muted)]">
+                vs Inflación INDEC (+{perf.inflationPct.toFixed(1)}%)
+              </div>
+              <div
+                className={`mt-1 font-mono text-2xl font-semibold tabular-nums ${
+                  perf.realVsInflationPct >= 0 ? "text-[var(--positive)]" : "text-[var(--negative)]"
+                }`}
+              >
+                {perf.realVsInflationPct >= 0 ? "+" : ""}
+                {perf.realVsInflationPct.toFixed(1)}%
+              </div>
+              <div className="mt-0.5 text-[10.5px] text-[var(--text-secondary)]">
+                {perf.realVsInflationPct >= 0 ? "Ganaste real sobre la inflación" : "Quedó abajo de la inflación"}
+              </div>
+            </div>
+            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
+              <div className="text-[11px] font-medium text-[var(--text-muted)]">
+                Rendimiento Real en Dólares
+              </div>
+              <div
+                className={`mt-1 font-mono text-2xl font-semibold tabular-nums ${
+                  perf.usdReturnPct >= 0 ? "text-[var(--positive)]" : "text-[var(--negative)]"
+                }`}
+              >
+                {perf.usdReturnPct >= 0 ? "+" : ""}
+                {perf.usdReturnPct.toFixed(1)}% USD
+              </div>
+              <div className="mt-0.5 text-[10.5px] text-[var(--text-secondary)]">
+                Valuado al Dólar CCL real
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Zero Look-Ahead Verification Banner */}
       <div className="flex flex-wrap items-start gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-4 py-3 text-xs text-[var(--text-secondary)]">

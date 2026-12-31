@@ -35,6 +35,9 @@ const SYMBOL_DOMAINS: Record<string, string> = {
   PG: "pg.com",
   JPM: "jpmorganchase.com",
   V: "visa.com",
+  MELI: "mercadolibre.com",
+  GLD: "ssga.com",
+  IBIT: "ishares.com",
   // Income & Dividend Stocks
   O: "realtyincome.com",
   MAIN: "mainstcapital.com",
