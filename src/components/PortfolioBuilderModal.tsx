@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { Check, Loader2, Play, Plus, ShieldCheck, Sparkles, X } from "lucide-react";
+import { Check, Loader2, Play, Plus, X } from "lucide-react";
 import {
   INVESTOR_STRATEGY_LIST,
   InvestorStrategyId,
@@ -120,7 +120,7 @@ export function PortfolioBuilderModal({
     const clean = customTicker.trim().toUpperCase().replace(/[^A-Z0-9.-]/g, "");
     if (!clean) return;
     if (symbols.length >= 15) {
-      setError("Máximo 15 activos para mantener el estudio y simulación rápidos.");
+      setError("Máximo 15 activos por cartera.");
       return;
     }
     if (!symbols.includes(clean)) {
@@ -166,7 +166,7 @@ export function PortfolioBuilderModal({
       }
       setPreviewSim(json.simulation as PortfolioSimulationResult);
     } catch {
-      setError("Error de red ejecutando la vista previa.");
+      setError("Error de red ejecutando la simulación.");
     } finally {
       setPreviewLoading(false);
     }
@@ -175,7 +175,6 @@ export function PortfolioBuilderModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-
     if (name.trim().length < 2) {
       setError("Elegí un nombre de al menos 2 caracteres.");
       return;
@@ -226,38 +225,38 @@ export function PortfolioBuilderModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-      <div className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-[#26334a] bg-[#0b111d] shadow-2xl">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
+      onClick={onClose}
+    >
+      <div
+        className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-[#1a2436] px-5 py-4">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-400">
-              <Sparkles className="h-4 w-4" />
-            </div>
-            <div>
-              <h2 className="text-sm font-semibold text-[#f1f5f9]">
-                Armar mi Cartera por Preferencias
-              </h2>
-              <p className="text-[11px] text-[#617189]">
-                Solo compramos en oportunidades reales y mantenemos reserva de liquidez esperando el mejor precio.
-              </p>
-            </div>
+        <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-6 py-4">
+          <div>
+            <h2 className="text-base font-semibold tracking-tight text-[var(--text-primary)]">
+              Armar mi Cartera
+            </h2>
+            <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+              Solo compramos ante oportunidades reales y conservamos liquidez esperando el mejor precio.
+            </p>
           </div>
-
           <button
             type="button"
             onClick={onClose}
-            className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#1a2436] bg-[#0d1320] text-[#93a4bd] hover:text-[#e6edf7]"
+            className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-subtle)] text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         {/* Form Body */}
-        <form onSubmit={handleSubmit} className="flex flex-1 flex-col gap-5 overflow-y-auto p-5">
-          {/* Paso 1: Perfil + Estrategia Profesional */}
+        <form onSubmit={handleSubmit} className="flex flex-1 flex-col gap-6 overflow-y-auto p-6">
+          {/* Paso 1 */}
           <div className="space-y-3">
-            <span className="block text-[11px] font-semibold uppercase tracking-wider text-[#93a4bd]">
+            <span className="block text-xs font-semibold text-[var(--text-primary)]">
               1. Tu perfil y estrategia profesional
             </span>
 
@@ -270,19 +269,21 @@ export function PortfolioBuilderModal({
                     key={profile}
                     type="button"
                     onClick={() => handleSelectRisk(profile)}
-                    className={`rounded-xl border p-3 text-left transition ${
+                    className={`rounded-lg border p-3 text-left transition ${
                       active
-                        ? "border-emerald-500/45 bg-emerald-500/10"
-                        : "border-[#1a2436] bg-[#080d17] hover:border-[#26334a]"
+                        ? "border-[var(--text-primary)] bg-[var(--bg-subtle)]"
+                        : "border-[var(--border-subtle)] bg-[var(--bg-card)] hover:border-[var(--border-strong)]"
                     }`}
                   >
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold text-[#e6edf7]">{def.label}</span>
-                      <span className="font-mono text-[10px] text-amber-200">
+                      <span className="text-xs font-semibold text-[var(--text-primary)]">
+                        {def.label}
+                      </span>
+                      <span className="font-mono text-[10px] text-[var(--text-muted)]">
                         Caja ≥ {def.minCashReservePct}%
                       </span>
                     </div>
-                    <p className="mt-1 text-[10px] leading-snug text-[#617189]">
+                    <p className="mt-1 text-[11px] leading-snug text-[var(--text-secondary)]">
                       {def.description}
                     </p>
                   </button>
@@ -301,17 +302,17 @@ export function PortfolioBuilderModal({
                       setInvestorStrategy(strat.id);
                       setPreviewSim(null);
                     }}
-                    className={`rounded-xl border p-2.5 text-left transition ${
+                    className={`rounded-lg border p-3 text-left transition ${
                       active
-                        ? "border-cyan-500/45 bg-cyan-500/10"
-                        : "border-[#1a2436] bg-[#080d17] hover:border-[#26334a]"
+                        ? "border-[var(--brand-accent)] bg-[var(--brand-accent-soft)]"
+                        : "border-[var(--border-subtle)] bg-[var(--bg-card)] hover:border-[var(--border-strong)]"
                     }`}
                   >
-                    <div className="text-xs font-semibold text-[#e6edf7]">
+                    <div className="text-xs font-semibold text-[var(--text-primary)]">
                       {strat.shortLabel}
                     </div>
-                    <div className="text-[10px] text-cyan-300/90">{strat.guru}</div>
-                    <p className="mt-1 line-clamp-2 text-[10px] leading-snug text-[#617189]">
+                    <div className="text-[10px] text-[var(--text-muted)]">{strat.guru}</div>
+                    <p className="mt-1 line-clamp-2 text-[11px] leading-snug text-[var(--text-secondary)]">
                       {strat.description}
                     </p>
                   </button>
@@ -320,13 +321,13 @@ export function PortfolioBuilderModal({
             </div>
           </div>
 
-          {/* Paso 2: Temáticas y Activos */}
+          {/* Paso 2 */}
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-[#93a4bd]">
+              <span className="text-xs font-semibold text-[var(--text-primary)]">
                 2. Combiná temáticas y activos ({symbols.length}/15)
               </span>
-              <span className="font-mono text-[10px] text-[#617189]">
+              <span className="text-[11px] text-[var(--text-muted)]">
                 Bonos, Acciones, Oro o Cripto
               </span>
             </div>
@@ -339,23 +340,25 @@ export function PortfolioBuilderModal({
                     key={theme.id}
                     type="button"
                     onClick={() => toggleTheme(theme.id)}
-                    className={`flex items-start justify-between gap-2 rounded-xl border p-2.5 text-left transition ${
+                    className={`flex items-start justify-between gap-2 rounded-lg border p-3 text-left transition ${
                       active
-                        ? "border-emerald-500/45 bg-emerald-500/10"
-                        : "border-[#1a2436] bg-[#080d17] hover:border-[#26334a]"
+                        ? "border-[var(--text-primary)] bg-[var(--bg-subtle)]"
+                        : "border-[var(--border-subtle)] bg-[var(--bg-card)] hover:border-[var(--border-strong)]"
                     }`}
                   >
                     <div className="min-w-0">
-                      <div className="text-xs font-semibold text-[#e6edf7]">{theme.label}</div>
-                      <p className="mt-0.5 line-clamp-1 text-[10px] text-[#617189]">
+                      <div className="text-xs font-semibold text-[var(--text-primary)]">
+                        {theme.label}
+                      </div>
+                      <p className="mt-0.5 line-clamp-1 text-[11px] text-[var(--text-secondary)]">
                         {theme.shortDesc}
                       </p>
                     </div>
                     <div
                       className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
                         active
-                          ? "border-emerald-400 bg-emerald-500 text-[#04110b]"
-                          : "border-[#26334a]"
+                          ? "border-[var(--cta-bg)] bg-[var(--cta-bg)] text-[var(--cta-text)]"
+                          : "border-[var(--border-strong)]"
                       }`}
                     >
                       {active && <Check className="h-3 w-3" />}
@@ -365,23 +368,23 @@ export function PortfolioBuilderModal({
               })}
             </div>
 
-            <div className="rounded-xl border border-[#1a2436] bg-[#080d17] p-3">
+            <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-3">
               <div className="flex flex-wrap gap-1.5">
                 {symbols.length === 0 ? (
-                  <span className="text-[11px] text-[#617189]">
+                  <span className="text-xs text-[var(--text-muted)]">
                     Elegí una temática arriba o agregá tickers manualmente.
                   </span>
                 ) : (
                   symbols.map((sym) => (
                     <span
                       key={sym}
-                      className="inline-flex items-center gap-1 rounded-lg border border-[#26334a] bg-[#0d1320] px-2 py-1 font-mono text-[11px] text-[#e6edf7]"
+                      className="inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 py-1 font-mono text-[11px] text-[var(--text-primary)]"
                     >
                       {sym}
                       <button
                         type="button"
                         onClick={() => handleRemoveSymbol(sym)}
-                        className="text-[#617189] hover:text-rose-400"
+                        className="text-[var(--text-muted)] hover:text-[var(--negative)]"
                       >
                         <X className="h-3 w-3" />
                       </button>
@@ -402,12 +405,12 @@ export function PortfolioBuilderModal({
                     }
                   }}
                   placeholder="Agregar ticker (ej. KO, V, JPM, TLT, AGG, BTCUSDT)..."
-                  className="flex-1 rounded-lg border border-[#1a2436] bg-[#0d1320] px-3 py-1.5 font-mono text-xs text-[#e6edf7] placeholder-[#4f5e75] outline-none focus:border-emerald-500/40"
+                  className="h-9 flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 font-mono text-xs text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none focus:border-[var(--border-strong)]"
                 />
                 <button
                   type="button"
                   onClick={handleAddCustomTicker}
-                  className="inline-flex items-center gap-1 rounded-lg border border-[#26334a] bg-[#121a2b] px-3 py-1.5 text-xs font-medium text-[#cbd5e1] hover:border-emerald-500/40 hover:text-emerald-200"
+                  className="inline-flex h-9 items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)]"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   Agregar
@@ -416,15 +419,15 @@ export function PortfolioBuilderModal({
             </div>
           </div>
 
-          {/* Paso 3: Capital, Liquidez y Previsualización */}
+          {/* Paso 3 */}
           <div className="space-y-3">
-            <span className="block text-[11px] font-semibold uppercase tracking-wider text-[#93a4bd]">
+            <span className="block text-xs font-semibold text-[var(--text-primary)]">
               3. Capital, liquidez mínima y simulación previa
             </span>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <label className="sm:col-span-2">
-                <span className="mb-1 block text-[10px] uppercase tracking-wider text-[#617189]">
+                <span className="mb-1 block text-[11px] text-[var(--text-muted)]">
                   Nombre de la cartera
                 </span>
                 <input
@@ -432,12 +435,12 @@ export function PortfolioBuilderModal({
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   maxLength={80}
-                  className="w-full rounded-xl border border-[#1a2436] bg-[#080d17] px-3 py-2 text-xs text-[#e6edf7] outline-none focus:border-emerald-500/40"
+                  className="h-10 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--border-strong)]"
                 />
               </label>
 
               <label>
-                <span className="mb-1 block text-[10px] uppercase tracking-wider text-[#617189]">
+                <span className="mb-1 block text-[11px] text-[var(--text-muted)]">
                   Capital inicial (USD)
                 </span>
                 <input
@@ -446,16 +449,15 @@ export function PortfolioBuilderModal({
                   max={10000000}
                   value={initialBalance}
                   onChange={(e) => setInitialBalance(Number(e.target.value))}
-                  className="w-full rounded-xl border border-[#1a2436] bg-[#080d17] px-3 py-2 font-mono text-xs text-[#e6edf7] outline-none focus:border-emerald-500/40"
+                  className="h-10 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 font-mono text-xs text-[var(--text-primary)] outline-none focus:border-[var(--border-strong)]"
                 />
               </label>
             </div>
 
-            <div className="rounded-xl border border-[#1a2436] bg-[#080d17] p-3.5">
+            <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-4">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="inline-flex items-center gap-1.5 font-medium text-amber-200">
-                  <ShieldCheck className="h-4 w-4 text-emerald-400" />
-                  Reserva mínima de liquidez: {minCashReservePct}% en USD
+                <span className="font-medium text-[var(--text-primary)]">
+                  Reserva mínima de liquidez: <strong className="font-mono">{minCashReservePct}%</strong> en USD
                 </span>
                 <input
                   type="range"
@@ -467,21 +469,20 @@ export function PortfolioBuilderModal({
                     setMinCashReservePct(Number(e.target.value));
                     setPreviewSim(null);
                   }}
-                  className="w-40 accent-emerald-500"
+                  className="w-40 accent-[var(--brand-accent)]"
                 />
               </div>
-              <p className="mt-1 text-[11px] text-[#617189]">
-                Nunca te quedás sin efectivo al instante: la app solo compra cuando aparece una
-                oportunidad real y te explica qué precio espera para el resto.
+              <p className="mt-1 text-[11px] text-[var(--text-secondary)]">
+                Evita quedarse sin efectivo al instante: la app solo compra cuando aparece una
+                oportunidad real y te explica qué precio espera.
               </p>
 
-              {/* Preview simulation CTA + inline results */}
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-[#1a2436] pt-3">
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-3">
                 <button
                   type="button"
                   disabled={previewLoading || symbols.length === 0}
                   onClick={() => void handlePreviewSimulation()}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/15 px-3 py-1.5 text-xs font-semibold text-cyan-200 transition hover:bg-cyan-500/25 disabled:opacity-50"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-card)] px-3 text-xs font-semibold text-[var(--text-primary)] transition hover:bg-[var(--bg-hover)] disabled:opacity-50"
                 >
                   {previewLoading ? (
                     <>
@@ -490,33 +491,31 @@ export function PortfolioBuilderModal({
                     </>
                   ) : (
                     <>
-                      <Play className="h-3.5 w-3.5" />
-                      Previsualizar Simulación 2 Años
+                      <Play className="h-3 w-3" />
+                      Previsualizar Simulación 2A
                     </>
                   )}
                 </button>
 
                 {previewSim && (
-                  <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] tabular-nums">
+                  <div className="flex flex-wrap items-center gap-3 font-mono text-xs tabular-nums">
                     <span
-                      className={
+                      className={`font-semibold ${
                         previewSim.strategy.netReturnPct >= 0
-                          ? "font-bold text-emerald-400"
-                          : "font-bold text-rose-400"
-                      }
+                          ? "text-[var(--positive)]"
+                          : "text-[var(--negative)]"
+                      }`}
                     >
                       Estrategia: {previewSim.strategy.netReturnPct >= 0 ? "+" : ""}
                       {previewSim.strategy.netReturnPct.toFixed(1)}%
                     </span>
-                    <span className="text-[#93a4bd]">
+                    <span className="text-[var(--text-secondary)]">
                       B&amp;H: {previewSim.buyAndHold.netReturnPct >= 0 ? "+" : ""}
                       {previewSim.buyAndHold.netReturnPct.toFixed(1)}%
                     </span>
-                    <span className="text-cyan-300">
-                      DD -{previewSim.strategy.maxDrawdownPct.toFixed(1)}%
-                    </span>
-                    <span className="text-amber-200">
-                      Caja {previewSim.strategy.avgCashPct.toFixed(0)}%
+                    <span className="text-[var(--text-muted)]">
+                      DD -{previewSim.strategy.maxDrawdownPct.toFixed(1)}% · Caja{" "}
+                      {previewSim.strategy.avgCashPct.toFixed(0)}%
                     </span>
                   </div>
                 )}
@@ -525,36 +524,33 @@ export function PortfolioBuilderModal({
           </div>
 
           {error && (
-            <div className="rounded-xl border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+            <div className="rounded-lg border border-[var(--negative)]/25 bg-[var(--negative-soft)] px-3 py-2 text-xs text-[var(--negative)]">
               {error}
             </div>
           )}
 
-          {/* Footer actions */}
-          <div className="flex items-center justify-end gap-2 border-t border-[#1a2436] pt-4">
+          {/* Footer */}
+          <div className="flex items-center justify-end gap-2 border-t border-[var(--border-subtle)] pt-4">
             <button
               type="button"
               onClick={onClose}
               disabled={submitting}
-              className="rounded-xl border border-[#1a2436] bg-[#0d1320] px-4 py-2 text-xs font-medium text-[#93a4bd] hover:text-[#e6edf7]"
+              className="h-10 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-4 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             >
               Cancelar
             </button>
             <button
               type="submit"
               disabled={submitting || symbols.length === 0}
-              className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-[#04110b] transition hover:bg-emerald-400 disabled:opacity-60"
+              className="inline-flex h-10 items-center gap-2 rounded-lg bg-[var(--cta-bg)] px-5 text-xs font-semibold text-[var(--cta-text)] transition hover:bg-[var(--cta-hover)] disabled:opacity-60"
             >
               {submitting ? (
                 <>
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  Analizando oportunidades...
+                  Analizando...
                 </>
               ) : (
-                <>
-                  <Sparkles className="h-3.5 w-3.5" />
-                  Crear Cartera (protegiendo liquidez)
-                </>
+                "Crear Cartera"
               )}
             </button>
           </div>

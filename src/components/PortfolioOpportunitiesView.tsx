@@ -1,80 +1,52 @@
 "use client";
 
 import React, { useState } from "react";
-import {
-  AlertCircle,
-  BarChart3,
-  CheckCircle2,
-  Clock,
-  Loader2,
-  Plus,
-  RefreshCw,
-  ShieldAlert,
-  Sparkles,
-  Target,
-  TrendingDown,
-  Wallet,
-  X,
-} from "lucide-react";
+import { BarChart3, Loader2, Plus, X } from "lucide-react";
 import type { PaperPortfolioState } from "@/lib/paper/portfolio";
-import { AssetClass, INVESTOR_STRATEGIES, InvestorStrategyId } from "@/lib/paper/presets";
+import { AssetClass } from "@/lib/paper/presets";
 import type {
   AssetOpportunityAnalysis,
   OpportunityStatus,
 } from "@/lib/portfolio/opportunities";
 import type { MarketType } from "@/lib/types";
 
-interface PortfolioOpportunitiesViewProps {
-  portfolio: PaperPortfolioState;
-  opportunities: AssetOpportunityAnalysis[];
-  loading: boolean;
-  error: string | null;
-  warnings: string[];
-  onRefresh: () => Promise<void>;
-  onUpdateSymbols: (nextSymbols: string[]) => Promise<void>;
-  onBuyAsset: (opp: AssetOpportunityAnalysis) => Promise<void>;
-  onSellPosition: (positionId: string, sellPct: number) => Promise<void>;
-  onViewChart: (params: {
-    symbol: string;
-    market: MarketType;
-    timeframe: "15m" | "1h" | "4h" | "1d";
-    patternId: string;
-    patternName: string;
-  }) => Promise<void>;
-}
-
-const STATUS_META: Record<
+export const STATUS_DOT_META: Record<
   OpportunityStatus,
-  { label: string; badgeClass: string; icon: React.ReactNode }
+  { label: string; shortLabel: string; dotColor: string; textColor: string }
 > = {
   BUY_NOW: {
     label: "Comprar ahora",
-    badgeClass: "border-emerald-500/45 bg-emerald-500/15 text-emerald-300",
-    icon: <CheckCircle2 className="h-3.5 w-3.5" />,
+    shortLabel: "Comprar ahora",
+    dotColor: "var(--positive)",
+    textColor: "var(--positive)",
   },
   NEAR_ZONE: {
     label: "Cerca de zona",
-    badgeClass: "border-cyan-500/40 bg-cyan-500/15 text-cyan-200",
-    icon: <Target className="h-3.5 w-3.5" />,
+    shortLabel: "Cerca de zona",
+    dotColor: "var(--warning)",
+    textColor: "var(--warning)",
   },
   WAITING_PULLBACK: {
-    label: "Esperar precio",
-    badgeClass: "border-amber-500/35 bg-amber-500/10 text-amber-200",
-    icon: <Clock className="h-3.5 w-3.5" />,
+    label: "Esperando retroceso",
+    shortLabel: "Esperar precio",
+    dotColor: "var(--text-muted)",
+    textColor: "var(--text-secondary)",
   },
   AVOID_DOWNTREND: {
     label: "Tendencia bajista",
-    badgeClass: "border-rose-500/35 bg-rose-500/10 text-rose-300",
-    icon: <TrendingDown className="h-3.5 w-3.5" />,
+    shortLabel: "Evitar",
+    dotColor: "var(--negative)",
+    textColor: "var(--negative)",
   },
   TAKE_PROFIT: {
     label: "En resistencia",
-    badgeClass: "border-orange-500/40 bg-orange-500/15 text-orange-200",
-    icon: <ShieldAlert className="h-3.5 w-3.5" />,
+    shortLabel: "Resistencia",
+    dotColor: "var(--warning)",
+    textColor: "var(--warning)",
   },
 };
 
-const ASSET_CLASS_LABEL: Record<AssetClass, string> = {
+export const ASSET_CLASS_LABEL: Record<AssetClass, string> = {
   BOND: "Bono",
   ETF: "ETF",
   STOCK: "Acción",
@@ -82,61 +54,49 @@ const ASSET_CLASS_LABEL: Record<AssetClass, string> = {
   CRYPTO: "Cripto",
 };
 
-function fmtPx(v: number | null): string {
-  if (v === null || !Number.isFinite(v)) return "—";
-  if (Math.abs(v) >= 1000) {
-    return `$${v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-  }
+export function fmtAssetPx(v: number | null | undefined): string {
+  if (v === null || v === undefined || !Number.isFinite(v)) return "—";
   if (Math.abs(v) >= 1) {
-    return `$${v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    return `$${v.toLocaleString("en-US", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })}`;
   }
   return `$${v.toFixed(4)}`;
 }
 
-export function PortfolioOpportunitiesView({
+interface OpportunityTableProps {
+  portfolio: PaperPortfolioState;
+  opportunities: AssetOpportunityAnalysis[];
+  selectedSymbol: string | null;
+  loading: boolean;
+  onSelectSymbol: (symbol: string) => void;
+  onUpdateSymbols: (nextSymbols: string[]) => Promise<void>;
+  onBuyAsset: (opp: AssetOpportunityAnalysis) => Promise<void>;
+}
+
+export function OpportunityTable({
   portfolio,
   opportunities,
+  selectedSymbol,
   loading,
-  error,
-  warnings,
-  onRefresh,
+  onSelectSymbol,
   onUpdateSymbols,
   onBuyAsset,
-  onSellPosition,
-  onViewChart,
-}: PortfolioOpportunitiesViewProps) {
+}: OpportunityTableProps) {
   const [tickerInput, setTickerInput] = useState("");
+  const [editing, setEditing] = useState(false);
   const [updatingSymbols, setUpdatingSymbols] = useState(false);
-  const [busySymbol, setBusySymbol] = useState<string | null>(null);
-  const [statusFilter, setStatusFilter] = useState<"ALL" | OpportunityStatus>("ALL");
+  const [buyingSymbol, setBuyingSymbol] = useState<string | null>(null);
 
   const openBySymbol = new Map(
     portfolio.openPositions.map((p) => [p.symbol.toUpperCase(), p]),
   );
-
-  const strategyMeta =
-    INVESTOR_STRATEGIES[portfolio.account.investorStrategy as InvestorStrategyId] ??
-    INVESTOR_STRATEGIES.BALANCED_QUANT;
-
-  const canAddOrRemove = portfolio.account.symbols.length > 0;
-  const visibleOpps =
-    statusFilter === "ALL"
-      ? opportunities
-      : opportunities.filter((o) => o.status === statusFilter);
-
-  const counts = {
-    buy: opportunities.filter((o) => o.status === "BUY_NOW").length,
-    near: opportunities.filter((o) => o.status === "NEAR_ZONE").length,
-    wait: opportunities.filter((o) => o.status === "WAITING_PULLBACK").length,
-    avoid: opportunities.filter(
-      (o) => o.status === "AVOID_DOWNTREND" || o.status === "TAKE_PROFIT",
-    ).length,
-  };
+  const canEdit = portfolio.account.symbols.length > 0;
 
   const handleAddTicker = async () => {
     const clean = tickerInput.trim().toUpperCase().replace(/[^A-Z0-9.-]/g, "");
-    if (!clean) return;
-    if (portfolio.account.symbols.includes(clean)) {
+    if (!clean || portfolio.account.symbols.includes(clean)) {
       setTickerInput("");
       return;
     }
@@ -160,469 +120,467 @@ export function PortfolioOpportunitiesView({
   };
 
   return (
-    <div className="flex flex-col gap-5">
-      {/* Strategy Rule + Quick Asset Editor */}
-      <div className="rounded-2xl border border-[#1a2436] bg-[#0b111d] p-4 lg:p-5">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="max-w-2xl">
-            <div className="flex flex-wrap items-center gap-2">
-              <span
-                className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${strategyMeta.badgeClass}`}
-              >
-                <Sparkles className="h-3 w-3" />
-                {strategyMeta.label} ({strategyMeta.guru})
-              </span>
-              <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] text-emerald-300">
-                Piso liquidez: {portfolio.account.minCashReservePct}% USD
-              </span>
-            </div>
-            <p className="mt-2 text-xs leading-relaxed text-[#93a4bd]">
-              {strategyMeta.buyRule}
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => void onRefresh()}
-            disabled={loading}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-[#1f2b40] bg-[#0d1320] px-3 py-2 text-xs font-medium text-[#cbd5e1] transition hover:border-emerald-500/40 hover:text-emerald-200 disabled:opacity-50"
-          >
-            {loading ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-400" />
-            ) : (
-              <RefreshCw className="h-3.5 w-3.5" />
-            )}
-            Re-analizar precios
-          </button>
+    <section className="overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)]">
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-5 py-4">
+        <div>
+          <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+            Plan de Compra y Precios Objetivo
+          </h3>
+          <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+            Hacé clic en un activo para ver soportes, resistencias y estrategias profesionales
+          </p>
         </div>
 
-        {/* Inline add/remove assets bar */}
-        {canAddOrRemove && (
-          <div className="mt-4 border-t border-[#1a2436] pt-3.5">
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#617189]">
-              <span>Activos en seguimiento ({portfolio.account.symbols.length})</span>
-              <span>Agregá o quitá acciones/bonos para recalcular oportunidades y simulación</span>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              {portfolio.account.symbols.map((sym) => (
-                <span
-                  key={sym}
-                  className="inline-flex items-center gap-1 rounded-lg border border-[#1f2b40] bg-[#080d17] px-2 py-1 font-mono text-[11px] text-[#e6edf7]"
-                >
-                  {sym}
-                  {portfolio.account.symbols.length > 1 && (
-                    <button
-                      type="button"
-                      disabled={updatingSymbols}
-                      onClick={() => void handleRemoveTicker(sym)}
-                      className="text-[#617189] hover:text-rose-400 disabled:opacity-40"
-                      title={`Quitar ${sym}`}
-                    >
-                      <X className="h-3 w-3" />
-                    </button>
-                  )}
-                </span>
-              ))}
-
-              <div className="flex items-center gap-1.5 pl-1">
-                <input
-                  type="text"
-                  value={tickerInput}
-                  onChange={(e) => setTickerInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      void handleAddTicker();
-                    }
-                  }}
-                  placeholder="+ ticker (ej. KO, TLT)"
-                  className="w-36 rounded-lg border border-[#1f2b40] bg-[#080d17] px-2.5 py-1 font-mono text-[11px] text-[#e6edf7] placeholder-[#4f5e75] outline-none focus:border-emerald-500/40"
-                />
-                <button
-                  type="button"
-                  disabled={updatingSymbols || !tickerInput.trim()}
-                  onClick={() => void handleAddTicker()}
-                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/35 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-medium text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-40"
-                >
-                  <Plus className="h-3 w-3" />
-                  Agregar
-                </button>
-              </div>
-            </div>
-          </div>
+        {canEdit && (
+          <button
+            type="button"
+            onClick={() => setEditing((v) => !v)}
+            className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)]"
+          >
+            {editing ? "Listo" : "Editar activos"}
+          </button>
         )}
       </div>
 
-      {/* Status Summary Pills */}
-      {opportunities.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2">
-          <FilterChip active={statusFilter === "ALL"} onClick={() => setStatusFilter("ALL")}>
-            Todos ({opportunities.length})
-          </FilterChip>
-          <FilterChip
-            active={statusFilter === "BUY_NOW"}
-            onClick={() => setStatusFilter("BUY_NOW")}
-            cls="text-emerald-300"
-          >
-            Comprar ahora ({counts.buy})
-          </FilterChip>
-          <FilterChip
-            active={statusFilter === "NEAR_ZONE"}
-            onClick={() => setStatusFilter("NEAR_ZONE")}
-            cls="text-cyan-200"
-          >
-            Cerca de zona ({counts.near})
-          </FilterChip>
-          <FilterChip
-            active={statusFilter === "WAITING_PULLBACK"}
-            onClick={() => setStatusFilter("WAITING_PULLBACK")}
-            cls="text-amber-200"
-          >
-            Esperar precio ({counts.wait})
-          </FilterChip>
-          <FilterChip
-            active={statusFilter === "AVOID_DOWNTREND" || statusFilter === "TAKE_PROFIT"}
-            onClick={() => setStatusFilter("AVOID_DOWNTREND")}
-            cls="text-rose-300"
-          >
-            Evitar / Resistencia ({counts.avoid})
-          </FilterChip>
+      {/* Collapsible inline ticker editor */}
+      {canEdit && editing && (
+        <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-5 py-3.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {portfolio.account.symbols.map((sym) => (
+              <span
+                key={sym}
+                className="inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 py-1 font-mono text-[11px] text-[var(--text-primary)]"
+              >
+                {sym}
+                {portfolio.account.symbols.length > 1 && (
+                  <button
+                    type="button"
+                    disabled={updatingSymbols}
+                    onClick={() => void handleRemoveTicker(sym)}
+                    className="text-[var(--text-muted)] hover:text-[var(--negative)]"
+                    title={`Quitar ${sym}`}
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                )}
+              </span>
+            ))}
+
+            <div className="flex items-center gap-1.5 pl-1">
+              <input
+                type="text"
+                value={tickerInput}
+                onChange={(e) => setTickerInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    void handleAddTicker();
+                  }
+                }}
+                placeholder="+ ticker (KO, TLT)"
+                className="h-7 w-32 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 font-mono text-[11px] text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none focus:border-[var(--border-strong)]"
+              />
+              <button
+                type="button"
+                disabled={updatingSymbols || !tickerInput.trim()}
+                onClick={() => void handleAddTicker()}
+                className="inline-flex h-7 items-center gap-1 rounded-md bg-[var(--cta-bg)] px-2.5 text-[11px] font-semibold text-[var(--cta-text)] disabled:opacity-40"
+              >
+                <Plus className="h-3 w-3" />
+                Agregar
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
-      {error && (
-        <div className="flex items-center gap-2 rounded-xl border border-rose-500/35 bg-rose-500/10 px-4 py-3 text-xs text-rose-200">
-          <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
-          {error}
-        </div>
-      )}
-
-      {warnings.length > 0 && (
-        <div className="rounded-xl border border-amber-500/25 bg-amber-500/5 px-4 py-2.5 text-[11px] text-amber-200/90">
-          Algunos activos no devolvieron historial completo: {warnings.join(" · ")}
-        </div>
-      )}
-
-      {/* Loading skeleton */}
+      {/* Table body */}
       {loading && opportunities.length === 0 ? (
-        <div className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-[#1a2436] bg-[#0b111d] py-20 text-xs text-[#93a4bd]">
-          <Loader2 className="h-6 w-6 animate-spin text-emerald-400" />
-          <span>Estudiando soportes, resistencias, patrones 2–3A y estrategias profesionales...</span>
+        <div className="flex items-center justify-center gap-2 py-16 text-xs text-[var(--text-secondary)]">
+          <Loader2 className="h-4 w-4 animate-spin text-[var(--text-muted)]" />
+          Estudiando soportes, resistencias y estrategias...
         </div>
-      ) : visibleOpps.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-[#26334a] bg-[#0b111d] py-14 text-center text-xs text-[#617189]">
-          No hay activos en esta categoría de estado ahora mismo.
+      ) : opportunities.length === 0 ? (
+        <div className="py-12 text-center text-xs text-[var(--text-muted)]">
+          No hay activos para analizar en esta cartera.
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-4">
-          {visibleOpps.map((opp) => {
-            const st = STATUS_META[opp.status];
-            const openPos = openBySymbol.get(opp.symbol.toUpperCase());
-            const isBusy = busySymbol === opp.symbol;
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[600px] border-collapse text-left text-xs tabular-nums">
+            <thead className="border-b border-[var(--border-subtle)] text-[11px] font-medium text-[var(--text-muted)]">
+              <tr>
+                <th className="px-5 py-3">Activo</th>
+                <th className="px-3 py-3 text-right">Actual</th>
+                <th className="px-3 py-3">Buscamos</th>
+                <th className="px-3 py-3">Estado</th>
+                <th className="px-5 py-3 text-right">Acción</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[var(--border-subtle)]">
+              {opportunities.map((opp) => {
+                const st = STATUS_DOT_META[opp.status];
+                const isSelected = selectedSymbol?.toUpperCase() === opp.symbol.toUpperCase();
+                const inPortfolio = openBySymbol.has(opp.symbol.toUpperCase());
+                const isBuying = buyingSymbol === opp.symbol;
 
-            // Price bar position between nearest support (or targetBuyLow) and resistance (or targetSellPrice)
-            const rangeLow = Math.min(
-              opp.supports[0] ?? opp.targetBuyLow,
-              opp.targetBuyLow,
-              opp.currentPrice * 0.98,
-            );
-            const rangeHigh = Math.max(
-              opp.resistances[0] ?? opp.targetSellPrice,
-              opp.targetSellPrice,
-              opp.currentPrice * 1.02,
-            );
-            const span = Math.max(rangeHigh - rangeLow, 0.0001);
-            const pctOf = (px: number) => Math.min(100, Math.max(0, ((px - rangeLow) / span) * 100));
-            const zoneLeft = pctOf(opp.targetBuyLow);
-            const zoneWidth = Math.max(4, pctOf(opp.targetBuyHigh) - zoneLeft);
-            const curPct = pctOf(opp.currentPrice);
+                return (
+                  <tr
+                    key={opp.symbol}
+                    onClick={() => onSelectSymbol(opp.symbol)}
+                    className={`cursor-pointer transition ${
+                      isSelected
+                        ? "bg-[var(--bg-subtle)]"
+                        : "hover:bg-[var(--bg-hover)]"
+                    }`}
+                  >
+                    <td className="px-5 py-3.5">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-[13px] font-semibold text-[var(--text-primary)]">
+                          {opp.symbol}
+                        </span>
+                        <span className="text-[11px] text-[var(--text-muted)]">
+                          {ASSET_CLASS_LABEL[opp.assetClass]}
+                        </span>
+                        {inPortfolio && (
+                          <span className="rounded bg-[var(--brand-accent-soft)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--brand-accent)]">
+                            En cartera
+                          </span>
+                        )}
+                      </div>
+                    </td>
 
-            const chartPatternId =
-              opp.activePattern?.patternId ??
-              opp.topHistoricalPatterns[0]?.patternId ??
-              "sr_support_bounce_long";
-            const chartPatternName =
-              opp.activePattern?.patternName ??
-              opp.topHistoricalPatterns[0]?.patternName ??
-              "Rebote en Soporte Pivote";
+                    <td className="px-3 py-3.5 text-right font-mono text-[13px] font-medium text-[var(--text-primary)]">
+                      {fmtAssetPx(opp.currentPrice)}
+                    </td>
 
-            return (
-              <div
-                key={opp.symbol}
-                className="rounded-2xl border border-[#1a2436] bg-[#0b111d] p-5 transition hover:border-[#26334a]"
-              >
-                {/* Header row */}
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-base font-bold text-[#f1f5f9]">
-                        {opp.symbol}
+                    <td className="px-3 py-3.5 font-mono text-xs text-[var(--text-secondary)]">
+                      <span className="font-medium text-[var(--text-primary)]">
+                        {fmtAssetPx(opp.targetBuyPrice)}
                       </span>
-                      <span className="rounded bg-[#121a2b] px-1.5 py-0.5 text-[10px] font-medium text-[#93a4bd]">
-                        {ASSET_CLASS_LABEL[opp.assetClass]}
-                      </span>
-                      <span
-                        className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-semibold ${st.badgeClass}`}
-                      >
-                        {st.icon}
-                        {st.label}
-                      </span>
-                      {openPos && (
-                        <span className="rounded-full border border-cyan-500/40 bg-cyan-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-cyan-200">
-                          EN CARTERA ({openPos.unrealizedPnlPct >= 0 ? "+" : ""}
-                          {openPos.unrealizedPnlPct.toFixed(1)}%)
+                      {opp.distanceToTargetPct < -0.5 && (
+                        <span className="ml-1.5 text-[11px] text-[var(--text-muted)]">
+                          ({opp.distanceToTargetPct.toFixed(1)}%)
                         </span>
                       )}
-                      <span className="rounded bg-[#0d1320] px-1.5 py-0.5 font-mono text-[10px] text-[#93a4bd]">
-                        Score {opp.opportunityScore}/100
-                      </span>
-                    </div>
+                    </td>
 
-                    <h4 className="mt-2 text-sm font-semibold text-[#e6edf7]">
-                      {opp.headline}
-                    </h4>
-                  </div>
-
-                  {/* Action buttons */}
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void onViewChart({
-                          symbol: opp.symbol,
-                          market: opp.market,
-                          timeframe: "1d",
-                          patternId: chartPatternId,
-                          patternName: chartPatternName,
-                        })
-                      }
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-[#1f2b40] bg-[#0d1320] px-3 py-1.5 text-xs font-medium text-[#cbd5e1] transition hover:border-cyan-500/40 hover:text-cyan-200"
-                    >
-                      <BarChart3 className="h-3.5 w-3.5" />
-                      Ver Gráfico
-                    </button>
-
-                    {openPos ? (
-                      <>
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={async () => {
-                            setBusySymbol(opp.symbol);
-                            try {
-                              await onSellPosition(openPos.id, 50);
-                            } finally {
-                              setBusySymbol(null);
-                            }
-                          }}
-                          className="rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-1.5 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/20 disabled:opacity-50"
-                        >
-                          Vender 50%
-                        </button>
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={async () => {
-                            setBusySymbol(opp.symbol);
-                            try {
-                              await onSellPosition(openPos.id, 100);
-                            } finally {
-                              setBusySymbol(null);
-                            }
-                          }}
-                          className="rounded-xl border border-rose-500/35 bg-rose-500/10 px-3 py-1.5 text-xs font-semibold text-rose-200 transition hover:bg-rose-500/20 disabled:opacity-50"
-                        >
-                          Vender todo
-                        </button>
-                      </>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={async () => {
-                          setBusySymbol(opp.symbol);
-                          try {
-                            await onBuyAsset(opp);
-                          } finally {
-                            setBusySymbol(null);
-                          }
-                        }}
-                        className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition disabled:opacity-50 ${
-                          opp.status === "BUY_NOW"
-                            ? "bg-emerald-500 text-[#04110b] hover:bg-emerald-400"
-                            : "border border-[#26334a] bg-[#121a2b] text-[#e6edf7] hover:border-emerald-500/40"
-                        }`}
+                    <td className="px-3 py-3.5">
+                      <span
+                        className="inline-flex items-center gap-1.5 text-xs font-medium"
+                        style={{ color: st.textColor }}
                       >
-                        {isBusy ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <Wallet className="h-3.5 w-3.5" />
-                        )}
-                        {opp.status === "BUY_NOW" ? "Comprar ahora" : "Comprar igual"}
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                {/* Price Metrics Grid */}
-                <div className="mt-4 grid grid-cols-2 gap-3 rounded-xl border border-[#1a2436] bg-[#080d17] p-3.5 font-mono text-xs tabular-nums sm:grid-cols-3 lg:grid-cols-6">
-                  <div>
-                    <div className="text-[10px] font-sans text-[#617189]">Precio actual</div>
-                    <div className="mt-0.5 font-semibold text-[#f1f5f9]">
-                      {fmtPx(opp.currentPrice)}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-[10px] font-sans text-[#617189]">Zona buscada</div>
-                    <div className="mt-0.5 font-semibold text-emerald-400">
-                      {fmtPx(opp.targetBuyPrice)}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-[10px] font-sans text-[#617189]">Distancia</div>
-                    <div
-                      className={`mt-0.5 font-semibold ${
-                        opp.distanceToTargetPct >= -1
-                          ? "text-emerald-400"
-                          : opp.distanceToTargetPct >= -4
-                            ? "text-cyan-300"
-                            : "text-amber-300"
-                      }`}
-                    >
-                      {opp.distanceToTargetPct >= 0 ? "En zona" : `${opp.distanceToTargetPct.toFixed(1)}%`}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-[10px] font-sans text-[#617189]">Soporte clave</div>
-                    <div className="mt-0.5 text-[#cbd5e1]">
-                      {fmtPx(opp.supports[0] ?? null)}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-[10px] font-sans text-[#617189]">Resistencia / Obj.</div>
-                    <div className="mt-0.5 text-cyan-300">{fmtPx(opp.targetSellPrice)}</div>
-                  </div>
-                  <div>
-                    <div className="text-[10px] font-sans text-[#617189]">Stop protección</div>
-                    <div className="mt-0.5 text-rose-400">{fmtPx(opp.stopLossPrice)}</div>
-                  </div>
-                </div>
-
-                {/* Visual Position Bar: Support -> Target Buy Zone -> Resistance */}
-                <div className="mt-3">
-                  <div className="mb-1 flex justify-between font-mono text-[10px] text-[#617189]">
-                    <span>Rango bajo {fmtPx(rangeLow)}</span>
-                    <span className="text-emerald-400/90">
-                      Zona compra: {fmtPx(opp.targetBuyLow)}–{fmtPx(opp.targetBuyHigh)}
-                    </span>
-                    <span>Objetivo {fmtPx(rangeHigh)}</span>
-                  </div>
-                  <div className="relative h-2 w-full overflow-hidden rounded-full bg-[#1a2436]">
-                    <div
-                      className="absolute top-0 h-full rounded-full bg-emerald-500/35"
-                      style={{ left: `${zoneLeft}%`, width: `${zoneWidth}%` }}
-                    />
-                    <div
-                      className="absolute top-1/2 h-3.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#f1f5f9] shadow"
-                      style={{ left: `${curPct}%` }}
-                      title={`Precio actual: ${fmtPx(opp.currentPrice)}`}
-                    />
-                  </div>
-                </div>
-
-                {/* Plain Spanish Explanation */}
-                <div className="mt-3.5 grid grid-cols-1 gap-3 lg:grid-cols-2">
-                  <div className="rounded-xl bg-[#080d17]/70 p-3 text-[11px] leading-relaxed text-[#cbd5e1]">
-                    <div className="mb-1 font-semibold text-emerald-300">
-                      Qué precio buscamos y por qué
-                    </div>
-                    <p>{opp.priceExplanation}</p>
-                    <p className="mt-1.5 text-[#93a4bd]">{opp.sellPlan}</p>
-                  </div>
-
-                  <div className="rounded-xl bg-[#080d17]/70 p-3 text-[11px] leading-relaxed text-[#cbd5e1]">
-                    <div className="mb-1 flex items-center justify-between gap-2">
-                      <span className="font-semibold text-cyan-300">
-                        Patrones históricos (últimos años)
+                        <span
+                          className="h-1.5 w-1.5 rounded-full"
+                          style={{ backgroundColor: st.dotColor }}
+                        />
+                        {st.shortLabel}
                       </span>
-                      <span className="font-mono text-[10px] text-[#617189]">
-                        RSI {opp.rsi14 ?? "—"} · Vol {opp.annualizedVolPct}% · R:R{" "}
-                        {opp.riskRewardRatio.toFixed(1)}:1
-                      </span>
-                    </div>
-                    <p className="text-[#93a4bd]">{opp.patternInsight}</p>
-                    {opp.topHistoricalPatterns.length > 0 && (
-                      <div className="mt-2 flex flex-wrap gap-1.5">
-                        {opp.topHistoricalPatterns.map((pat) => (
-                          <span
-                            key={pat.patternId}
-                            className={`rounded border px-2 py-0.5 font-mono text-[10px] ${
-                              pat.isActiveNow
-                                ? "border-emerald-500/45 bg-emerald-500/15 text-emerald-200"
-                                : "border-[#1f2b40] bg-[#0d1320] text-[#93a4bd]"
-                            }`}
-                          >
-                            {pat.patternName}: {pat.winRatePct.toFixed(0)}% WR · PF{" "}
-                            {pat.profitFactor >= 999 ? "∞" : pat.profitFactor.toFixed(1)}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
+                    </td>
 
-                {/* Pro Investor Strategy Verdicts */}
-                <div className="mt-3 flex flex-wrap gap-2 border-t border-[#1a2436] pt-3">
-                  {opp.strategyVerdicts.map((v) => (
-                    <div
-                      key={v.strategyId}
-                      title={v.summary}
-                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[10px] ${
-                        v.passed
-                          ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-200"
-                          : "border-[#1a2436] bg-[#080d17] text-[#93a4bd]"
-                      }`}
-                    >
-                      <span className="font-semibold">{v.label}</span>
-                      <span className="font-mono font-bold">{v.score}</span>
-                      <span className="hidden text-[#617189] sm:inline">
-                        · obj. {fmtPx(v.targetPrice)}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            );
-          })}
+                    <td className="px-5 py-3.5 text-right">
+                      {opp.status === "BUY_NOW" && !inPortfolio ? (
+                        <button
+                          type="button"
+                          disabled={isBuying}
+                          onClick={async (e) => {
+                            e.stopPropagation();
+                            setBuyingSymbol(opp.symbol);
+                            try {
+                              await onBuyAsset(opp);
+                            } finally {
+                              setBuyingSymbol(null);
+                            }
+                          }}
+                          className="inline-flex h-8 items-center justify-center rounded-lg bg-[var(--cta-bg)] px-3 text-[11px] font-semibold text-[var(--cta-text)] transition hover:bg-[var(--cta-hover)] disabled:opacity-50"
+                        >
+                          {isBuying ? "..." : "Comprar"}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onSelectSymbol(opp.symbol);
+                          }}
+                          className="inline-flex h-8 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-[11px] font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)]"
+                        >
+                          Ver plan
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
       )}
-    </div>
+    </section>
   );
 }
 
-function FilterChip({
-  active,
-  onClick,
-  children,
-  cls = "",
-}: {
-  active: boolean;
-  onClick: () => void;
-  children: React.ReactNode;
-  cls?: string;
-}) {
+interface OpportunityInspectorCardProps {
+  opportunity: AssetOpportunityAnalysis | null;
+  portfolio: PaperPortfolioState;
+  loading: boolean;
+  onBuyAsset: (opp: AssetOpportunityAnalysis) => Promise<void>;
+  onSellPosition: (positionId: string, sellPct: number) => Promise<void>;
+  onViewChart: (params: {
+    symbol: string;
+    market: MarketType;
+    timeframe: "15m" | "1h" | "4h" | "1d";
+    patternId: string;
+    patternName: string;
+  }) => Promise<void>;
+}
+
+export function OpportunityInspectorCard({
+  opportunity: opp,
+  portfolio,
+  loading,
+  onBuyAsset,
+  onSellPosition,
+  onViewChart,
+}: OpportunityInspectorCardProps) {
+  const [busy, setBusy] = useState(false);
+
+  if (loading && !opp) {
+    return (
+      <div className="flex h-80 flex-col items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-6 text-xs text-[var(--text-secondary)]">
+        <Loader2 className="h-4 w-4 animate-spin text-[var(--text-muted)]" />
+        Cargando análisis...
+      </div>
+    );
+  }
+
+  if (!opp) {
+    return (
+      <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-6 text-center text-xs text-[var(--text-muted)]">
+        Seleccioná un activo de la tabla para ver su plan de compra, soportes y estrategias.
+      </div>
+    );
+  }
+
+  const openPos = portfolio.openPositions.find(
+    (p) => p.symbol.toUpperCase() === opp.symbol.toUpperCase(),
+  );
+  const st = STATUS_DOT_META[opp.status];
+
+  const supportVal = opp.supports[0] ?? opp.targetBuyLow;
+  const resistanceVal = opp.resistances[0] ?? opp.targetSellPrice;
+  const rangeLow = Math.min(supportVal, opp.targetBuyLow, opp.currentPrice * 0.985);
+  const rangeHigh = Math.max(resistanceVal, opp.targetSellPrice, opp.currentPrice * 1.015);
+  const span = Math.max(rangeHigh - rangeLow, 0.0001);
+  const pctOf = (px: number) => Math.min(100, Math.max(0, ((px - rangeLow) / span) * 100));
+  const zoneLeft = pctOf(opp.targetBuyLow);
+  const zoneWidth = Math.max(8, pctOf(opp.targetBuyHigh) - zoneLeft);
+  const curPct = pctOf(opp.currentPrice);
+
+  const chartPatternId =
+    opp.activePattern?.patternId ??
+    opp.topHistoricalPatterns[0]?.patternId ??
+    "sr_support_bounce_long";
+  const chartPatternName =
+    opp.activePattern?.patternName ??
+    opp.topHistoricalPatterns[0]?.patternName ??
+    "Rebote en Soporte Pivote";
+
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`rounded-xl border px-3 py-1.5 text-xs font-medium transition ${
-        active
-          ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-200"
-          : `border-[#1a2436] bg-[#0b111d] text-[#93a4bd] hover:text-[#e6edf7] ${cls}`
-      }`}
-    >
-      {children}
-    </button>
+    <aside className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5 lg:sticky lg:top-20">
+      {/* Header */}
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <h3 className="text-[15px] font-semibold tracking-tight text-[var(--text-primary)]">
+            {opp.symbol} · Plan de Compra
+          </h3>
+          <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+            {ASSET_CLASS_LABEL[opp.assetClass]} · Score {opp.opportunityScore}/100
+          </p>
+        </div>
+        <span
+          className="inline-flex shrink-0 items-center gap-1.5 text-[11px] font-medium"
+          style={{ color: st.textColor }}
+        >
+          <span
+            className="h-1.5 w-1.5 rounded-full"
+            style={{ backgroundColor: st.dotColor }}
+          />
+          {st.shortLabel}
+        </span>
+      </div>
+
+      {/* Big Current Price */}
+      <div className="mt-4 flex items-baseline justify-between gap-2">
+        <span className="font-mono text-3xl font-semibold tracking-tight tabular-nums text-[var(--text-primary)]">
+          {fmtAssetPx(opp.currentPrice)}
+        </span>
+        {opp.distanceToTargetPct < -0.5 ? (
+          <span className="font-mono text-xs text-[var(--text-muted)]">
+            Obj. {fmtAssetPx(opp.targetBuyPrice)} ({opp.distanceToTargetPct.toFixed(1)}%)
+          </span>
+        ) : (
+          <span className="text-xs font-medium text-[var(--positive)]">
+            En zona buscada
+          </span>
+        )}
+      </div>
+
+      {/* Clean Price Thermometer (Mockup C signature element) */}
+      <div className="mt-5">
+        <div className="relative h-1.5 w-full rounded-full bg-[var(--bg-subtle)]">
+          <div
+            className="absolute top-0 h-full rounded-full bg-[var(--positive)]/35"
+            style={{ left: `${zoneLeft}%`, width: `${zoneWidth}%` }}
+          />
+          <div
+            className="absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[var(--text-primary)] bg-[var(--bg-card)] shadow-sm transition-all"
+            style={{ left: `${curPct}%` }}
+            title={`Precio actual: ${fmtAssetPx(opp.currentPrice)}`}
+          />
+        </div>
+        <div className="mt-2.5 flex justify-between font-mono text-[11px] tabular-nums">
+          <div>
+            <div className="font-sans text-[10px] text-[var(--text-muted)]">Soporte</div>
+            <div className="font-medium text-[var(--text-primary)]">{fmtAssetPx(supportVal)}</div>
+          </div>
+          <div className="text-center">
+            <div className="font-sans text-[10px] text-[var(--text-muted)]">Zona compra</div>
+            <div className="font-medium text-[var(--positive)]">
+              {fmtAssetPx(opp.targetBuyPrice)}
+            </div>
+          </div>
+          <div className="text-right">
+            <div className="font-sans text-[10px] text-[var(--text-muted)]">Resistencia</div>
+            <div className="font-medium text-[var(--text-primary)]">
+              {fmtAssetPx(resistanceVal)}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Plain Spanish Explanation */}
+      <div className="mt-5 rounded-lg bg-[var(--bg-subtle)] p-3.5 text-xs leading-relaxed text-[var(--text-secondary)]">
+        <p className="font-medium text-[var(--text-primary)]">{opp.headline}</p>
+        <p className="mt-1.5">{opp.priceExplanation}</p>
+        <p className="mt-2 border-t border-[var(--border-subtle)] pt-2 text-[11px] text-[var(--text-muted)]">
+          Stop sugerido: <span className="font-mono text-[var(--negative)]">{fmtAssetPx(opp.stopLossPrice)}</span>
+          {" · "}R:R <span className="font-mono text-[var(--text-primary)]">{opp.riskRewardRatio.toFixed(1)}:1</span>
+        </p>
+      </div>
+
+      {/* Professional Investor Alignment Bars (Mockup A/B signature element) */}
+      <div className="mt-5">
+        <div className="mb-2.5 flex items-center justify-between text-[11px]">
+          <span className="font-semibold text-[var(--text-primary)]">
+            Estrategias profesionales
+          </span>
+          <span className="text-[var(--text-muted)]">Puntaje / 100</span>
+        </div>
+        <div className="space-y-2">
+          {opp.strategyVerdicts.map((v) => (
+            <div key={v.strategyId} title={v.summary} className="space-y-1">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="text-[var(--text-secondary)]">{v.label}</span>
+                <span
+                  className={`font-mono font-medium tabular-nums ${
+                    v.passed ? "text-[var(--positive)]" : "text-[var(--text-primary)]"
+                  }`}
+                >
+                  {v.score}
+                </span>
+              </div>
+              <div className="h-1 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
+                <div
+                  className="h-full rounded-full transition-all"
+                  style={{
+                    width: `${Math.min(100, Math.max(4, v.score))}%`,
+                    backgroundColor: v.passed ? "var(--positive)" : "var(--text-muted)",
+                    opacity: v.passed ? 0.9 : 0.4,
+                  }}
+                />
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Best Historical Pattern */}
+      <div className="mt-4 border-t border-[var(--border-subtle)] pt-3.5 text-[11px] leading-relaxed text-[var(--text-secondary)]">
+        <span className="font-medium text-[var(--text-primary)]">Patrones (últimos años): </span>
+        {opp.patternInsight}
+      </div>
+
+      {/* Action Buttons */}
+      <div className="mt-5 space-y-2">
+        {openPos ? (
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true);
+                try {
+                  await onSellPosition(openPos.id, 50);
+                } finally {
+                  setBusy(false);
+                }
+              }}
+              className="h-10 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-xs font-semibold text-[var(--text-primary)] transition hover:border-[var(--border-strong)] disabled:opacity-50"
+            >
+              Vender 50%
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true);
+                try {
+                  await onSellPosition(openPos.id, 100);
+                } finally {
+                  setBusy(false);
+                }
+              }}
+              className="h-10 rounded-lg bg-[var(--negative)] text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-50"
+            >
+              Vender todo
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                await onBuyAsset(opp);
+              } finally {
+                setBusy(false);
+              }
+            }}
+            className="flex h-10 w-full items-center justify-center rounded-lg bg-[var(--cta-bg)] text-xs font-semibold text-[var(--cta-text)] transition hover:bg-[var(--cta-hover)] disabled:opacity-50"
+          >
+            {busy ? "Ejecutando..." : `Comprar ${opp.symbol}`}
+          </button>
+        )}
+
+        <button
+          type="button"
+          onClick={() =>
+            void onViewChart({
+              symbol: opp.symbol,
+              market: opp.market,
+              timeframe: "1d",
+              patternId: chartPatternId,
+              patternName: chartPatternName,
+            })
+          }
+          className="flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-transparent text-xs font-medium text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+        >
+          <BarChart3 className="h-3.5 w-3.5" />
+          Ver gráfico histórico (2A)
+        </button>
+      </div>
+    </aside>
   );
 }

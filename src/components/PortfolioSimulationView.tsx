@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { Loader2, RefreshCw, ShieldCheck, TrendingDown, TrendingUp } from "lucide-react";
+import { Loader2, RefreshCw, TrendingDown, TrendingUp } from "lucide-react";
 import {
   Area,
   AreaChart,
@@ -44,16 +44,16 @@ export function PortfolioSimulationView({
 }: PortfolioSimulationViewProps) {
   if (loading && !simulation) {
     return (
-      <div className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-[#1a2436] bg-[#0b111d] py-20 text-xs text-[#93a4bd]">
-        <Loader2 className="h-6 w-6 animate-spin text-emerald-400" />
-        <span>Simulando cómo habría rendido tu cartera siguiendo nuestras oportunidades...</span>
+      <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] py-20 text-xs text-[var(--text-secondary)]">
+        <Loader2 className="h-5 w-5 animate-spin text-[var(--text-muted)]" />
+        <span>Simulando rendimiento histórico...</span>
       </div>
     );
   }
 
   if (!simulation || simulation.equityCurve.length === 0) {
     return (
-      <div className="rounded-2xl border border-dashed border-[#26334a] bg-[#0b111d] py-16 text-center text-xs text-[#617189]">
+      <div className="rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-subtle)] py-16 text-center text-xs text-[var(--text-muted)]">
         Todavía no hay datos suficientes para simular esta cartera.
       </div>
     );
@@ -66,33 +66,33 @@ export function PortfolioSimulationView({
 
   return (
     <div className="flex flex-col gap-5">
-      {/* Header + Horizon Switcher */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#1a2436] bg-[#0b111d] p-4">
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5">
         <div>
-          <h3 className="text-sm font-semibold text-[#f1f5f9]">
-            Simulación Histórica: Oportunidades + Liquidez vs Buy &amp; Hold
+          <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+            Simulación Detallada: Oportunidades + Liquidez vs Buy &amp; Hold
           </h3>
-          <p className="mt-0.5 text-[11px] text-[#617189]">
-            Período {simulation.fromDate} → {simulation.toDate} ({simulation.assetsSimulated.length}{" "}
-            activos · {simulation.tradingDays} ruedas diarias). Arranque 100% en efectivo, cero look-ahead bias.
+          <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+            {simulation.fromDate} → {simulation.toDate} · {simulation.assetsSimulated.length}{" "}
+            activos · {simulation.tradingDays} ruedas diarias · Cero look-ahead bias
           </p>
         </div>
 
         <div className="flex items-center gap-2">
-          <div className="flex rounded-xl border border-[#1a2436] bg-[#080d17] p-1">
+          <div className="flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-0.5">
             {([1, 2, 3] as const).map((y) => (
               <button
                 key={y}
                 type="button"
                 disabled={loading}
                 onClick={() => onChangeYears(y)}
-                className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
                   years === y
-                    ? "bg-emerald-500/20 text-emerald-300"
-                    : "text-[#93a4bd] hover:text-[#e6edf7]"
+                    ? "bg-[var(--bg-card)] text-[var(--text-primary)] shadow-sm"
+                    : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                 }`}
               >
-                {y} {y === 1 ? "Año" : "Años"}
+                {y}A
               </button>
             ))}
           </div>
@@ -101,11 +101,11 @@ export function PortfolioSimulationView({
             type="button"
             disabled={loading}
             onClick={() => void onRefresh()}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[#1f2b40] bg-[#0d1320] text-[#93a4bd] hover:border-emerald-500/40 hover:text-emerald-200 disabled:opacity-50"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] disabled:opacity-50"
             title="Recalcular simulación"
           >
             {loading ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-400" />
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
             ) : (
               <RefreshCw className="h-3.5 w-3.5" />
             )}
@@ -113,124 +113,83 @@ export function PortfolioSimulationView({
         </div>
       </div>
 
-      {/* KPI Comparison Cards */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-2xl border border-[#1a2436] bg-[#0b111d] p-4">
-          <div className="text-[10px] uppercase tracking-wider text-[#617189]">
-            Siguiendo Oportunidades
-          </div>
-          <div
-            className={`mt-1.5 font-mono text-2xl font-bold tabular-nums ${
-              strategy.netReturnPct >= 0 ? "text-emerald-400" : "text-rose-400"
-            }`}
-          >
-            {fmtSignedPct(strategy.netReturnPct)}
-          </div>
-          <div className="mt-1 font-mono text-[11px] text-[#93a4bd]">
-            {fmtUsd(strategy.finalEquity)} · CAGR {fmtSignedPct(strategy.cagrPct)}
-          </div>
-        </div>
-
-        <div className="rounded-2xl border border-[#1a2436] bg-[#0b111d] p-4">
-          <div className="text-[10px] uppercase tracking-wider text-[#617189]">
-            Buy &amp; Hold (todo el día 1)
-          </div>
-          <div
-            className={`mt-1.5 font-mono text-2xl font-bold tabular-nums ${
-              buyAndHold.netReturnPct >= 0 ? "text-[#e6edf7]" : "text-rose-400"
-            }`}
-          >
-            {fmtSignedPct(buyAndHold.netReturnPct)}
-          </div>
-          <div className="mt-1 flex items-center gap-1.5 font-mono text-[11px]">
-            <span className="text-[#93a4bd]">{fmtUsd(buyAndHold.finalEquity)}</span>
-            <span
-              className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-                beatsBh ? "bg-emerald-500/15 text-emerald-300" : "bg-amber-500/15 text-amber-200"
-              }`}
-            >
-              α {fmtSignedPct(alphaPct)}
-            </span>
-          </div>
-        </div>
-
-        <div className="rounded-2xl border border-[#1a2436] bg-[#0b111d] p-4">
-          <div className="flex items-center justify-between text-[10px] uppercase tracking-wider text-[#617189]">
-            <span>Caída Máxima (DD)</span>
-            <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
-          </div>
-          <div className="mt-1.5 flex items-baseline gap-2 font-mono tabular-nums">
-            <span className="text-2xl font-bold text-cyan-300">
-              -{strategy.maxDrawdownPct.toFixed(1)}%
-            </span>
-            <span className="text-xs text-[#617189]">vs -{buyAndHold.maxDrawdownPct.toFixed(1)}%</span>
-          </div>
-          <div className="mt-1 text-[11px] text-[#93a4bd]">
-            {lowerDd
-              ? `Redujo caída en ${drawdownReductionPct.toFixed(1)} pp`
-              : `Mayor DD en ${Math.abs(drawdownReductionPct).toFixed(1)} pp`}
-          </div>
-        </div>
-
-        <div className="rounded-2xl border border-[#1a2436] bg-[#0b111d] p-4">
-          <div className="text-[10px] uppercase tracking-wider text-[#617189]">
-            Liquidez &amp; Efectividad
-          </div>
-          <div className="mt-1.5 font-mono text-2xl font-bold tabular-nums text-amber-200">
-            {strategy.avgCashPct.toFixed(0)}% USD
-          </div>
-          <div className="mt-1 font-mono text-[11px] text-[#93a4bd]">
-            {strategy.totalTrades} trades · WR {strategy.winRatePct.toFixed(0)}% · PF{" "}
-            {strategy.profitFactor >= 999 ? "∞" : strategy.profitFactor.toFixed(2)}
-          </div>
-        </div>
+      {/* KPI Strip */}
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <KpiCard
+          label="Siguiendo Oportunidades"
+          value={fmtSignedPct(strategy.netReturnPct)}
+          valueCls={strategy.netReturnPct >= 0 ? "text-[var(--positive)]" : "text-[var(--negative)]"}
+          sub={`${fmtUsd(strategy.finalEquity)} · CAGR ${fmtSignedPct(strategy.cagrPct)}`}
+        />
+        <KpiCard
+          label="Buy & Hold (todo el día 1)"
+          value={fmtSignedPct(buyAndHold.netReturnPct)}
+          sub={`${fmtUsd(buyAndHold.finalEquity)} · α ${fmtSignedPct(alphaPct)}`}
+          subCls={beatsBh ? "text-[var(--positive)]" : "text-[var(--text-muted)]"}
+        />
+        <KpiCard
+          label="Caída Máxima"
+          value={`-${strategy.maxDrawdownPct.toFixed(1)}%`}
+          sub={
+            lowerDd
+              ? `vs -${buyAndHold.maxDrawdownPct.toFixed(1)}% (−${drawdownReductionPct.toFixed(1)} pp)`
+              : `vs -${buyAndHold.maxDrawdownPct.toFixed(1)}%`
+          }
+        />
+        <KpiCard
+          label="Liquidez Promedio"
+          value={`${strategy.avgCashPct.toFixed(0)}%`}
+          sub={`${strategy.totalTrades} trades · WR ${strategy.winRatePct.toFixed(0)}% · PF ${strategy.profitFactor >= 999 ? "∞" : strategy.profitFactor.toFixed(2)}`}
+        />
       </div>
 
       {/* Main Comparison Chart */}
-      <div className="rounded-2xl border border-[#1a2436] bg-[#0b111d] p-5">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <h4 className="text-xs font-semibold text-[#e6edf7]">
-            Evolución del Capital: Estrategia vs Buy &amp; Hold (USD)
+      <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <h4 className="text-sm font-semibold text-[var(--text-primary)]">
+            Evolución del Capital (USD)
           </h4>
-          <span className="text-[10px] text-[#617189]">
-            Resultados simulados históricos — no garantizan rendimientos futuros
+          <span className="text-[11px] text-[var(--text-muted)]">
+            Simulación histórica — no garantiza rendimientos futuros
           </span>
         </div>
 
-        <div className="h-[280px] w-full">
+        <div className="h-[290px] w-full">
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={equityCurve}>
-              <CartesianGrid strokeDasharray="3 3" stroke="rgba(30,41,59,0.5)" />
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" vertical={false} />
               <XAxis
                 dataKey="date"
-                stroke="#617189"
-                fontSize={10}
+                stroke="var(--text-muted)"
+                fontSize={11}
                 tickLine={false}
-                minTickGap={52}
+                axisLine={false}
+                minTickGap={56}
               />
               <YAxis
-                stroke="#617189"
-                fontSize={10}
+                stroke="var(--text-muted)"
+                fontSize={11}
                 tickLine={false}
+                axisLine={false}
                 domain={["auto", "auto"]}
-                tickFormatter={(v: number) => `$${v.toLocaleString("en-US")}`}
-                width={68}
+                tickFormatter={(v: number) => `$${(v / 1000).toFixed(1)}k`}
+                width={52}
               />
               <Tooltip
                 content={({ active, payload }) => {
                   if (!active || !payload?.length) return null;
                   const pt = payload[0].payload as typeof equityCurve[number];
                   return (
-                    <div className="rounded-lg border border-[#26334a] bg-[#0d1320]/95 px-3 py-2 font-mono text-[11px] shadow-xl">
-                      <div className="text-[10px] text-[#617189]">{pt.date}</div>
-                      <div className="mt-1 text-emerald-400">
+                    <div className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg-card)] px-3 py-2 font-mono text-[11px] shadow-md">
+                      <div className="text-[10px] text-[var(--text-muted)]">{pt.date}</div>
+                      <div className="mt-1 font-semibold text-[var(--text-primary)]">
                         Estrategia: {fmtUsd(pt.strategyEquity)}
                       </div>
-                      <div className="text-[#93a4bd]">
+                      <div className="text-[var(--text-secondary)]">
                         Buy &amp; Hold: {fmtUsd(pt.buyAndHoldEquity)}
                       </div>
-                      <div className="mt-0.5 text-amber-200">
-                        Liquidez: {pt.cashPct.toFixed(1)}% ({pt.openPositions} abiertas)
+                      <div className="mt-0.5 text-[var(--text-muted)]">
+                        Liquidez: {pt.cashPct.toFixed(1)}%
                       </div>
                     </div>
                   );
@@ -240,9 +199,9 @@ export function PortfolioSimulationView({
               <Line
                 type="monotone"
                 dataKey="strategyEquity"
-                name="Oportunidades + Liquidez"
-                stroke="#10b981"
-                strokeWidth={2.2}
+                name="Estrategia QuantRadar"
+                stroke="var(--brand-accent)"
+                strokeWidth={2}
                 dot={false}
                 isAnimationActive={false}
               />
@@ -250,8 +209,8 @@ export function PortfolioSimulationView({
                 type="monotone"
                 dataKey="buyAndHoldEquity"
                 name="Buy & Hold"
-                stroke="#64748b"
-                strokeWidth={1.6}
+                stroke="var(--chart-benchmark)"
+                strokeWidth={1.5}
                 strokeDasharray="4 4"
                 dot={false}
                 isAnimationActive={false}
@@ -261,50 +220,52 @@ export function PortfolioSimulationView({
         </div>
       </div>
 
-      {/* Cash Exposure % Over Time */}
-      <div className="rounded-2xl border border-[#1a2436] bg-[#0b111d] p-5">
+      {/* Historical Cash % */}
+      <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5">
         <div className="mb-3 flex items-center justify-between">
-          <h4 className="text-xs font-semibold text-[#e6edf7]">
-            Porcentaje de Liquidez en Efectivo (USD) a lo largo del tiempo
+          <h4 className="text-sm font-semibold text-[var(--text-primary)]">
+            Porcentaje en Efectivo (Liquidez Protegida)
           </h4>
-          <span className="font-mono text-[10px] text-amber-200">
-            Promedio: {strategy.avgCashPct.toFixed(1)}% en caja
+          <span className="font-mono text-xs text-[var(--text-secondary)]">
+            Prom. {strategy.avgCashPct.toFixed(1)}%
           </span>
         </div>
         <div className="h-[150px] w-full">
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart data={equityCurve}>
               <defs>
-                <linearGradient id="cashPctFill" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#f59e0b" stopOpacity={0.28} />
-                  <stop offset="95%" stopColor="#f59e0b" stopOpacity={0.02} />
+                <linearGradient id="cashAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="5%" stopColor="var(--liquidity)" stopOpacity={0.2} />
+                  <stop offset="95%" stopColor="var(--liquidity)" stopOpacity={0.01} />
                 </linearGradient>
               </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="rgba(30,41,59,0.45)" />
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" vertical={false} />
               <XAxis
                 dataKey="date"
-                stroke="#617189"
+                stroke="var(--text-muted)"
                 fontSize={10}
                 tickLine={false}
-                minTickGap={52}
+                axisLine={false}
+                minTickGap={56}
               />
               <YAxis
-                stroke="#617189"
+                stroke="var(--text-muted)"
                 fontSize={10}
                 tickLine={false}
+                axisLine={false}
                 domain={[0, 100]}
                 tickFormatter={(v: number) => `${v}%`}
-                width={42}
+                width={38}
               />
               <Tooltip
                 content={({ active, payload }) => {
                   if (!active || !payload?.length) return null;
                   const pt = payload[0].payload as typeof equityCurve[number];
                   return (
-                    <div className="rounded-lg border border-[#26334a] bg-[#0d1320]/95 px-2.5 py-1.5 font-mono text-[10px] shadow-xl">
-                      <div>{pt.date}</div>
-                      <div className="text-amber-200">
-                        Caja: {pt.cashPct.toFixed(1)}% ({fmtUsd(pt.cashUsd)})
+                    <div className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg-card)] px-2.5 py-1.5 font-mono text-[10px] shadow-md">
+                      <div className="text-[var(--text-muted)]">{pt.date}</div>
+                      <div className="font-medium text-[var(--text-primary)]">
+                        Efectivo: {pt.cashPct.toFixed(1)}% ({fmtUsd(pt.cashUsd)})
                       </div>
                     </div>
                   );
@@ -313,9 +274,9 @@ export function PortfolioSimulationView({
               <Area
                 type="monotone"
                 dataKey="cashPct"
-                stroke="#f59e0b"
-                strokeWidth={1.6}
-                fill="url(#cashPctFill)"
+                stroke="var(--liquidity)"
+                strokeWidth={1.5}
+                fill="url(#cashAreaGrad)"
                 isAnimationActive={false}
               />
             </AreaChart>
@@ -323,39 +284,35 @@ export function PortfolioSimulationView({
         </div>
       </div>
 
-      {/* Per-Asset Breakdown + Recent Simulated Trades */}
+      {/* Breakdown & Trades */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-5">
-        <div className="rounded-2xl border border-[#1a2436] bg-[#0b111d] p-5 lg:col-span-2">
-          <h4 className="mb-3 text-xs font-semibold text-[#e6edf7]">
+        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5 lg:col-span-2">
+          <h4 className="mb-3 text-sm font-semibold text-[var(--text-primary)]">
             Aporte por Activo ({perAssetStats.length})
           </h4>
           {perAssetStats.length === 0 ? (
-            <p className="text-xs text-[#617189]">Sin operaciones en este período.</p>
+            <p className="text-xs text-[var(--text-muted)]">Sin operaciones en este período.</p>
           ) : (
-            <div className="space-y-2">
+            <div className="divide-y divide-[var(--border-subtle)]">
               {perAssetStats.map((a) => {
                 const pos = a.netPnlUsd >= 0;
                 return (
                   <div
                     key={a.symbol}
-                    className="flex items-center justify-between rounded-xl border border-[#1a2436] bg-[#080d17] px-3 py-2 font-mono text-[11px] tabular-nums"
+                    className="flex items-center justify-between py-2.5 font-mono text-xs tabular-nums"
                   >
                     <div>
-                      <span className="font-bold text-[#e6edf7]">{a.symbol}</span>
-                      <span className="ml-2 text-[10px] text-[#617189]">
-                        {a.trades} tr · {a.winRatePct.toFixed(0)}% WR
+                      <span className="font-semibold text-[var(--text-primary)]">{a.symbol}</span>
+                      <span className="ml-2 text-[11px] text-[var(--text-muted)]">
+                        {a.trades} tr · {a.winRatePct.toFixed(0)}%
                       </span>
                     </div>
                     <span
-                      className={`inline-flex items-center gap-1 font-semibold ${
-                        pos ? "text-emerald-400" : "text-rose-400"
+                      className={`inline-flex items-center gap-1 font-medium ${
+                        pos ? "text-[var(--positive)]" : "text-[var(--negative)]"
                       }`}
                     >
-                      {pos ? (
-                        <TrendingUp className="h-3 w-3" />
-                      ) : (
-                        <TrendingDown className="h-3 w-3" />
-                      )}
+                      {pos ? <TrendingUp className="h-3 w-3" /> : <TrendingDown className="h-3 w-3" />}
                       {pos ? "+" : "-"}
                       {fmtUsd(a.netPnlUsd)}
                     </span>
@@ -366,57 +323,54 @@ export function PortfolioSimulationView({
           )}
         </div>
 
-        <div className="rounded-2xl border border-[#1a2436] bg-[#0b111d] p-5 lg:col-span-3">
-          <h4 className="mb-3 text-xs font-semibold text-[#e6edf7]">
+        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5 lg:col-span-3">
+          <h4 className="mb-3 text-sm font-semibold text-[var(--text-primary)]">
             Operaciones Simuladas ({trades.length})
           </h4>
           {trades.length === 0 ? (
-            <p className="text-xs text-[#617189]">
+            <p className="text-xs text-[var(--text-muted)]">
               Ningún activo alcanzó precio objetivo en este horizonte.
             </p>
           ) : (
-            <div className="max-h-[320px] overflow-x-auto overflow-y-auto">
-              <table className="w-full min-w-[540px] border-collapse text-left text-[11px] tabular-nums">
-                <thead className="sticky top-0 border-b border-[#1a2436] bg-[#0b111d] text-[10px] uppercase text-[#617189]">
+            <div className="max-h-[340px] overflow-x-auto overflow-y-auto">
+              <table className="w-full min-w-[520px] border-collapse text-left text-xs tabular-nums">
+                <thead className="sticky top-0 border-b border-[var(--border-subtle)] bg-[var(--bg-card)] text-[11px] font-medium text-[var(--text-muted)]">
                   <tr>
-                    <th className="pb-2">Activo</th>
-                    <th className="pb-2">Entrada → Salida</th>
-                    <th className="pb-2">Motivo</th>
-                    <th className="pb-2 text-right">Resultado</th>
+                    <th className="pb-2.5">Activo</th>
+                    <th className="pb-2.5">Fechas</th>
+                    <th className="pb-2.5">Motivo</th>
+                    <th className="pb-2.5 text-right">Resultado</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#1a2436]/50 font-mono">
+                <tbody className="divide-y divide-[var(--border-subtle)] font-mono text-[11px]">
                   {trades.slice(0, 40).map((t, idx) => {
                     const win = t.pnlUsd >= 0;
                     return (
                       <tr key={`${t.symbol}-${t.entryDate}-${idx}`}>
-                        <td className="py-2 font-bold text-[#e6edf7]">{t.symbol}</td>
-                        <td className="py-2 text-[#93a4bd]">
-                          <div>
-                            {t.entryDate} → {t.exitDate}
-                          </div>
-                          <div className="text-[10px] text-[#617189]">
+                        <td className="py-2.5 font-semibold text-[var(--text-primary)]">
+                          {t.symbol}
+                        </td>
+                        <td className="py-2.5 text-[var(--text-secondary)]">
+                          <div>{t.entryDate} → {t.exitDate}</div>
+                          <div className="text-[10px] text-[var(--text-muted)]">
                             ${t.entryPrice.toFixed(2)} → ${t.exitPrice.toFixed(2)} ({t.holdingDays}d)
                           </div>
                         </td>
-                        <td className="py-2 font-sans text-[10px] text-[#cbd5e1]">
-                          <div className="max-w-[180px] truncate" title={t.entryReason}>
+                        <td className="py-2.5 font-sans text-[11px] text-[var(--text-secondary)]">
+                          <div className="max-w-[170px] truncate" title={t.entryReason}>
                             {t.entryReason}
                           </div>
-                          <span className="text-[#617189]">Salida: {t.exitReason}</span>
+                          <span className="text-[10px] text-[var(--text-muted)]">
+                            {t.exitReason}
+                          </span>
                         </td>
                         <td
-                          className={`py-2 text-right font-semibold ${
-                            win ? "text-emerald-400" : "text-rose-400"
+                          className={`py-2.5 text-right font-medium ${
+                            win ? "text-[var(--positive)]" : "text-[var(--negative)]"
                           }`}
                         >
-                          <div>
-                            {win ? "+" : "-"}
-                            {fmtUsd(t.pnlUsd)}
-                          </div>
-                          <div className="text-[10px] opacity-85">
-                            {fmtSignedPct(t.pnlPct)}
-                          </div>
+                          <div>{win ? "+" : "-"}{fmtUsd(t.pnlUsd)}</div>
+                          <div className="text-[10px]">{fmtSignedPct(t.pnlPct)}</div>
                         </td>
                       </tr>
                     );
@@ -427,6 +381,30 @@ export function PortfolioSimulationView({
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+function KpiCard({
+  label,
+  value,
+  sub,
+  valueCls = "text-[var(--text-primary)]",
+  subCls = "text-[var(--text-secondary)]",
+}: {
+  label: string;
+  value: string;
+  sub: string;
+  valueCls?: string;
+  subCls?: string;
+}) {
+  return (
+    <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
+      <div className="text-[11px] font-medium text-[var(--text-muted)]">{label}</div>
+      <div className={`mt-1.5 font-mono text-2xl font-semibold tracking-tight tabular-nums ${valueCls}`}>
+        {value}
+      </div>
+      <div className={`mt-1 font-mono text-[11px] ${subCls}`}>{sub}</div>
     </div>
   );
 }

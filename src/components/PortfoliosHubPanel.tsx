@@ -6,27 +6,22 @@ import {
   Loader2,
   Plus,
   RefreshCw,
-  ShieldCheck,
-  Sparkles,
   Trash2,
-  Trophy,
-  Wallet,
 } from "lucide-react";
 import type {
   PortfolioLeaderboardCard,
   PortfoliosLeaderboardResponse,
 } from "@/lib/paper/portfolio";
 import {
-  CATEGORY_META,
   INVESTOR_STRATEGIES,
   InvestorStrategyId,
-  PortfolioCategory,
   RISK_PROFILE_DEFAULTS,
   RiskProfile,
 } from "@/lib/paper/presets";
 
 interface PortfoliosHubPanelProps {
   leaderboard: PortfoliosLeaderboardResponse | null;
+  searchQuery?: string;
   rebalancing: boolean;
   onSelectPortfolio: (accountId: string) => void;
   onOpenBuilder: () => void;
@@ -65,8 +60,8 @@ function MiniSparkline({ values, positive }: { values: number[]; positive: boole
   const min = Math.min(...pts);
   const max = Math.max(...pts);
   const span = max - min || 1;
-  const w = 104;
-  const h = 30;
+  const w = 88;
+  const h = 28;
   const coords = pts
     .map((v, i) => {
       const x = (i / (pts.length - 1)) * w;
@@ -79,8 +74,8 @@ function MiniSparkline({ values, positive }: { values: number[]; positive: boole
     <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
       <polyline
         fill="none"
-        stroke={positive ? "#10b981" : "#f43f5e"}
-        strokeWidth="1.75"
+        stroke={positive ? "var(--positive)" : "var(--negative)"}
+        strokeWidth="1.6"
         strokeLinecap="round"
         strokeLinejoin="round"
         points={coords}
@@ -91,6 +86,7 @@ function MiniSparkline({ values, positive }: { values: number[]; positive: boole
 
 export function PortfoliosHubPanel({
   leaderboard,
+  searchQuery = "",
   rebalancing,
   onSelectPortfolio,
   onOpenBuilder,
@@ -102,33 +98,50 @@ export function PortfoliosHubPanel({
 
   if (!leaderboard) {
     return (
-      <div className="mx-auto flex max-w-6xl items-center justify-center py-24 text-xs text-[#93a4bd]">
-        <Loader2 className="mr-2 h-5 w-5 animate-spin text-emerald-400" />
-        Cargando carteras modelo y oportunidades...
+      <div className="mx-auto flex max-w-7xl items-center justify-center py-28 text-xs text-[var(--text-secondary)]">
+        <Loader2 className="mr-2 h-4 w-4 animate-spin text-[var(--text-muted)]" />
+        Cargando carteras modelo...
       </div>
     );
   }
 
   const { cycle, portfolios, annualHistory } = leaderboard;
+  const q = searchQuery.trim().toLowerCase();
+
+  const matchesSearch = (p: PortfolioLeaderboardCard) => {
+    if (!q) return true;
+    return (
+      p.name.toLowerCase().includes(q) ||
+      p.description.toLowerCase().includes(q) ||
+      p.symbols.some((s) => s.toLowerCase().includes(q)) ||
+      (INVESTOR_STRATEGIES[p.investorStrategy as InvestorStrategyId]?.label
+        .toLowerCase()
+        .includes(q) ?? false)
+    );
+  };
+
   const conservativeList = portfolios.filter(
-    (p) => p.riskProfile === "CONSERVADOR" || p.category === "BONDS",
+    (p) => (p.riskProfile === "CONSERVADOR" || p.category === "BONDS") && matchesSearch(p),
   );
   const qualityList = portfolios.filter(
     (p) =>
-      p.category === "DIVIDENDS" ||
-      p.category === "SP500_BONDS" ||
-      p.category === "GOLD" ||
-      p.investorStrategy === "BUFFETT_VALUE" ||
-      p.investorStrategy === "DALIO_ALL_WEATHER",
+      (p.category === "DIVIDENDS" ||
+        p.category === "SP500_BONDS" ||
+        p.category === "GOLD" ||
+        p.investorStrategy === "BUFFETT_VALUE" ||
+        p.investorStrategy === "DALIO_ALL_WEATHER") &&
+      matchesSearch(p),
   );
   const growthList = portfolios.filter(
     (p) =>
-      p.category === "TECH" ||
-      p.category === "AI" ||
-      p.category === "CRYPTO" ||
-      p.riskProfile === "AGRESIVO",
+      (p.category === "TECH" ||
+        p.category === "AI" ||
+        p.category === "CRYPTO" ||
+        p.riskProfile === "AGRESIVO") &&
+      matchesSearch(p),
   );
-  const customs = portfolios.filter((p) => !p.isPreset);
+  const customs = portfolios.filter((p) => !p.isPreset && matchesSearch(p));
+  const allFiltered = portfolios.filter(matchesSearch);
 
   const visibleList: PortfolioLeaderboardCard[] =
     tab === "CONSERVATIVE"
@@ -139,7 +152,7 @@ export function PortfoliosHubPanel({
           ? growthList
           : tab === "CUSTOM"
             ? customs
-            : portfolios;
+            : allFiltered;
 
   const handleDelete = async (e: React.MouseEvent, id: string, name: string) => {
     e.stopPropagation();
@@ -153,153 +166,134 @@ export function PortfoliosHubPanel({
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 p-4 py-6 lg:p-8">
-      {/* Executive Investor Hero */}
-      <div className="relative overflow-hidden rounded-2xl border border-[#1a2436] bg-[#0b111d] p-6 lg:p-7">
-        <div className="pointer-events-none absolute -right-20 -top-20 h-64 w-64 rounded-full bg-emerald-500/8 blur-3xl" />
-        <div className="pointer-events-none absolute -bottom-24 left-1/3 h-48 w-48 rounded-full bg-cyan-500/6 blur-3xl" />
-
-        <div className="relative flex flex-wrap items-center justify-between gap-5">
-          <div className="max-w-2xl">
-            <div className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-300">
-              <ShieldCheck className="h-3.5 w-3.5" />
-              Estrategias Profesionales · Liquidez Protegida · Simulación Multi-Año
-            </div>
-            <h1 className="mt-3 text-xl font-bold tracking-tight text-[#f1f5f9] lg:text-2xl">
-              Armá tu cartera según tus preferencias. Comprá solo cuando hay oportunidad.
-            </h1>
-            <p className="mt-2 text-xs leading-relaxed text-[#93a4bd] lg:text-[13px]">
-              Estudiamos acciones, bonos del Tesoro, ETFs, oro y cripto con soportes, resistencias,
-              patrones de los últimos años y criterios de inversores profesionales (Buffett, Minervini,
-              Dalio y Antonacci). Tu cartera conserva liquidez y te explica exactamente qué precio busca.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              onClick={onOpenBuilder}
-              className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-semibold text-[#04110b] transition hover:bg-emerald-400"
-            >
-              <Plus className="h-4 w-4" />
-              Armar mi Cartera
-            </button>
-
-            <button
-              type="button"
-              onClick={() => void onRebalanceNow()}
-              disabled={rebalancing}
-              className="inline-flex items-center gap-2 rounded-xl border border-[#1f2b40] bg-[#0d1320] px-3.5 py-2.5 text-xs font-medium text-[#cbd5e1] transition hover:border-cyan-500/40 hover:text-cyan-200 disabled:opacity-50"
-            >
-              {rebalancing ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-cyan-400" />
-              ) : (
-                <RefreshCw className="h-3.5 w-3.5" />
-              )}
-              Buscar oportunidades ahora
-            </button>
-          </div>
+    <div className="mx-auto flex w-full max-w-7xl flex-col gap-8 px-4 py-8 lg:px-8 lg:py-10">
+      {/* Editorial Minimalist Hero */}
+      <section className="flex flex-col justify-between gap-6 border-b border-[var(--border-subtle)] pb-8 lg:flex-row lg:items-end">
+        <div className="max-w-2xl">
+          <p className="text-xs font-medium text-[var(--text-muted)]">
+            Estudio de Carteras &amp; Oportunidades
+          </p>
+          <h1 className="mt-2 text-2xl font-bold tracking-tight text-[var(--text-primary)] sm:text-3xl">
+            Armá tu cartera según tu perfil. Comprá solo cuando hay precio.
+          </h1>
+          <p className="mt-2.5 text-sm leading-relaxed text-[var(--text-secondary)]">
+            Analizamos acciones, bonos del Tesoro, ETFs, oro y cripto con soportes,
+            resistencias y estrategias de inversores profesionales (Buffett, Minervini,
+            Dalio y Antonacci). Siempre conservamos liquidez esperando el punto exacto.
+          </p>
         </div>
 
-        {/* 3 concise value pillars */}
-        <div className="relative mt-5 grid grid-cols-1 gap-3 border-t border-[#1a2436] pt-4 sm:grid-cols-3">
-          <MiniPillar
-            icon={<Wallet className="h-3.5 w-3.5 text-amber-300" />}
-            title="Nunca te quedás sin efectivo"
-            text="Mantenemos reserva de liquidez mínima (15%–30%) esperando descuentos reales."
-          />
-          <MiniPillar
-            icon={<Sparkles className="h-3.5 w-3.5 text-emerald-300" />}
-            title="Precios objetivo explicados"
-            text="Cada activo muestra su zona de compra, soporte, resistencia y por qué esperar."
-          />
-          <MiniPillar
-            icon={<Trophy className="h-3.5 w-3.5 text-cyan-300" />}
-            title="Simulación 1A / 2A / 3A"
-            text="Probá cómo habría rendido tu cartera frente a Buy & Hold antes y después de editarla."
-          />
+        <div className="flex shrink-0 flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={onOpenBuilder}
+            className="inline-flex h-10 items-center gap-2 rounded-lg bg-[var(--cta-bg)] px-4 text-xs font-semibold text-[var(--cta-text)] transition hover:bg-[var(--cta-hover)]"
+          >
+            <Plus className="h-4 w-4" />
+            Armar mi Cartera
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void onRebalanceNow()}
+            disabled={rebalancing}
+            className="inline-flex h-10 items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-4 text-xs font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)] disabled:opacity-50"
+          >
+            {rebalancing ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <RefreshCw className="h-3.5 w-3.5" />
+            )}
+            Actualizar oportunidades
+          </button>
         </div>
+      </section>
+
+      {/* Clean Underline Filter Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-5 overflow-x-auto border-b border-[var(--border-subtle)] pb-px">
+          <TabLink active={tab === "ALL"} onClick={() => setTab("ALL")}>
+            Todas ({allFiltered.length})
+          </TabLink>
+          <TabLink active={tab === "CONSERVATIVE"} onClick={() => setTab("CONSERVATIVE")}>
+            Conservadoras &amp; Bonos
+          </TabLink>
+          <TabLink active={tab === "QUALITY"} onClick={() => setTab("QUALITY")}>
+            Calidad &amp; Refugio
+          </TabLink>
+          <TabLink active={tab === "GROWTH"} onClick={() => setTab("GROWTH")}>
+            Crecimiento &amp; Tech
+          </TabLink>
+          <TabLink active={tab === "CUSTOM"} onClick={() => setTab("CUSTOM")}>
+            Mis Carteras ({customs.length})
+          </TabLink>
+          <TabLink active={tab === "HISTORY"} onClick={() => setTab("HISTORY")}>
+            Historial Anual
+          </TabLink>
+        </div>
+
+        <span className="hidden text-xs text-[var(--text-muted)] xl:inline">
+          {portfolios.length} carteras activas · Ciclo {cycle.year}
+        </span>
       </div>
 
-      {/* Category / Profile Filters */}
-      <div className="flex flex-wrap items-center gap-1.5">
-        <TabButton active={tab === "ALL"} onClick={() => setTab("ALL")}>
-          Todas ({portfolios.length})
-        </TabButton>
-        <TabButton active={tab === "CONSERVATIVE"} onClick={() => setTab("CONSERVATIVE")}>
-          Conservadoras &amp; Bonos ({conservativeList.length})
-        </TabButton>
-        <TabButton active={tab === "QUALITY"} onClick={() => setTab("QUALITY")}>
-          Calidad &amp; Refugio ({qualityList.length})
-        </TabButton>
-        <TabButton active={tab === "GROWTH"} onClick={() => setTab("GROWTH")}>
-          Crecimiento, IA &amp; Cripto ({growthList.length})
-        </TabButton>
-        <TabButton active={tab === "CUSTOM"} onClick={() => setTab("CUSTOM")}>
-          Mis Carteras ({customs.length})
-        </TabButton>
-        <TabButton active={tab === "HISTORY"} onClick={() => setTab("HISTORY")}>
-          Historial Anual
-        </TabButton>
-      </div>
-
-      {/* Cards or Annual History */}
+      {/* Cards Grid or Annual History */}
       {tab === "HISTORY" ? (
-        <div className="rounded-2xl border border-[#1a2436] bg-[#0b111d] p-5">
-          <div className="mb-3 flex items-center gap-2">
-            <Trophy className="h-4 w-4 text-amber-300" />
-            <h2 className="text-sm font-semibold text-[#e6edf7]">
-              Resultados Históricos Anuales (Ciclo {cycle.year} en curso · día {cycle.dayOfYear}/{cycle.totalDaysInYear})
-            </h2>
-          </div>
+        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-6">
+          <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+            Resultados Históricos Anuales
+          </h2>
+          <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+            Ciclo {cycle.year} en curso · Día {cycle.dayOfYear} de {cycle.totalDaysInYear}
+          </p>
 
           {annualHistory.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-[#26334a] px-6 py-12 text-center">
-              <p className="text-xs font-medium text-[#cbd5e1]">
-                Todavía no cerró el ciclo {cycle.year}.
+            <div className="mt-5 rounded-lg border border-dashed border-[var(--border-subtle)] px-6 py-14 text-center">
+              <p className="text-sm font-medium text-[var(--text-primary)]">
+                Todavía no cerró el ciclo {cycle.year}
               </p>
-              <p className="mt-1 text-[11px] text-[#617189]">
-                Al cerrar cada año, el sistema archiva el desempeño real de cada cartera acá y podés seguir
-                viendo la simulación histórica de 1, 2 y 3 años entrando a cualquier cartera.
+              <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                Mientras tanto podés ver la simulación histórica de 1, 2 y 3 años entrando a
+                cualquier cartera.
               </p>
             </div>
           ) : (
-            <div className="overflow-x-auto">
+            <div className="mt-5 overflow-x-auto">
               <table className="w-full min-w-[640px] border-collapse text-left text-xs tabular-nums">
-                <thead className="border-b border-[#1a2436] text-[10px] uppercase tracking-wider text-[#617189]">
+                <thead className="border-b border-[var(--border-subtle)] text-[11px] font-medium text-[var(--text-muted)]">
                   <tr>
-                    <th className="pb-2">Año</th>
-                    <th className="pb-2">Cartera</th>
-                    <th className="pb-2 text-right">Inicial → Final</th>
-                    <th className="pb-2 text-right">Retorno %</th>
-                    <th className="pb-2 text-right">Trades / WR</th>
-                    <th className="pb-2 text-right">Max DD</th>
+                    <th className="pb-3">Año</th>
+                    <th className="pb-3">Cartera</th>
+                    <th className="pb-3 text-right">Inicial → Final</th>
+                    <th className="pb-3 text-right">Retorno</th>
+                    <th className="pb-3 text-right">Trades / Acierto</th>
+                    <th className="pb-3 text-right">Caída Máx.</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#1a2436]/60 font-mono text-[11px]">
+                <tbody className="divide-y divide-[var(--border-subtle)] font-mono">
                   {annualHistory.map((r) => {
                     const win = r.returnPct >= 0;
                     return (
                       <tr key={r.id}>
-                        <td className="py-2.5 text-amber-300">{r.year}</td>
-                        <td className="py-2.5 font-sans font-medium text-[#e6edf7]">
+                        <td className="py-3 text-[var(--text-secondary)]">{r.year}</td>
+                        <td className="py-3 font-sans font-medium text-[var(--text-primary)]">
                           {r.accountName}
                         </td>
-                        <td className="py-2.5 text-right text-[#cbd5e1]">
+                        <td className="py-3 text-right text-[var(--text-secondary)]">
                           {fmtUsd(r.startEquity)} → {fmtUsd(r.endEquity)}
                         </td>
                         <td
-                          className={`py-2.5 text-right font-semibold ${
-                            win ? "text-emerald-400" : "text-rose-400"
+                          className={`py-3 text-right font-semibold ${
+                            win ? "text-[var(--positive)]" : "text-[var(--negative)]"
                           }`}
                         >
                           {win ? "+" : ""}
                           {r.returnPct.toFixed(2)}%
                         </td>
-                        <td className="py-2.5 text-right text-[#93a4bd]">
+                        <td className="py-3 text-right text-[var(--text-secondary)]">
                           {r.totalTrades} · {r.winRatePct.toFixed(0)}%
                         </td>
-                        <td className="py-2.5 text-right text-rose-400">
+                        <td className="py-3 text-right text-[var(--negative)]">
                           -{r.maxDrawdownPct.toFixed(2)}%
                         </td>
                       </tr>
@@ -311,17 +305,19 @@ export function PortfoliosHubPanel({
           )}
         </div>
       ) : visibleList.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-[#26334a] bg-[#0b111d] px-6 py-16 text-center">
-          <p className="text-xs font-medium text-[#cbd5e1]">
-            Todavía no armaste una cartera personalizada.
+        <div className="rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-subtle)] px-6 py-16 text-center">
+          <p className="text-sm font-medium text-[var(--text-primary)]">
+            {q
+              ? `No encontramos carteras para "${searchQuery}".`
+              : "Todavía no armaste una cartera personalizada."}
           </p>
-          <p className="mt-1 text-[11px] text-[#617189]">
-            Elegí bonos, dividendos, S&amp;P 500, Big Tech, oro o cripto y previsualizá su simulación antes de crearla.
+          <p className="mt-1 text-xs text-[var(--text-secondary)]">
+            Elegí tus bonos, acciones o ETFs favoritos y simulá 2 años antes de crearla.
           </p>
           <button
             type="button"
             onClick={onOpenBuilder}
-            className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-[#04110b] hover:bg-emerald-400"
+            className="mt-4 inline-flex h-9 items-center gap-1.5 rounded-lg bg-[var(--cta-bg)] px-4 text-xs font-semibold text-[var(--cta-text)] hover:bg-[var(--cta-hover)]"
           >
             <Plus className="h-3.5 w-3.5" />
             Armar mi Cartera
@@ -330,8 +326,6 @@ export function PortfoliosHubPanel({
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
           {visibleList.map((p) => {
-            const cat =
-              CATEGORY_META[p.category as PortfolioCategory] ?? CATEGORY_META.CUSTOM;
             const risk =
               RISK_PROFILE_DEFAULTS[p.riskProfile as RiskProfile] ??
               RISK_PROFILE_DEFAULTS.MODERADO;
@@ -351,28 +345,14 @@ export function PortfoliosHubPanel({
                 onKeyDown={(e) => {
                   if (e.key === "Enter" || e.key === " ") onSelectPortfolio(p.id);
                 }}
-                className="group flex cursor-pointer flex-col justify-between gap-4 rounded-2xl border border-[#1a2436] bg-[#0b111d] p-5 text-left transition hover:border-emerald-500/40"
+                className="group flex cursor-pointer flex-col justify-between rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5 text-left transition hover:border-[var(--border-strong)]"
               >
                 <div>
-                  {/* Top Badges */}
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span
-                        className={`rounded-md border px-1.5 py-0.5 text-[10px] font-medium ${risk.badgeClass}`}
-                      >
-                        {risk.label}
-                      </span>
-                      <span
-                        className={`rounded-md border px-1.5 py-0.5 text-[10px] font-medium ${strat.badgeClass}`}
-                      >
-                        {strat.shortLabel}
-                      </span>
-                      <span
-                        className={`rounded-md border px-1.5 py-0.5 text-[10px] font-medium ${cat.badgeClass}`}
-                      >
-                        {cat.label}
-                      </span>
-                    </div>
+                  {/* Single restrained metadata line — zero rainbow pills */}
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-medium text-[var(--text-muted)]">
+                      {risk.label} · Estilo {strat.shortLabel}
+                    </span>
 
                     <div className="flex items-center gap-1">
                       {!p.isPreset && (
@@ -380,7 +360,7 @@ export function PortfoliosHubPanel({
                           type="button"
                           disabled={deletingId === p.id}
                           onClick={(e) => void handleDelete(e, p.id, p.name)}
-                          className="flex h-6 w-6 items-center justify-center rounded-md text-[#617189] hover:bg-rose-500/15 hover:text-rose-300"
+                          className="flex h-6 w-6 items-center justify-center rounded-md text-[var(--text-muted)] transition hover:bg-[var(--negative-soft)] hover:text-[var(--negative)]"
                           title="Eliminar cartera"
                         >
                           {deletingId === p.id ? (
@@ -390,100 +370,69 @@ export function PortfoliosHubPanel({
                           )}
                         </button>
                       )}
-                      <ArrowUpRight className="h-4 w-4 text-[#475569] transition group-hover:text-emerald-400" />
+                      <ArrowUpRight className="h-4 w-4 text-[var(--text-muted)] transition group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[var(--text-primary)]" />
                     </div>
                   </div>
 
-                  {/* Name & Description */}
-                  <div className="mt-3">
-                    <h3 className="text-sm font-semibold text-[#f1f5f9]">{p.name}</h3>
-                    <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-[#617189]">
-                      {p.description}
-                    </p>
-                  </div>
+                  {/* Title & Desc */}
+                  <h3 className="mt-2.5 text-[15px] font-semibold tracking-tight text-[var(--text-primary)]">
+                    {p.name}
+                  </h3>
+                  <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-[var(--text-secondary)]">
+                    {p.description}
+                  </p>
 
-                  {/* Equity + Return % + Sparkline */}
-                  <div className="mt-4 flex items-end justify-between gap-3">
+                  {/* Hero return + sparkline */}
+                  <div className="mt-5 flex items-end justify-between gap-3">
                     <div>
-                      <div className="text-[10px] uppercase tracking-wider text-[#617189]">
-                        Seguimiento en vivo
+                      <div className="font-mono text-2xl font-semibold tracking-tight tabular-nums text-[var(--text-primary)]">
+                        {fmtUsd(p.summary.equityUsd)}
                       </div>
                       <div
-                        className={`mt-0.5 font-mono text-2xl font-bold tracking-tight tabular-nums ${
-                          isUp ? "text-emerald-400" : "text-rose-400"
+                        className={`mt-0.5 font-mono text-xs font-medium tabular-nums ${
+                          isUp ? "text-[var(--positive)]" : "text-[var(--negative)]"
                         }`}
                       >
                         {isUp ? "+" : ""}
-                        {p.summary.totalReturnPct.toFixed(2)}%
-                      </div>
-                      <div className="font-mono text-[11px] text-[#93a4bd] tabular-nums">
-                        {fmtUsd(p.summary.equityUsd)}
+                        {p.summary.totalReturnPct.toFixed(2)}% seguimiento
                       </div>
                     </div>
 
                     <MiniSparkline values={p.sparkline} positive={isUp} />
                   </div>
 
-                  {/* Cash Liquidity vs Invested Bar */}
-                  <div className="mt-3.5 rounded-xl bg-[#080d17] px-3 py-2">
-                    <div className="mb-1 flex items-center justify-between font-mono text-[10px]">
-                      <span className="text-amber-200">
-                        Liquidez {cashPct.toFixed(0)}% (piso {p.minCashReservePct}%)
+                  {/* Thin minimalist liquidity bar */}
+                  <div className="mt-5">
+                    <div className="mb-1.5 flex items-center justify-between text-[11px] tabular-nums">
+                      <span className="text-[var(--text-secondary)]">
+                        Liquidez {cashPct.toFixed(0)}%
                       </span>
-                      <span className="text-emerald-300">
-                        Invertido {investedPct.toFixed(0)}%
+                      <span className="text-[var(--text-muted)]">
+                        Piso mín. {p.minCashReservePct}%
                       </span>
                     </div>
-                    <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-[#1a2436]">
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
                       <div
-                        className="h-full bg-emerald-500 transition-all"
-                        style={{ width: `${investedPct}%` }}
-                      />
-                      <div
-                        className="h-full bg-amber-400/70 transition-all"
+                        className="h-full rounded-full bg-[var(--liquidity)] transition-all"
                         style={{ width: `${cashPct}%` }}
                       />
                     </div>
-                  </div>
-
-                  {/* Assets preview */}
-                  <div className="mt-3 flex flex-wrap gap-1">
-                    {p.symbols.length === 0 ? (
-                      <span className="rounded bg-[#121a2b] px-1.5 py-0.5 font-mono text-[9px] text-cyan-300">
-                        Selección global diversificada
-                      </span>
-                    ) : (
-                      <>
-                        {p.symbols.slice(0, 6).map((sym) => (
-                          <span
-                            key={sym}
-                            className="rounded bg-[#0d1320] px-1.5 py-0.5 font-mono text-[9px] text-[#93a4bd]"
-                          >
-                            {sym}
-                          </span>
-                        ))}
-                        {p.symbols.length > 6 && (
-                          <span className="rounded bg-[#0d1320] px-1.5 py-0.5 font-mono text-[9px] text-[#617189]">
-                            +{p.symbols.length - 6}
-                          </span>
-                        )}
-                      </>
-                    )}
+                    <div className="mt-1 text-[10px] text-[var(--text-muted)]">
+                      {investedPct.toFixed(0)}% invertido en oportunidades
+                    </div>
                   </div>
                 </div>
 
-                {/* Footer CTA */}
-                <div className="space-y-2 border-t border-[#1a2436] pt-3">
-                  <div className="flex items-center justify-between text-[10px] text-[#617189]">
-                    <span className="truncate pr-2 text-[#93a4bd]">
-                      {p.lastDecisionSummary || "Esperando oportunidades de compra..."}
-                    </span>
-                    <span className="shrink-0 font-mono">{fmtRelativeTime(p.lastDecisionAt)}</span>
-                  </div>
-                  <div className="flex items-center justify-between text-[11px] font-medium text-emerald-300">
-                    <span>Ver oportunidades y simulación</span>
-                    <span className="transition group-hover:translate-x-0.5">→</span>
-                  </div>
+                {/* Footer tickers + status */}
+                <div className="mt-5 flex items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-3.5 text-[11px]">
+                  <span className="truncate font-mono text-[var(--text-muted)]">
+                    {p.symbols.length === 0
+                      ? "Selección global"
+                      : `${p.symbols.slice(0, 4).join(" · ")}${p.symbols.length > 4 ? ` +${p.symbols.length - 4}` : ""}`}
+                  </span>
+                  <span className="shrink-0 font-medium text-[var(--text-primary)]">
+                    {fmtRelativeTime(p.lastDecisionAt)}
+                  </span>
                 </div>
               </div>
             );
@@ -494,29 +443,7 @@ export function PortfoliosHubPanel({
   );
 }
 
-function MiniPillar({
-  icon,
-  title,
-  text,
-}: {
-  icon: React.ReactNode;
-  title: string;
-  text: string;
-}) {
-  return (
-    <div className="flex items-start gap-2.5 text-xs">
-      <div className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border border-[#1f2b40] bg-[#080d17]">
-        {icon}
-      </div>
-      <div>
-        <div className="font-semibold text-[#e6edf7]">{title}</div>
-        <div className="mt-0.5 text-[11px] text-[#617189]">{text}</div>
-      </div>
-    </div>
-  );
-}
-
-function TabButton({
+function TabLink({
   active,
   onClick,
   children,
@@ -529,13 +456,16 @@ function TabButton({
     <button
       type="button"
       onClick={onClick}
-      className={`rounded-xl border px-3 py-1.5 text-xs font-medium transition ${
+      className={`relative whitespace-nowrap pb-3 text-xs font-semibold transition ${
         active
-          ? "border-emerald-500/35 bg-emerald-500/15 text-emerald-200"
-          : "border-[#1a2436] bg-[#0b111d] text-[#93a4bd] hover:text-[#e6edf7]"
+          ? "text-[var(--text-primary)]"
+          : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
       }`}
     >
       {children}
+      {active && (
+        <span className="absolute bottom-0 left-0 right-0 h-[2px] rounded-full bg-[var(--text-primary)]" />
+      )}
     </button>
   );
 }

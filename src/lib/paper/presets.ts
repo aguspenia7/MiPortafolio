@@ -118,7 +118,7 @@ export const INVESTOR_STRATEGIES: Record<InvestorStrategyId, InvestorStrategyDef
     buyRule:
       "Compra en retrocesos hacia soportes/EMA 50 o patrones con historial positivo. Nunca gasta toda la caja junta.",
     idealFor: "Inversores que buscan equilibrio entre retorno y caídas controladas.",
-    badgeClass: "border-cyan-500/35 bg-cyan-500/10 text-cyan-200",
+    badgeClass: "border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-secondary)]",
   },
   BUFFETT_VALUE: {
     id: "BUFFETT_VALUE",
@@ -130,7 +130,7 @@ export const INVESTOR_STRATEGIES: Record<InvestorStrategyId, InvestorStrategyDef
     buyRule:
       "Espera retrocesos desde máximos de 52 semanas hacia soportes mayores o medias largas con RSI calmo.",
     idealFor: "Horizonte de largo plazo y baja rotación en empresas líderes y dividendos.",
-    badgeClass: "border-emerald-500/35 bg-emerald-500/10 text-emerald-200",
+    badgeClass: "border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-secondary)]",
   },
   MINERVINI_TREND: {
     id: "MINERVINI_TREND",
@@ -142,7 +142,7 @@ export const INVESTOR_STRATEGIES: Record<InvestorStrategyId, InvestorStrategyDef
     buyRule:
       "Solo entra en retrocesos ordenados hacia EMA 20/EMA 50 o rupturas de compresión con volumen.",
     idealFor: "Crecimiento en acciones tech, IA y semiconductores con disciplina de stop.",
-    badgeClass: "border-violet-500/35 bg-violet-500/10 text-violet-200",
+    badgeClass: "border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-secondary)]",
   },
   DALIO_ALL_WEATHER: {
     id: "DALIO_ALL_WEATHER",
@@ -154,7 +154,7 @@ export const INVESTOR_STRATEGIES: Record<InvestorStrategyId, InvestorStrategyDef
     buyRule:
       "Busca entradas equilibradas en activos no correlacionados cerca de soporte o media sin euforia.",
     idealFor: "Estabilidad en cualquier ciclo económico (inflación, recesión o expansión).",
-    badgeClass: "border-amber-500/35 bg-amber-500/10 text-amber-200",
+    badgeClass: "border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-secondary)]",
   },
   ANTONACCI_MOMENTUM: {
     id: "ANTONACCI_MOMENTUM",
@@ -166,7 +166,7 @@ export const INVESTOR_STRATEGIES: Record<InvestorStrategyId, InvestorStrategyDef
     buyRule:
       "Compra activos con momentum positivo en pausas controladas; evita caídas prolongadas bajo EMA 200.",
     idealFor: "Combinaciones S&P 500 + Bonos del Tesoro y rotaciones tácticas.",
-    badgeClass: "border-blue-500/35 bg-blue-500/10 text-blue-200",
+    badgeClass: "border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-secondary)]",
   },
   INCOME_BONDS: {
     id: "INCOME_BONDS",
@@ -178,7 +178,7 @@ export const INVESTOR_STRATEGIES: Record<InvestorStrategyId, InvestorStrategyDef
     buyRule:
       "Acumula en soportes estructurales o bandas inferiores (Z-Score negativo) buscando rebote y preservación.",
     idealFor: "Perfiles conservadores que priorizan estabilidad y caja disponible.",
-    badgeClass: "border-teal-500/35 bg-teal-500/10 text-teal-200",
+    badgeClass: "border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-secondary)]",
   },
 };
 
@@ -197,53 +197,53 @@ export const CATEGORY_META: Record<
 > = {
   MULTI: {
     label: "Multi-Activo",
-    badgeClass: "border-cyan-500/35 bg-cyan-500/10 text-cyan-200",
-    dotClass: "bg-cyan-400",
+    badgeClass: "border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-secondary)]",
+    dotClass: "bg-[#1d4ed8] dark:bg-[#a1a1aa]",
   },
   TECH: {
     label: "Tecnológicas",
-    badgeClass: "border-blue-500/35 bg-blue-500/10 text-blue-200",
-    dotClass: "bg-blue-400",
+    badgeClass: "border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-secondary)]",
+    dotClass: "bg-[#1d4ed8] dark:bg-[#a1a1aa]",
   },
   AI: {
     label: "IA & Semis",
-    badgeClass: "border-violet-500/35 bg-violet-500/10 text-violet-200",
-    dotClass: "bg-violet-400",
+    badgeClass: "border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-secondary)]",
+    dotClass: "bg-[#0b0d10] dark:bg-[#f4f4f5]",
   },
   SP500_BONDS: {
     label: "S&P 500 & Bonos",
-    badgeClass: "border-emerald-500/35 bg-emerald-500/10 text-emerald-200",
-    dotClass: "bg-emerald-400",
+    badgeClass: "border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-secondary)]",
+    dotClass: "bg-[#059669] dark:bg-[#22c55e]",
   },
   BONDS: {
     label: "Bonos & Renta Fija",
-    badgeClass: "border-teal-500/35 bg-teal-500/10 text-teal-200",
-    dotClass: "bg-teal-400",
+    badgeClass: "border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-secondary)]",
+    dotClass: "bg-[#059669] dark:bg-[#22c55e]",
   },
   DIVIDENDS: {
     label: "Calidad & Dividendos",
-    badgeClass: "border-lime-500/35 bg-lime-500/10 text-lime-200",
-    dotClass: "bg-lime-400",
+    badgeClass: "border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-secondary)]",
+    dotClass: "bg-[#059669] dark:bg-[#22c55e]",
   },
   GOLD: {
     label: "Oro & Refugio",
-    badgeClass: "border-amber-500/35 bg-amber-500/10 text-amber-200",
-    dotClass: "bg-amber-400",
+    badgeClass: "border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-secondary)]",
+    dotClass: "bg-[#b45309] dark:bg-[#d4a359]",
   },
   CRYPTO: {
     label: "Cripto 24/7",
-    badgeClass: "border-orange-500/35 bg-orange-500/10 text-orange-200",
-    dotClass: "bg-orange-400",
+    badgeClass: "border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-secondary)]",
+    dotClass: "bg-[#b45309] dark:bg-[#d4a359]",
   },
   COMMODITIES: {
     label: "Materias Primas",
-    badgeClass: "border-yellow-500/35 bg-yellow-500/10 text-yellow-200",
-    dotClass: "bg-yellow-400",
+    badgeClass: "border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-secondary)]",
+    dotClass: "bg-[#b45309] dark:bg-[#d4a359]",
   },
   CUSTOM: {
     label: "Personalizada",
-    badgeClass: "border-pink-500/35 bg-pink-500/10 text-pink-200",
-    dotClass: "bg-pink-400",
+    badgeClass: "border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-secondary)]",
+    dotClass: "bg-[#1d4ed8] dark:bg-[#f4f4f5]",
   },
 };
 
@@ -269,7 +269,7 @@ export const RISK_PROFILE_DEFAULTS: Record<
     allocationPct: 16,
     maxOpenPositions: 5,
     minCashReservePct: 30,
-    badgeClass: "border-emerald-500/35 bg-emerald-500/10 text-emerald-300",
+    badgeClass: "border-[var(--border-subtle)] bg-[var(--positive-soft)] text-[var(--positive)]",
   },
   MODERADO: {
     label: "Moderado",
@@ -280,7 +280,7 @@ export const RISK_PROFILE_DEFAULTS: Record<
     allocationPct: 16,
     maxOpenPositions: 5,
     minCashReservePct: 20,
-    badgeClass: "border-cyan-500/35 bg-cyan-500/10 text-cyan-300",
+    badgeClass: "border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-primary)]",
   },
   AGRESIVO: {
     label: "Agresivo",
@@ -291,7 +291,7 @@ export const RISK_PROFILE_DEFAULTS: Record<
     allocationPct: 18,
     maxOpenPositions: 5,
     minCashReservePct: 15,
-    badgeClass: "border-amber-500/35 bg-amber-500/10 text-amber-200",
+    badgeClass: "border-[var(--border-subtle)] bg-[var(--warning-soft)] text-[var(--warning)]",
   },
 };
 

@@ -122,40 +122,50 @@ export function CandlestickChart({
     const el = containerRef.current;
     if (!el) return;
 
-    const chart = createChart(el, {
+    const isDark = document.documentElement.classList.contains("dark");
+    const getThemeOpts = (dark: boolean) => ({
       layout: {
-        background: { type: ColorType.Solid, color: "#0b111d" },
-        textColor: "#8c9db5",
-        fontFamily: "var(--font-jetbrains-mono), ui-monospace, monospace",
+        background: { type: ColorType.Solid, color: dark ? "#111114" : "#ffffff" },
+        textColor: dark ? "#a1a1aa" : "#5b6472",
+        fontFamily: "var(--font-ibm-mono), ui-monospace, monospace",
         fontSize: 11,
       },
       grid: {
-        vertLines: { color: "rgba(30, 41, 59, 0.55)" },
-        horzLines: { color: "rgba(30, 41, 59, 0.55)" },
+        vertLines: { color: dark ? "rgba(255, 255, 255, 0.05)" : "#f1f4f8" },
+        horzLines: { color: dark ? "rgba(255, 255, 255, 0.05)" : "#f1f4f8" },
       },
       crosshair: {
         mode: CrosshairMode.Normal,
         vertLine: {
-          color: "rgba(6, 182, 212, 0.45)",
-          labelBackgroundColor: "#0e7490",
+          color: dark ? "rgba(244, 244, 245, 0.3)" : "rgba(11, 13, 16, 0.25)",
+          labelBackgroundColor: dark ? "#27272a" : "#0b0d10",
         },
         horzLine: {
-          color: "rgba(6, 182, 212, 0.45)",
-          labelBackgroundColor: "#0e7490",
+          color: dark ? "rgba(244, 244, 245, 0.3)" : "rgba(11, 13, 16, 0.25)",
+          labelBackgroundColor: dark ? "#27272a" : "#0b0d10",
         },
       },
       rightPriceScale: {
-        borderColor: "#1a2436",
+        borderColor: dark ? "rgba(255, 255, 255, 0.08)" : "#e6eaf0",
         scaleMargins: { top: 0.14, bottom: 0.22 },
       },
       timeScale: {
-        borderColor: "#1a2436",
+        borderColor: dark ? "rgba(255, 255, 255, 0.08)" : "#e6eaf0",
         timeVisible: timeframe !== "1d",
         secondsVisible: false,
       },
+    });
+
+    const chart = createChart(el, {
+      ...getThemeOpts(isDark),
       width: el.clientWidth,
       height: el.clientHeight,
     });
+
+    const onThemeChange = () => {
+      chart.applyOptions(getThemeOpts(document.documentElement.classList.contains("dark")));
+    };
+    window.addEventListener("quantradar-theme-change", onThemeChange);
 
     const candleSeries = chart.addSeries(CandlestickSeries, {
       upColor: "#10b981",
@@ -193,6 +203,7 @@ export function CandlestickChart({
     ro.observe(el);
 
     return () => {
+      window.removeEventListener("quantradar-theme-change", onThemeChange);
       ro.disconnect();
       overlaySeriesRef.current = [];
       srPriceLinesRef.current = [];
@@ -468,42 +479,42 @@ export function CandlestickChart({
   const isBull = changePct >= 0;
 
   return (
-    <div className="relative h-full w-full overflow-hidden rounded-xl border border-[#1a2436] bg-[#0b111d]">
+    <div className="relative h-full w-full overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)]">
       {activeCandle && (
         <div className="pointer-events-none absolute left-3 top-3 z-10 flex max-w-[calc(100%-96px)] flex-col gap-1">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-[#1e293b]/90 bg-[#0d1320]/88 px-3 py-1.5 font-mono text-[11px] backdrop-blur-md tabular-nums">
-            <span className="font-semibold text-[#e6edf7]">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-card)]/92 px-3 py-1.5 font-mono text-[11px] backdrop-blur-md tabular-nums">
+            <span className="font-semibold text-[var(--text-primary)]">
               {symbol} · {timeframe}
             </span>
-            <span className="text-[#64748b]">{formatTimestamp(activeCandle.time, timeframe)}</span>
-            <span className="text-[#93a4bd]">
-              O <span className="text-[#e6edf7]">{formatPrice(activeCandle.open)}</span>
+            <span className="text-[var(--text-muted)]">{formatTimestamp(activeCandle.time, timeframe)}</span>
+            <span className="text-[var(--text-secondary)]">
+              O <span className="text-[var(--text-primary)]">{formatPrice(activeCandle.open)}</span>
             </span>
-            <span className="text-[#93a4bd]">
-              H <span className="text-emerald-400">{formatPrice(activeCandle.high)}</span>
+            <span className="text-[var(--text-secondary)]">
+              H <span className="text-[var(--positive)]">{formatPrice(activeCandle.high)}</span>
             </span>
-            <span className="text-[#93a4bd]">
-              L <span className="text-rose-400">{formatPrice(activeCandle.low)}</span>
+            <span className="text-[var(--text-secondary)]">
+              L <span className="text-[var(--negative)]">{formatPrice(activeCandle.low)}</span>
             </span>
-            <span className="text-[#93a4bd]">
+            <span className="text-[var(--text-secondary)]">
               C{" "}
-              <span className={isBull ? "text-emerald-400" : "text-rose-400"}>
+              <span className={isBull ? "text-[var(--positive)]" : "text-[var(--negative)]"}>
                 {formatPrice(activeCandle.close)}
               </span>{" "}
-              <span className={isBull ? "text-emerald-400/90" : "text-rose-400/90"}>
+              <span className={isBull ? "text-[var(--positive)]" : "text-[var(--negative)]"}>
                 ({isBull ? "+" : ""}
                 {changePct.toFixed(2)}%)
               </span>
             </span>
-            <span className="text-[#93a4bd]">
-              Vol <span className="text-cyan-300">{formatVolume(activeCandle.volume)}</span>
+            <span className="text-[var(--text-secondary)]">
+              Vol <span className="text-[var(--text-primary)]">{formatVolume(activeCandle.volume)}</span>
             </span>
             {warmupCount > 0 && (
-              <span className="rounded bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-amber-300">
+              <span className="rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)]">
                 +{warmupCount} warmup
               </span>
             )}
-            <span className="text-[#617189]">{currencyLabel}</span>
+            <span className="text-[var(--text-muted)]">{currencyLabel}</span>
           </div>
 
           {showOverlays && overlays && overlays.movingAverages.length > 0 && (
@@ -511,7 +522,7 @@ export function CandlestickChart({
               {overlays.movingAverages.map((ma) => (
                 <span
                   key={ma.id}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-[#1e293b]/80 bg-[#0d1320]/85 px-2 py-0.5 font-mono text-[10px] text-[#cbd5e1] backdrop-blur-sm"
+                  className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-card)]/90 px-2 py-0.5 font-mono text-[10px] text-[var(--text-secondary)] backdrop-blur-sm"
                 >
                   <span
                     className="h-2 w-2 rounded-full"

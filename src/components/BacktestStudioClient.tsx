@@ -5,10 +5,10 @@ import {
   AlertTriangle,
   CheckCircle2,
   HelpCircle,
-  Layers,
+  Moon,
   Plus,
-  Radar,
-  Wallet,
+  Search,
+  Sun,
   X,
 } from "lucide-react";
 import { ChartAuditModal } from "@/components/ChartAuditModal";
@@ -37,6 +37,8 @@ export function BacktestStudioClient() {
   const [activeSignals, setActiveSignals] = useState<RadarSignal[]>([]);
   const [rebalancingAll, setRebalancingAll] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [isDark, setIsDark] = useState(false);
 
   const [showBuilderModal, setShowBuilderModal] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -61,6 +63,26 @@ export function BacktestStudioClient() {
     error: null,
     payload: null,
   });
+
+  useEffect(() => {
+    setIsDark(document.documentElement.classList.contains("dark"));
+  }, []);
+
+  const toggleTheme = useCallback(() => {
+    const nextDark = !document.documentElement.classList.contains("dark");
+    if (nextDark) {
+      document.documentElement.classList.add("dark");
+    } else {
+      document.documentElement.classList.remove("dark");
+    }
+    setIsDark(nextDark);
+    try {
+      localStorage.setItem("quantradar-theme", nextDark ? "dark" : "light");
+    } catch {
+      // ignore storage failure
+    }
+    window.dispatchEvent(new CustomEvent("quantradar-theme-change", { detail: { isDark: nextDark } }));
+  }, []);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -134,6 +156,25 @@ export function BacktestStudioClient() {
     }
     return s;
   }, [portfolio]);
+
+  const handleSearchSubmit = useCallback(
+    (e: React.FormEvent) => {
+      e.preventDefault();
+      const q = searchQuery.trim().toLowerCase();
+      if (!q || !leaderboard) return;
+      const match = leaderboard.portfolios.find(
+        (p) =>
+          p.name.toLowerCase().includes(q) ||
+          p.symbols.some((s) => s.toLowerCase() === q),
+      );
+      if (match) {
+        handleSelectPortfolio(match.id);
+      } else {
+        setView("PORTFOLIOS");
+      }
+    },
+    [searchQuery, leaderboard, handleSelectPortfolio],
+  );
 
   const handleOpenInDemo = useCallback(
     async (sig: RadarSignal) => {
@@ -234,7 +275,7 @@ export function BacktestStudioClient() {
       if (res.ok) {
         setPortfolio(json as PaperPortfolioState);
         void fetchLeaderboard(false);
-        showToast("Preferencias de cartera actualizadas. Recalculando estudio...");
+        showToast("Preferencias actualizadas. Recalculando estudio...");
       } else {
         setError(json.error || "No se pudieron actualizar las preferencias.");
       }
@@ -293,7 +334,7 @@ export function BacktestStudioClient() {
       setLeaderboard(json.leaderboard as PortfoliosLeaderboardResponse);
       void syncPortfolio(false, selectedAccountId);
       showToast(
-        `Estudio listo (${(json.elapsedMs / 1000).toFixed(1)}s) · ${json.autoOpenedCount} nueva(s) compra(s) en oportunidad real.`,
+        `Estudio listo (${(json.elapsedMs / 1000).toFixed(1)}s) · ${json.autoOpenedCount} compra(s) en oportunidad real.`,
       );
     } catch {
       setError("Error de red buscando oportunidades.");
@@ -335,7 +376,7 @@ export function BacktestStudioClient() {
       setView("PORTFOLIO");
       showToast(
         meta.openPositionsCount > 0
-          ? `Cartera "${meta.name}" creada (${meta.openPositionsCount} compra(s) en oportunidad real, liquidez protegida).`
+          ? `Cartera "${meta.name}" creada (${meta.openPositionsCount} compra(s) en oportunidad real).`
           : `Cartera "${meta.name}" creada con 100% en liquidez esperando precios objetivo.`,
       );
     },
@@ -393,7 +434,7 @@ export function BacktestStudioClient() {
     (meta: { autoOpenedCount: number; autoOpenedSymbols: string[] }) => {
       if (meta.autoOpenedCount > 0) {
         showToast(
-          `Se detectaron ${meta.autoOpenedCount} entrada(s) en oportunidad real: ${meta.autoOpenedSymbols.slice(0, 4).join(", ")}.`,
+          `Se detectaron ${meta.autoOpenedCount} entrada(s): ${meta.autoOpenedSymbols.slice(0, 4).join(", ")}.`,
         );
       }
       void syncPortfolio(false, selectedAccountId);
@@ -402,132 +443,158 @@ export function BacktestStudioClient() {
     [showToast, syncPortfolio, fetchLeaderboard, selectedAccountId],
   );
 
-  const equity = portfolio?.summary.equityUsd ?? 10000;
-  const retPct = portfolio?.summary.totalReturnPct ?? 0;
-
   return (
-    <div className="flex min-h-screen flex-col">
-      {/* Clean Investor-Focused Header */}
-      <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-[#1a2436] bg-[#070b12]/92 px-4 backdrop-blur-md lg:px-6">
-        <button
-          type="button"
-          onClick={() => {
-            setView("PORTFOLIOS");
-            void fetchLeaderboard(false);
-          }}
-          className="flex items-center gap-2.5"
-        >
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-400">
-            <Layers className="h-4 w-4" />
-          </div>
-          <span className="hidden text-sm font-semibold tracking-tight text-[#e6edf7] sm:inline">
-            QuantRadar
-          </span>
-        </button>
+    <div className="flex min-h-screen flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+      {/* Crisp Top Navigation (Mockup C light / Mockup B carbon dark) */}
+      <header className="sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)]/95 backdrop-blur-md">
+        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 lg:px-8">
+          <div className="flex h-full items-center gap-6 lg:gap-8">
+            {/* Minimalist geometric brand mark */}
+            <button
+              type="button"
+              onClick={() => {
+                setView("PORTFOLIOS");
+                void fetchLeaderboard(false);
+              }}
+              className="flex shrink-0 items-center gap-2.5 text-left"
+            >
+              <svg
+                width="24"
+                height="24"
+                viewBox="0 0 24 24"
+                fill="none"
+                className="text-[var(--brand-accent)]"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1.75" />
+                <circle cx="12" cy="12" r="4.5" stroke="currentColor" strokeWidth="1.5" opacity="0.6" />
+                <line x1="12" y1="12" x2="18.2" y2="5.8" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
+                <circle cx="12" cy="12" r="1.5" fill="currentColor" />
+              </svg>
+              <span className="text-[15px] font-bold tracking-tight text-[var(--text-primary)]">
+                QuantRadar
+              </span>
+            </button>
 
-        {/* 3 Clear Views */}
-        <nav className="flex items-center gap-1 rounded-xl border border-[#1a2436] bg-[#0d1320] p-1">
-          <button
-            type="button"
+            {/* Underline Navigation Tabs */}
+            <nav className="hidden h-full items-center gap-6 md:flex">
+              <NavTab
+                active={view === "PORTFOLIOS"}
+                onClick={() => {
+                  setView("PORTFOLIOS");
+                  void fetchLeaderboard(false);
+                }}
+              >
+                Carteras
+              </NavTab>
+              <NavTab
+                active={view === "PORTFOLIO"}
+                onClick={() => {
+                  setView("PORTFOLIO");
+                  void syncPortfolio(false, selectedAccountId);
+                }}
+              >
+                Mi Cartera
+              </NavTab>
+              <NavTab
+                active={view === "RADAR"}
+                onClick={() => setView("RADAR")}
+                badge={activeSignals.length > 0 ? activeSignals.length : undefined}
+              >
+                Estudio de Mercado
+              </NavTab>
+            </nav>
+          </div>
+
+          {/* Right Controls: Search + CTA + Theme Switch + Help */}
+          <div className="flex items-center gap-2.5">
+            <form onSubmit={handleSearchSubmit} className="relative hidden lg:block">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  if (view !== "PORTFOLIOS" && e.target.value.trim().length > 0) {
+                    setView("PORTFOLIOS");
+                  }
+                }}
+                placeholder="Buscar acción, bono o cartera..."
+                className="h-9 w-56 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] pl-9 pr-3 text-xs text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none transition focus:border-[var(--border-strong)] focus:bg-[var(--bg-card)] xl:w-64"
+              />
+            </form>
+
+            <button
+              type="button"
+              onClick={() => setShowBuilderModal(true)}
+              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-[var(--cta-bg)] px-3.5 text-xs font-semibold text-[var(--cta-text)] transition hover:bg-[var(--cta-hover)]"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Armar mi Cartera</span>
+              <span className="sm:hidden">Armar</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleTheme}
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+              title={isDark ? "Cambiar a modo claro" : "Cambiar a modo oscuro Carbon Noir"}
+              aria-label={isDark ? "Activar modo claro" : "Activar modo oscuro"}
+            >
+              {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowMethodology(true)}
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+              title="Metodología, estrategias profesionales y patrones"
+              aria-label="Metodología"
+            >
+              <HelpCircle className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Compact Mobile Tabs */}
+        <div className="flex items-center gap-5 overflow-x-auto border-t border-[var(--border-subtle)] px-4 md:hidden">
+          <NavTab
+            mobile
+            active={view === "PORTFOLIOS"}
             onClick={() => {
               setView("PORTFOLIOS");
               void fetchLeaderboard(false);
             }}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-              view === "PORTFOLIOS"
-                ? "border border-emerald-500/35 bg-emerald-500/15 text-emerald-200"
-                : "border border-transparent text-[#93a4bd] hover:text-[#e6edf7]"
-            }`}
           >
-            <Layers className="h-3.5 w-3.5" />
             Carteras
-            {leaderboard && (
-              <span className="rounded-full bg-emerald-500/20 px-1.5 font-mono text-[10px] text-emerald-200">
-                {leaderboard.portfolios.length}
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
+          </NavTab>
+          <NavTab
+            mobile
+            active={view === "PORTFOLIO"}
             onClick={() => {
               setView("PORTFOLIO");
               void syncPortfolio(false, selectedAccountId);
             }}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-              view === "PORTFOLIO"
-                ? "border border-cyan-500/35 bg-cyan-500/15 text-cyan-200"
-                : "border border-transparent text-[#93a4bd] hover:text-[#e6edf7]"
-            }`}
           >
-            <Wallet className="h-3.5 w-3.5" />
             Mi Cartera
-          </button>
-
-          <button
-            type="button"
+          </NavTab>
+          <NavTab
+            mobile
+            active={view === "RADAR"}
             onClick={() => setView("RADAR")}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-              view === "RADAR"
-                ? "border border-amber-500/35 bg-amber-500/15 text-amber-200"
-                : "border border-transparent text-[#93a4bd] hover:text-[#e6edf7]"
-            }`}
           >
-            <Radar className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Estudio de Mercado</span>
-            <span className="sm:hidden">Mercado</span>
-            {activeSignals.length > 0 && (
-              <span className="rounded-full bg-amber-500/20 px-1.5 font-mono text-[10px] text-amber-200">
-                {activeSignals.length}
-              </span>
-            )}
-          </button>
-        </nav>
-
-        {/* Actions */}
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setShowBuilderModal(true)}
-            className="hidden items-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-[#04110b] transition hover:bg-emerald-400 md:inline-flex"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            Armar Cartera
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setView("PORTFOLIO")}
-            className="hidden items-center gap-2 rounded-xl border border-[#1a2436] bg-[#0d1320] px-3 py-1.5 font-mono text-xs tabular-nums transition hover:border-[#26334a] sm:inline-flex"
-            title={portfolio?.account.name ?? "Cartera seleccionada"}
-          >
-            <span className="font-semibold text-[#e6edf7]">
-              ${equity.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-            </span>
-            <span className={retPct >= 0 ? "text-emerald-400" : "text-rose-400"}>
-              {retPct >= 0 ? "+" : ""}
-              {retPct.toFixed(1)}%
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setShowMethodology(true)}
-            className="flex h-8 w-8 items-center justify-center rounded-xl border border-[#1a2436] bg-[#0d1320] text-[#93a4bd] transition hover:border-cyan-500/40 hover:text-cyan-200"
-            title="Metodología, estrategias profesionales y 22 patrones"
-          >
-            <HelpCircle className="h-4 w-4" />
-          </button>
+            Mercado
+          </NavTab>
         </div>
       </header>
 
-      {/* Toasts */}
+      {/* Subtle Toast Notifications */}
       {(toast || error) && (
-        <div className="mx-auto w-full max-w-6xl px-4 pt-3 lg:px-8">
+        <div className="mx-auto w-full max-w-7xl px-4 pt-4 lg:px-8">
           {toast && (
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-2 text-xs text-emerald-200">
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--positive)]/25 bg-[var(--positive-soft)] px-4 py-2.5 text-xs font-medium text-[var(--positive)]">
               <span className="flex items-center gap-2">
-                <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
                 {toast}
               </span>
               <button type="button" onClick={() => setToast(null)}>
@@ -536,9 +603,9 @@ export function BacktestStudioClient() {
             </div>
           )}
           {error && (
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-rose-500/35 bg-rose-500/10 px-4 py-2 text-xs text-rose-200">
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--negative)]/25 bg-[var(--negative-soft)] px-4 py-2.5 text-xs font-medium text-[var(--negative)]">
               <span className="flex items-center gap-2">
-                <AlertTriangle className="h-4 w-4 text-rose-400" />
+                <AlertTriangle className="h-4 w-4 shrink-0" />
                 {error}
               </span>
               <button type="button" onClick={() => setError(null)}>
@@ -549,11 +616,12 @@ export function BacktestStudioClient() {
         </div>
       )}
 
-      {/* Main Views */}
+      {/* Main Content */}
       <main className="flex-1">
         {view === "PORTFOLIOS" && (
           <PortfoliosHubPanel
             leaderboard={leaderboard}
+            searchQuery={searchQuery}
             rebalancing={rebalancingAll}
             onSelectPortfolio={handleSelectPortfolio}
             onOpenBuilder={() => setShowBuilderModal(true)}
@@ -581,7 +649,6 @@ export function BacktestStudioClient() {
           />
         )}
 
-        {/* Mounted on demand so landing page loads instantaneously */}
         {view === "RADAR" && (
           <SignalRadarPanel
             openSymbols={openSymbols}
@@ -613,5 +680,43 @@ export function BacktestStudioClient() {
         onClose={() => setShowMethodology(false)}
       />
     </div>
+  );
+}
+
+function NavTab({
+  active,
+  onClick,
+  children,
+  badge,
+  mobile = false,
+}: {
+  active: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+  badge?: number;
+  mobile?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`relative flex items-center gap-1.5 whitespace-nowrap text-xs font-semibold transition sm:text-[13px] ${
+        mobile ? "py-2.5" : "h-full"
+      } ${
+        active
+          ? "text-[var(--text-primary)]"
+          : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+      }`}
+    >
+      {children}
+      {badge !== undefined && (
+        <span className="rounded-full bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--text-secondary)]">
+          {badge}
+        </span>
+      )}
+      {active && (
+        <span className="absolute bottom-0 left-0 right-0 h-[2px] rounded-full bg-[var(--text-primary)]" />
+      )}
+    </button>
   );
 }

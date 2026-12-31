@@ -1,64 +1,126 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
+/* Crisp Modern Fintech (Light default — Public.com / Stripe / Robinhood) */
 :root {
-  --bg-canvas: #070b12;
-  --bg-surface: #0d1320;
-  --bg-surface-elevated: #121a2b;
-  --border-subtle: #1a2436;
-  --border-strong: #26334a;
-  --text-primary: #e6edf7;
-  --text-secondary: #93a4bd;
-  --text-muted: #617189;
-  --accent-emerald: #10b981;
-  --accent-rose: #f43f5e;
-  --accent-cyan: #06b6d4;
-  --accent-amber: #f59e0b;
+  --bg-canvas: #ffffff;
+  --bg-subtle: #f5f7fa;
+  --bg-card: #ffffff;
+  --bg-hover: #f1f4f8;
+
+  --border-subtle: #e6eaf0;
+  --border-strong: #cbd2dc;
+
+  --text-primary: #0b0d10;
+  --text-secondary: #5b6472;
+  --text-muted: #86909e;
+
+  --cta-bg: #0b0d10;
+  --cta-text: #ffffff;
+  --cta-hover: #1f242b;
+
+  --brand-accent: #1d4ed8;
+  --brand-accent-soft: #eff6ff;
+
+  --positive: #059669;
+  --positive-soft: #ecfdf5;
+  --negative: #dc2626;
+  --negative-soft: #fef2f2;
+  --warning: #b45309;
+  --warning-soft: #fffbeb;
+  --liquidity: #1d4ed8;
+  --liquidity-soft: #eff6ff;
+
+  --chart-grid: #eceff4;
+  --chart-benchmark: #94a3b8;
+  --chart-area-top: rgba(29, 78, 216, 0.14);
+  --chart-area-bottom: rgba(29, 78, 216, 0.0);
+
+  color-scheme: light;
+}
+
+/* Carbon Noir Boutique (Dark mode — Fey / Linear, pure neutral carbon, zero blue tint) */
+html.dark {
+  --bg-canvas: #09090b;
+  --bg-subtle: #0e0e11;
+  --bg-card: #111114;
+  --bg-hover: #18181c;
+
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.16);
+
+  --text-primary: #f4f4f5;
+  --text-secondary: #a1a1aa;
+  --text-muted: #71717a;
+
+  --cta-bg: #f4f4f5;
+  --cta-text: #09090b;
+  --cta-hover: #e4e4e7;
+
+  --brand-accent: #f4f4f5;
+  --brand-accent-soft: rgba(255, 255, 255, 0.06);
+
+  --positive: #22c55e;
+  --positive-soft: rgba(34, 197, 94, 0.12);
+  --negative: #ef4444;
+  --negative-soft: rgba(239, 68, 68, 0.12);
+  --warning: #d4a359;
+  --warning-soft: rgba(212, 163, 89, 0.12);
+  --liquidity: #d4a359;
+  --liquidity-soft: rgba(212, 163, 89, 0.12);
+
+  --chart-grid: rgba(255, 255, 255, 0.06);
+  --chart-benchmark: #52525b;
+  --chart-area-top: rgba(255, 255, 255, 0.1);
+  --chart-area-bottom: rgba(255, 255, 255, 0.0);
+
+  color-scheme: dark;
 }
 
 @theme inline {
-  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
-  --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, monospace;
+  --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-ibm-mono), ui-monospace, SFMono-Regular, monospace;
 }
 
 html,
 body {
   background-color: var(--bg-canvas);
   color: var(--text-primary);
-  color-scheme: dark;
   overflow-x: hidden;
+  transition: background-color 0.2s ease, color 0.2s ease;
 }
 
 body {
   min-height: 100vh;
-  background-image:
-    radial-gradient(circle at 15% 0%, rgba(6, 182, 212, 0.06), transparent 40%),
-    radial-gradient(circle at 85% 0%, rgba(16, 185, 129, 0.05), transparent 40%);
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
 
-/* Clean dark scrollbars */
+/* Minimalist scrollbars */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #070b12;
+  background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #1e293b;
+  background: var(--border-strong);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #334155;
+  background: var(--text-muted);
 }
 
 input[type="date"]::-webkit-calendar-picker-indicator {
-  filter: invert(0.75) sepia(0.1) saturate(0.5);
   cursor: pointer;
+}
+
+html.dark input[type="date"]::-webkit-calendar-picker-indicator {
+  filter: invert(0.8);
 }
