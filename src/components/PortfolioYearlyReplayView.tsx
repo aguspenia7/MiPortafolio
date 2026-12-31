@@ -18,6 +18,7 @@ import {
   ArgentinaMacroData,
   CurrencyMode,
   computeArsPerformance,
+  formatArs,
 } from "@/lib/argentina/cedears";
 import type { AnnualBacktestReport } from "@/lib/portfolio/simulator";
 import type { ExperienceLevel } from "@/lib/ui/experience";
@@ -128,6 +129,12 @@ export function PortfolioYearlyReplayView({
           const s = rep.simulation.strategy;
           const bh = rep.simulation.buyAndHold;
           const isUp = s.netReturnPct >= 0;
+          const yrM = isArs && argMacro ? argMacro.annualMacro[rep.year] : null;
+          const startArs = yrM ? rep.initialCapital * yrM.cclStart : 0;
+          const endArs = yrM
+            ? s.finalEquity * (rep.isYearToDate ? argMacro!.live.ccl : yrM.cclEnd)
+            : 0;
+          const arsPct = startArs > 0 ? ((endArs - startArs) / startArs) * 100 : 0;
 
           return (
             <button
@@ -149,24 +156,35 @@ export function PortfolioYearlyReplayView({
                   {rep.isYearToDate ? `Año ${rep.year} (En curso)` : `Año ${rep.year}`}
                 </span>
                 <span className="font-mono text-[10.5px] text-[var(--text-muted)]">
-                  {rep.isYearToDate
-                    ? `${fmtUsd(rep.initialCapital).replace(".00", "")} → Hoy`
-                    : `${fmtUsd(rep.initialCapital).replace(".00", "")} → 31/12/${rep.year}`}
+                  {rep.isYearToDate ? "01/01 → Hoy" : `01/01 → 31/12/${rep.year}`}
                 </span>
               </div>
 
-              <div className="mt-3 flex flex-wrap items-baseline gap-3">
-                <span className="font-mono text-3xl font-semibold tracking-tight tabular-nums text-[var(--text-primary)]">
-                  {fmtUsd(s.finalEquity)}
+              <div className="mt-2.5 text-[11px] font-medium text-[var(--text-muted)]">
+                {isArs && yrM
+                  ? `Arrancó: ${formatArs(startArs)} (US$ ${rep.initialCapital.toLocaleString("en-US")})`
+                  : `Arrancó: US$ ${rep.initialCapital.toLocaleString("en-US")}`}
+              </div>
+
+              <div className="mt-1 flex flex-wrap items-baseline gap-2.5">
+                <span className="font-mono text-2xl font-semibold tracking-tight tabular-nums text-[var(--text-primary)]">
+                  {isArs && yrM ? formatArs(endArs) : fmtUsd(s.finalEquity)}
                 </span>
                 <span
                   className={`font-mono text-sm font-semibold tabular-nums ${
-                    isUp ? "text-[var(--positive)]" : "text-[var(--negative)]"
+                    (isArs && yrM ? arsPct >= 0 : isUp)
+                      ? "text-[var(--positive)]"
+                      : "text-[var(--negative)]"
                   }`}
                 >
-                  {fmtSignedPct(s.netReturnPct)}
+                  {isArs && yrM ? fmtSignedPct(arsPct) : fmtSignedPct(s.netReturnPct)}
                 </span>
               </div>
+              {isArs && yrM && (
+                <div className="mt-0.5 font-mono text-[10.5px] text-[var(--text-secondary)]">
+                  En USD: {fmtUsd(s.finalEquity)} ({fmtSignedPct(s.netReturnPct)})
+                </div>
+              )}
 
               {s.dividendReturnPct >= 0.05 && (
                 <div className="mt-1.5 font-mono text-[10.5px] tabular-nums text-[var(--text-secondary)]">

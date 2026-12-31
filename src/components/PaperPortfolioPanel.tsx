@@ -545,6 +545,14 @@ export function PaperPortfolioPanel({
               <h1 className="text-2xl font-bold tracking-tight text-[var(--text-primary)]">
                 {account.name}
               </h1>
+              <p className="mt-1 text-xs font-medium text-[var(--text-muted)]">
+                {isArs && argMacro
+                  ? `Capital inicial: ${formatArs(
+                      account.initialBalance *
+                        (argMacro.annualMacro[account.cycleYear]?.cclStart ?? ccl),
+                    )} (US$ ${account.initialBalance.toLocaleString("en-US")})`
+                  : `Capital inicial: US$ ${account.initialBalance.toLocaleString("en-US")}`}
+              </p>
 
               <div className="mt-2.5 flex flex-wrap items-baseline gap-3">
                 <span className="font-mono text-4xl font-semibold tracking-tight tabular-nums text-[var(--text-primary)]">
@@ -746,6 +754,13 @@ export function PaperPortfolioPanel({
                 {annualReports.slice(0, 3).map((rep) => {
                   const s = rep.simulation.strategy;
                   const win = s.netReturnPct >= 0;
+                  const m = isArs && argMacro ? argMacro.annualMacro[rep.year] : null;
+                  const startArs = m ? rep.initialCapital * m.cclStart : rep.initialCapital * ccl;
+                  const endArs = m
+                    ? s.finalEquity * (rep.isYearToDate ? ccl : m.cclEnd)
+                    : s.finalEquity * ccl;
+                  const arsPct = startArs > 0 ? ((endArs - startArs) / startArs) * 100 : 0;
+
                   return (
                     <button
                       key={rep.year}
@@ -754,29 +769,33 @@ export function PaperPortfolioPanel({
                         setSelectedReplayYear(rep.year);
                         setSubTab("ANNUAL");
                       }}
-                      className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-4 py-3.5 text-left transition hover:border-[var(--border-strong)]"
+                      className="flex flex-col justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-4 py-3.5 text-left transition hover:border-[var(--border-strong)]"
                     >
+                      <div className="flex items-center justify-between text-[10.5px] font-medium text-[var(--text-muted)]">
+                        <span>{rep.isYearToDate ? `${rep.year} (En curso)` : rep.year}</span>
+                        <span>{s.totalTrades} op. →</span>
+                      </div>
                       <div>
-                        <div className="text-[11px] font-medium text-[var(--text-muted)]">
-                          Si hubieras seguido {rep.year} (desde {fmtUsd(rep.initialCapital)})
+                        <div className="text-[10px] text-[var(--text-muted)]">
+                          {isArs
+                            ? `Arrancó: ${formatArs(startArs)}`
+                            : `Arrancó: ${fmtUsd(rep.initialCapital)}`}
                         </div>
-                        <div className="mt-0.5 flex items-baseline gap-2 font-mono tabular-nums">
-                          <span className="text-lg font-semibold text-[var(--text-primary)]">
-                            {fmtUsd(s.finalEquity)}
+                        <div className="mt-0.5 flex flex-wrap items-baseline gap-2 font-mono tabular-nums">
+                          <span className="text-[15px] font-semibold text-[var(--text-primary)]">
+                            {isArs ? formatArs(endArs) : fmtUsd(s.finalEquity)}
                           </span>
                           <span
-                            className={`text-xs font-semibold ${
-                              win ? "text-[var(--positive)]" : "text-[var(--negative)]"
+                            className={`text-[11px] font-semibold ${
+                              (isArs ? arsPct : s.netReturnPct) >= 0
+                                ? "text-[var(--positive)]"
+                                : "text-[var(--negative)]"
                             }`}
                           >
-                            {win ? "+" : ""}
-                            {s.netReturnPct.toFixed(1)}%
+                            {(isArs ? arsPct : s.netReturnPct) >= 0 ? "+" : ""}
+                            {(isArs ? arsPct : s.netReturnPct).toFixed(1)}%
                           </span>
                         </div>
-                      </div>
-                      <div className="text-right text-[11px] text-[var(--text-secondary)]">
-                        <div>{s.totalTrades} op.</div>
-                        <div className="font-medium text-[var(--text-primary)]">Ver detalle →</div>
                       </div>
                     </button>
                   );

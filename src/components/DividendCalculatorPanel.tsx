@@ -16,8 +16,10 @@ import {
   ArgentinaMacroData,
   CurrencyMode,
   formatArs,
+  getCedearSpec,
 } from "@/lib/argentina/cedears";
 import {
+  ARGENTINA_DIVIDEND_PROFILE_LIST,
   DIVIDEND_PROFILE_LIST,
   DividendProfileId,
   calculateDividendProjection,
@@ -37,7 +39,8 @@ interface DividendCalculatorPanelProps {
   }) => Promise<void>;
 }
 
-const CAPITAL_PRESETS = [10_000, 50_000, 100_000, 250_000, 500_000];
+const CAPITAL_PRESETS_USD = [10_000, 50_000, 100_000, 250_000, 500_000];
+const CAPITAL_PRESETS_ARS = [10_000_000, 25_000_000, 50_000_000, 100_000_000, 250_000_000];
 const TAX_OPTIONS = [
   { value: 0, label: "0% Bruto" },
   { value: 15, label: "15% Tratado" },
@@ -73,25 +76,33 @@ export function DividendCalculatorPanel({
 }: DividendCalculatorPanelProps) {
   const isSimple = experienceLevel === "BEGINNER";
   const isArs = currencyMode === "ARS" && argMacro !== null;
-  const ccl = argMacro?.live.ccl ?? 0;
+  const ccl = argMacro?.live.ccl ?? 1750;
+  const marketRegion: "AR" | "INTL" = isArs ? "AR" : "INTL";
+  const profileList = isArs ? ARGENTINA_DIVIDEND_PROFILE_LIST : DIVIDEND_PROFILE_LIST;
+
   const [profileId, setProfileId] = useState<DividendProfileId>("EQUILIBRADO");
   const [capitalUsd, setCapitalUsd] = useState<number>(100_000);
+  const [capitalArs, setCapitalArs] = useState<number>(50_000_000);
   const [taxWithholdingPct, setTaxWithholdingPct] = useState<number>(isSimple ? 0 : 30);
   const [dripEnabled, setDripEnabled] = useState<boolean>(true);
   const effectiveTaxPct = isSimple ? 0 : taxWithholdingPct;
   const effectiveDrip = isSimple ? true : dripEnabled;
+  const effectiveCapitalUsd = isArs
+    ? Math.max(100, (Number(capitalArs) || 50_000_000) / ccl)
+    : Math.max(100, Number(capitalUsd) || 100_000);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const calc = useMemo(
     () =>
       calculateDividendProjection({
-        capitalUsd: Math.max(100, Number(capitalUsd) || 100_000),
+        capitalUsd: effectiveCapitalUsd,
         profileId,
+        marketRegion,
         taxWithholdingPct: effectiveTaxPct,
         years: 10,
       }),
-    [capitalUsd, profileId, effectiveTaxPct],
+    [effectiveCapitalUsd, profileId, marketRegion, effectiveTaxPct],
   );
 
   const year10 = calc.projection[calc.projection.length - 1];
@@ -108,19 +119,21 @@ export function DividendCalculatorPanel({
     setCreating(true);
     try {
       const p = calc.profile;
-      const safeCap = Math.min(10_000_000, Math.max(100, Math.round(Number(capitalUsd) || 100_000)));
+      const safeCapUsd = Math.min(10_000_000, Math.max(100, Math.round(effectiveCapitalUsd)));
       const res = await fetch("/api/portfolios", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          name: `Dividendos ${p.shortLabel} (${fmtUsd(safeCap)})`,
+          name: isArs
+            ? `Dividendos Arg ${p.shortLabel} (${formatArs(capitalArs)})`
+            : `Dividendos ${p.shortLabel} (${fmtUsd(safeCapUsd)})`,
           description: `${p.label} — Yield estimado ${calc.weightedNetYieldPct.toFixed(2)}% neto anual (${fmtUsd(calc.monthlyNetUsd)}/mes).`,
           category: "DIVIDENDS",
           riskProfile: p.portfolioRiskProfile,
           investorStrategy: p.investorStrategy,
           minCashReservePct: p.minCashReservePct,
           symbols: p.holdings.map((h) => h.symbol),
-          initialBalance: safeCap,
+          initialBalance: safeCapUsd,
           maxLeverage: 1,
           allowShorts: false,
           allocationPct: Math.min(25, Math.max(12, Math.round(85 / p.holdings.length))),
@@ -152,15 +165,19 @@ export function DividendCalculatorPanel({
       <section className="flex flex-col justify-between gap-4 border-b border-[var(--border-subtle)] pb-6 lg:flex-row lg:items-end">
         <div className="max-w-2xl">
           <p className="text-xs font-medium text-[var(--text-muted)]">
-            Planificador de Renta Pasiva
+            {isArs
+              ? "Planificador de Renta Pasiva · Argentina (CEDEARs & BYMA)"
+              : "Planificador de Renta Pasiva · Internacional (USD)"}
           </p>
           <h1 className="mt-1.5 text-2xl font-bold tracking-tight text-[var(--text-primary)] sm:text-3xl">
-            Calculadora para Vivir de Dividendos
+            {isArs
+              ? "Vivir de Dividendos desde Argentina"
+              : "Calculadora para Vivir de Dividendos"}
           </h1>
           <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">
-            Elegí tu capital y un perfil desde <strong className="text-[var(--text-primary)]">Conservador</strong> hasta{" "}
-            <strong className="text-[var(--text-primary)]">Extremista</strong> para estimar cuánto
-            cobrarías por año, por mes y con reinversión (DRIP) a 10 años.
+            {isArs
+              ? "Armá tu plan en pesos con empresas 100% operables en BYMA (CEDEARs y acciones locales). Los dividendos de CEDEARs se acreditan directo en dólares en tu broker."
+              : "Elegí tu capital y un perfil desde Conservador hasta Extremista para estimar cuánto cobrarías por año, por mes y con reinversión (DRIP) a 10 años."}
           </p>
         </div>
 
@@ -178,7 +195,7 @@ export function DividendCalculatorPanel({
           ) : (
             <>
               <Plus className="h-4 w-4" />
-              Crear esta Cartera ({fmtUsd(calc.capitalUsd)})
+              Crear esta Cartera ({isArs ? formatArs(capitalArs) : fmtUsd(calc.capitalUsd)})
             </>
           )}
         </button>
@@ -192,11 +209,12 @@ export function DividendCalculatorPanel({
 
       {/* Profile Selector (4 Tiers) */}
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
-        {DIVIDEND_PROFILE_LIST.map((p) => {
+        {profileList.map((p) => {
           const active = p.id === profileId;
           const preview = calculateDividendProjection({
             capitalUsd: calc.capitalUsd,
             profileId: p.id,
+            marketRegion,
             taxWithholdingPct: effectiveTaxPct,
             years: 10,
           });
@@ -257,35 +275,67 @@ export function DividendCalculatorPanel({
         <div className="flex flex-wrap items-end gap-4">
           <label className="block">
             <span className="mb-1.5 block text-[11px] font-medium text-[var(--text-muted)]">
-              Capital a invertir (USD)
+              {isArs ? "Capital a invertir (ARS)" : "Capital a invertir (USD)"}
             </span>
-            <input
-              type="number"
-              min={100}
-              max={10000000}
-              step={1000}
-              value={capitalUsd}
-              onChange={(e) => setCapitalUsd(Number(e.target.value))}
-              className="h-10 w-44 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3 font-mono text-sm font-semibold text-[var(--text-primary)] outline-none focus:border-[var(--border-strong)]"
-            />
+            {isArs ? (
+              <input
+                type="number"
+                min={100000}
+                max={20_000_000_000}
+                step={1_000_000}
+                value={capitalArs}
+                onChange={(e) => setCapitalArs(Number(e.target.value))}
+                className="h-10 w-48 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3 font-mono text-sm font-semibold text-[var(--text-primary)] outline-none focus:border-[var(--border-strong)]"
+              />
+            ) : (
+              <input
+                type="number"
+                min={100}
+                max={10000000}
+                step={1000}
+                value={capitalUsd}
+                onChange={(e) => setCapitalUsd(Number(e.target.value))}
+                className="h-10 w-44 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3 font-mono text-sm font-semibold text-[var(--text-primary)] outline-none focus:border-[var(--border-strong)]"
+              />
+            )}
           </label>
 
           <div className="flex flex-wrap gap-1.5">
-            {CAPITAL_PRESETS.map((amt) => (
-              <button
-                key={amt}
-                type="button"
-                onClick={() => setCapitalUsd(amt)}
-                className={`h-10 rounded-lg border px-3 font-mono text-xs font-medium transition ${
-                  capitalUsd === amt
-                    ? "border-[var(--text-primary)] bg-[var(--bg-subtle)] text-[var(--text-primary)]"
-                    : "border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]"
-                }`}
-              >
-                ${amt / 1000}k
-              </button>
-            ))}
+            {isArs
+              ? CAPITAL_PRESETS_ARS.map((amt) => (
+                  <button
+                    key={amt}
+                    type="button"
+                    onClick={() => setCapitalArs(amt)}
+                    className={`h-10 rounded-lg border px-3 font-mono text-xs font-medium transition ${
+                      capitalArs === amt
+                        ? "border-[var(--text-primary)] bg-[var(--bg-subtle)] text-[var(--text-primary)]"
+                        : "border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]"
+                    }`}
+                  >
+                    ${amt / 1_000_000}M
+                  </button>
+                ))
+              : CAPITAL_PRESETS_USD.map((amt) => (
+                  <button
+                    key={amt}
+                    type="button"
+                    onClick={() => setCapitalUsd(amt)}
+                    className={`h-10 rounded-lg border px-3 font-mono text-xs font-medium transition ${
+                      capitalUsd === amt
+                        ? "border-[var(--text-primary)] bg-[var(--bg-subtle)] text-[var(--text-primary)]"
+                        : "border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]"
+                    }`}
+                  >
+                    ${amt / 1000}k
+                  </button>
+                ))}
           </div>
+          {isArs && (
+            <span className="pb-2 font-mono text-[11px] text-[var(--text-muted)]">
+              ≈ {fmtUsd(effectiveCapitalUsd)} USD al CCL
+            </span>
+          )}
         </div>
 
         {!isSimple && (
@@ -479,14 +529,23 @@ export function DividendCalculatorPanel({
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--border-subtle)] font-mono text-[11px]">
-              {calc.perAsset.map((a) => (
+              {calc.perAsset.map((a) => {
+                const spec = isArs ? getCedearSpec(a.symbol) : null;
+                return (
                 <tr key={a.symbol} className="hover:bg-[var(--bg-hover)]">
                   <td className="px-5 py-3">
                     <div className="flex items-center gap-2.5">
                       <AssetLogo symbol={a.symbol} size="sm" />
                       <div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <span className="font-semibold text-[var(--text-primary)]">{a.symbol}</span>
+                          {spec && (
+                            <span className="rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[9.5px] font-medium text-[var(--text-secondary)]">
+                              {spec.isLocalArg
+                                ? `BYMA ${spec.bymaTicker}`
+                                : `CEDEAR ${spec.bymaTicker} ${spec.ratio}:1`}
+                            </span>
+                          )}
                           {!isSimple && (
                             <span className="rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)]">
                               {a.qualityTier}
@@ -506,7 +565,7 @@ export function DividendCalculatorPanel({
                     {a.weightPct.toFixed(0)}%
                   </td>
                   <td className="px-3 py-3 text-right text-[var(--text-secondary)]">
-                    {fmtUsd(a.capitalUsd)}
+                    {isArs ? formatArs(a.capitalUsd * ccl) : fmtUsd(a.capitalUsd)}
                   </td>
                   <td className="px-3 py-3 text-right font-semibold text-[var(--positive)]">
                     {a.netYieldPct.toFixed(2)}%
@@ -518,7 +577,8 @@ export function DividendCalculatorPanel({
                     {fmtUsd2(a.monthlyNetUsd)}
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>

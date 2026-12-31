@@ -132,6 +132,108 @@ export const DIVIDEND_PROFILE_LIST: DividendProfileDef[] = [
   DIVIDEND_PROFILES.EXTREMISTA,
 ];
 
+/**
+ * 100% BYMA-operable dividend profiles for Argentine investors (CEDEARs + local dividend payers).
+ * Dividends on CEDEARs are credited directly in USD Cable/MEP in local brokers.
+ */
+export const ARGENTINA_DIVIDEND_PROFILES: Record<DividendProfileId, DividendProfileDef> = {
+  CONSERVADOR: {
+    id: "CONSERVADOR",
+    label: "Conservador (CEDEARs Seguros)",
+    shortLabel: "Conservador",
+    tagline: "Empresas históricas globales operables en pesos",
+    description:
+      "Coca-Cola, Procter & Gamble, Johnson & Johnson, S&P 500 y Dow Jones vía CEDEARs. Máxima estabilidad y dividendos en dólares crecientes.",
+    riskLabel: "Riesgo bajo",
+    riskTone: "LOW",
+    portfolioRiskProfile: "CONSERVADOR",
+    investorStrategy: "BUFFETT_VALUE",
+    minCashReservePct: 15,
+    expectedPriceGrowthPct: 5.5,
+    holdings: [
+      { symbol: "KO", weightPct: 20 },
+      { symbol: "PG", weightPct: 20 },
+      { symbol: "JNJ", weightPct: 20 },
+      { symbol: "SPY", weightPct: 20 },
+      { symbol: "DIA", weightPct: 20 },
+    ],
+  },
+  EQUILIBRADO: {
+    id: "EQUILIBRADO",
+    label: "Equilibrado (Calidad + Renta BYMA)",
+    shortLabel: "Equilibrado",
+    tagline: "Equilibrio entre empresas estables y mayor dividendo",
+    description:
+      "Combina líderes defensivos (KO, JNJ, PG, IBM, JPMorgan) con una cuota controlada de Petrobras (10%) para elevar el flujo anual en dólares.",
+    riskLabel: "Riesgo moderado",
+    riskTone: "MEDIUM",
+    portfolioRiskProfile: "CONSERVADOR",
+    investorStrategy: "BUFFETT_VALUE",
+    minCashReservePct: 15,
+    expectedPriceGrowthPct: 4.0,
+    holdings: [
+      { symbol: "KO", weightPct: 20 },
+      { symbol: "JNJ", weightPct: 20 },
+      { symbol: "IBM", weightPct: 20 },
+      { symbol: "JPM", weightPct: 15 },
+      { symbol: "PG", weightPct: 15 },
+      { symbol: "PBR", weightPct: 10 },
+    ],
+  },
+  RENTA_ALTA: {
+    id: "RENTA_ALTA",
+    label: "Alto Flujo (CEDEARs + Bancos Arg)",
+    shortLabel: "Alto Flujo",
+    tagline: "Más flujo anual mezclando PBR, IBM y bancos locales",
+    description:
+      "Aumenta la exposición a Petrobras (30%) y suma bancos argentinos pagadores de dividendos (Macro y Galicia) junto a anclas defensivas.",
+    riskLabel: "Riesgo alto",
+    riskTone: "HIGH",
+    portfolioRiskProfile: "MODERADO",
+    investorStrategy: "BALANCED_QUANT",
+    minCashReservePct: 12,
+    expectedPriceGrowthPct: 2.5,
+    holdings: [
+      { symbol: "PBR", weightPct: 30 },
+      { symbol: "IBM", weightPct: 20 },
+      { symbol: "KO", weightPct: 15 },
+      { symbol: "JNJ", weightPct: 15 },
+      { symbol: "BMA", weightPct: 10 },
+      { symbol: "GGAL", weightPct: 10 },
+    ],
+  },
+  EXTREMISTA: {
+    id: "EXTREMISTA",
+    label: "Extremista (Ultra-Yield BYMA)",
+    shortLabel: "Extremista",
+    tagline: "Máximo rendimiento de dividendos con riesgo político/cíclico",
+    description:
+      "Concentrada en Petrobras (50%) y acciones argentinas pagadoras (Macro, Galicia, Central Puerto, BBVA). Alto potencial de renta pero fuertes altibajos.",
+    riskLabel: "Riesgo extremo",
+    riskTone: "EXTREME",
+    riskWarning:
+      "Advertencia importante: esta cartera concentra riesgo político, cambiario y cíclico (Brasil y Argentina). Los dividendos pueden variar o suspenderse según resultados y regulaciones.",
+    portfolioRiskProfile: "AGRESIVO",
+    investorStrategy: "BALANCED_QUANT",
+    minCashReservePct: 10,
+    expectedPriceGrowthPct: 1.0,
+    holdings: [
+      { symbol: "PBR", weightPct: 50 },
+      { symbol: "BMA", weightPct: 15 },
+      { symbol: "GGAL", weightPct: 15 },
+      { symbol: "CEPU", weightPct: 10 },
+      { symbol: "BBAR", weightPct: 10 },
+    ],
+  },
+};
+
+export const ARGENTINA_DIVIDEND_PROFILE_LIST: DividendProfileDef[] = [
+  ARGENTINA_DIVIDEND_PROFILES.CONSERVADOR,
+  ARGENTINA_DIVIDEND_PROFILES.EQUILIBRADO,
+  ARGENTINA_DIVIDEND_PROFILES.RENTA_ALTA,
+  ARGENTINA_DIVIDEND_PROFILES.EXTREMISTA,
+];
+
 export interface DividendAssetBreakdown {
   symbol: string;
   companyName: string;
@@ -185,10 +287,13 @@ function round2(v: number): number {
 export function calculateDividendProjection(input: {
   capitalUsd: number;
   profileId: DividendProfileId;
+  marketRegion?: "AR" | "INTL";
   taxWithholdingPct?: number; // 0, 15, or 30
   years?: number;
 }): DividendCalculationResult {
-  const profile = DIVIDEND_PROFILES[input.profileId];
+  const catalog =
+    input.marketRegion === "AR" ? ARGENTINA_DIVIDEND_PROFILES : DIVIDEND_PROFILES;
+  const profile = catalog[input.profileId];
   const capitalUsd = Math.max(100, Number.isFinite(input.capitalUsd) ? input.capitalUsd : 100000);
   const taxWithholdingPct = Math.max(0, Math.min(40, input.taxWithholdingPct ?? 0));
   const taxFactor = 1 - taxWithholdingPct / 100;

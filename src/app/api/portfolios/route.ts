@@ -34,6 +34,7 @@ const createPortfolioSchema = z.object({
       "CRYPTO",
       "COMMODITIES",
       "CEDEARS",
+      "ARGENTINA",
       "CUSTOM",
     ])
     .default("CUSTOM"),

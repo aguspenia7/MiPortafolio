@@ -45,6 +45,7 @@ interface PortfoliosHubPanelProps {
 type HubTab =
   | "ALL"
   | "CEDEARS"
+  | "ARGENTINA"
   | "CONSERVATIVE"
   | "QUALITY"
   | "GROWTH"
@@ -148,6 +149,9 @@ export function PortfoliosHubPanel({
   const cedearsList = portfolios.filter(
     (p) => (p.category === "CEDEARS" || isPortfolioCedearFriendly(p.symbols)) && matchesSearch(p),
   );
+  const argentinaList = portfolios.filter(
+    (p) => p.category === "ARGENTINA" && matchesSearch(p),
+  );
   const conservativeList = portfolios.filter(
     (p) => (p.riskProfile === "CONSERVADOR" || p.category === "BONDS") && matchesSearch(p),
   );
@@ -174,15 +178,17 @@ export function PortfoliosHubPanel({
   const visibleList: PortfolioLeaderboardCard[] =
     tab === "CEDEARS"
       ? cedearsList
-      : tab === "CONSERVATIVE"
-        ? conservativeList
-        : tab === "QUALITY"
-          ? qualityList
-          : tab === "GROWTH"
-            ? growthList
-            : tab === "CUSTOM"
-              ? customs
-              : allFiltered;
+      : tab === "ARGENTINA"
+        ? argentinaList
+        : tab === "CONSERVATIVE"
+          ? conservativeList
+          : tab === "QUALITY"
+            ? qualityList
+            : tab === "GROWTH"
+              ? growthList
+              : tab === "CUSTOM"
+                ? customs
+                : allFiltered;
 
   const handleDelete = async (e: React.MouseEvent, id: string, name: string) => {
     e.stopPropagation();
@@ -218,35 +224,16 @@ export function PortfoliosHubPanel({
         <div className="flex shrink-0 flex-wrap items-center gap-2.5">
           <button
             type="button"
-            onClick={onOpenBuilder}
-            className="inline-flex h-10 items-center gap-2 rounded-lg bg-[var(--cta-bg)] px-4 text-xs font-semibold text-[var(--cta-text)] transition hover:bg-[var(--cta-hover)]"
-          >
-            <Plus className="h-4 w-4" />
-            Armar mi Cartera
-          </button>
-
-          {onOpenDividends && (
-            <button
-              type="button"
-              onClick={onOpenDividends}
-              className="inline-flex h-10 items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-4 text-xs font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)]"
-            >
-              Calculadora de Dividendos
-            </button>
-          )}
-
-          <button
-            type="button"
             onClick={() => void onRebalanceNow()}
             disabled={rebalancing}
-            className="inline-flex h-10 items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-4 text-xs font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)] disabled:opacity-50"
+            className="inline-flex h-9 items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3.5 text-xs font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)] disabled:opacity-50"
           >
             {rebalancing ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
             ) : (
               <RefreshCw className="h-3.5 w-3.5" />
             )}
-            Actualizar oportunidades
+            Actualizar
           </button>
         </div>
       </section>
@@ -258,10 +245,13 @@ export function PortfoliosHubPanel({
             Todas ({allFiltered.length})
           </TabLink>
           <TabLink active={tab === "CEDEARS"} onClick={() => setTab("CEDEARS")}>
-            CEDEARs Argentina ({cedearsList.length})
+            CEDEARs ({cedearsList.length})
+          </TabLink>
+          <TabLink active={tab === "ARGENTINA"} onClick={() => setTab("ARGENTINA")}>
+            Acciones Arg ({argentinaList.length})
           </TabLink>
           <TabLink active={tab === "CONSERVATIVE"} onClick={() => setTab("CONSERVATIVE")}>
-            Conservadoras &amp; Bonos
+            Conservadoras
           </TabLink>
           <TabLink active={tab === "QUALITY"} onClick={() => setTab("QUALITY")}>
             Calidad &amp; Refugio
@@ -280,10 +270,12 @@ export function PortfoliosHubPanel({
         </div>
 
         <span className="hidden text-xs text-[var(--text-muted)] xl:inline">
-          {portfolios.length} carteras activas ·{" "}
+          {portfolios.length} carteras ·{" "}
           {cycle.year < 2027
-            ? `Ciclo ${cycle.year} (desde 01/01) · En 2027 arrancan todas en $10,000 en vivo`
-            : `Ciclo ${cycle.year} en vivo desde $10,000`}
+            ? isArs && argMacro
+              ? `En 2027 arrancan con US$ 10k (≈ ${formatArs(10000 * argMacro.live.ccl)})`
+              : `Ciclo ${cycle.year} (desde 01/01) · En 2027 arrancan todas en $10,000`
+            : `Ciclo ${cycle.year} en vivo`}
         </span>
       </div>
 
@@ -434,10 +426,12 @@ export function PortfoliosHubPanel({
                     {p.description}
                   </p>
 
-                  {/* Hero return + sparkline */}
+                  {/* Hero return + explicit starting capital + sparkline */}
                   {(() => {
                     const ccl = isArs && argMacro ? argMacro.live.ccl : 1;
                     const yrMacro = isArs && argMacro ? argMacro.annualMacro[p.cycleYear] : null;
+                    const startCcl = yrMacro?.cclStart ?? ccl;
+                    const startArs = p.summary.initialBalance * startCcl;
                     const arsFactor = (1 + p.summary.totalReturnPct / 100) * (yrMacro ? 1 + yrMacro.cclChangePct / 100 : 1);
                     const arsRetPct = (arsFactor - 1) * 100;
                     const realVsInf = yrMacro ? (arsFactor / (1 + yrMacro.inflationPct / 100) - 1) * 100 : null;
@@ -445,14 +439,19 @@ export function PortfoliosHubPanel({
 
                     return (
                       <div className="mt-5 flex items-end justify-between gap-3">
-                        <div>
+                        <div className="min-w-0">
+                          <div className="mb-1 text-[10.5px] font-medium text-[var(--text-muted)]">
+                            {isArs
+                              ? `Arrancó con ${formatArs(startArs)} (US$ ${p.summary.initialBalance.toLocaleString("en-US")})`
+                              : `Arrancó con US$ ${p.summary.initialBalance.toLocaleString("en-US")}`}
+                          </div>
                           <div className="flex flex-wrap items-center gap-2">
                             <div className="font-mono text-2xl font-semibold tracking-tight tabular-nums text-[var(--text-primary)]">
                               {isArs ? formatArs(p.summary.equityUsd * ccl) : fmtUsd(p.summary.equityUsd)}
                             </div>
                             {isArs && cedearOk && (
                               <span className="rounded bg-[var(--brand-accent-soft)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--brand-accent)]">
-                                CEDEARs
+                                {p.category === "ARGENTINA" ? "BYMA" : "CEDEARs"}
                               </span>
                             )}
                           </div>
@@ -519,7 +518,11 @@ export function PortfoliosHubPanel({
                   {/* Simulated 3-Year Strip (2026 YTD, 2025 & 2024) */}
                   <div className="mt-4 rounded-lg bg-[var(--bg-subtle)] px-3 py-2.5">
                     <div className="mb-1.5 flex items-center justify-between text-[10px] font-medium text-[var(--text-muted)]">
-                      <span>Si la hubieras seguido (desde $10k)</span>
+                      <span>
+                        {isArs
+                          ? "Cada año arrancando con US$ 10k en pesos"
+                          : "Cada año arrancando con US$ 10,000"}
+                      </span>
                       {backfillingAnnual && p.annualSnapshots.length < 3 && (
                         <span>Calculando…</span>
                       )}

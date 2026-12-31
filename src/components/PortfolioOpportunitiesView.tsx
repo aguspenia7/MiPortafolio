@@ -278,7 +278,9 @@ export function OpportunityTable({
                             </span>
                             {isArs && cedear ? (
                               <span className="rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[9.5px] font-medium text-[var(--text-secondary)]">
-                                CEDEAR {cedear.bymaTicker} {cedear.ratio}:1
+                                {cedear.isLocalArg
+                                  ? `BYMA ${cedear.bymaTicker}`
+                                  : `CEDEAR ${cedear.bymaTicker} ${cedear.ratio}:1`}
                               </span>
                             ) : isArs && !cedear ? (
                               <span className="rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[9.5px] text-[var(--text-muted)]">
@@ -541,7 +543,9 @@ export function OpportunityInspectorCard({
                   <span className="rounded bg-[var(--brand-accent-soft)] px-1.5 py-0.5 font-sans text-[10px] font-medium text-[var(--brand-accent)]">
                     {cedear.isProxy
                       ? `${cedear.proxyNote} (${cedear.ratio}:1)`
-                      : `CEDEAR ${cedear.bymaTicker} · Ratio ${cedear.ratio}:1`}
+                      : cedear.isLocalArg
+                        ? `Acción Argentina · BYMA ${cedear.bymaTicker} (${cedear.ratio}:1)`
+                        : `CEDEAR ${cedear.bymaTicker} · Ratio ${cedear.ratio}:1`}
                   </span>
                 ) : (
                   <span className="font-sans text-[10px]">No cotiza como CEDEAR en BYMA</span>

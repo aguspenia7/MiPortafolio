@@ -4,19 +4,19 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
-  HelpCircle,
-  Moon,
-  Plus,
+  Menu,
   Search,
-  Sun,
+  Settings,
   X,
 } from "lucide-react";
+import { AppSidebar } from "@/components/AppSidebar";
 import { ChartAuditModal } from "@/components/ChartAuditModal";
 import { DividendCalculatorPanel } from "@/components/DividendCalculatorPanel";
 import { MethodologyModal } from "@/components/MethodologyModal";
 import { PaperPortfolioPanel } from "@/components/PaperPortfolioPanel";
 import { PortfolioBuilderModal } from "@/components/PortfolioBuilderModal";
 import { PortfoliosHubPanel } from "@/components/PortfoliosHubPanel";
+import { SettingsModal } from "@/components/SettingsModal";
 import { SignalRadarPanel } from "@/components/SignalRadarPanel";
 import { BacktestRunResult } from "@/lib/backtest/types";
 import {
@@ -34,7 +34,6 @@ import type { AssetOpportunityAnalysis } from "@/lib/portfolio/opportunities";
 import { RadarSignal } from "@/lib/radar/evaluator";
 import { Candle, MarketType } from "@/lib/types";
 import {
-  EXPERIENCE_LEVELS,
   EXPERIENCE_STORAGE_KEY,
   ExperienceLevel,
   isValidExperienceLevel,
@@ -53,7 +52,7 @@ export function BacktestStudioClient() {
   const [searchQuery, setSearchQuery] = useState("");
   const [isDark, setIsDark] = useState(false);
   const [experienceLevel, setExperienceLevel] = useState<ExperienceLevel>("INTERMEDIATE");
-  const [currencyMode, setCurrencyMode] = useState<CurrencyMode>("USD");
+  const [currencyMode, setCurrencyMode] = useState<CurrencyMode>("ARS");
   const [argMacro, setArgMacro] = useState<ArgentinaMacroData | null>(null);
   const macroFetchedRef = React.useRef(false);
   const [backfillingAnnual, setBackfillingAnnual] = useState(false);
@@ -61,6 +60,8 @@ export function BacktestStudioClient() {
   const backfillTriggeredRef = React.useRef(false);
 
   const [showBuilderModal, setShowBuilderModal] = useState(false);
+  const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showMethodology, setShowMethodology] = useState(false);
@@ -541,79 +542,41 @@ export function BacktestStudioClient() {
   );
 
   return (
-    <div className="flex min-h-screen flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-      {/* Crisp Top Navigation (Mockup C light / Mockup B carbon dark) */}
-      <header className="sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)]/95 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 lg:px-8">
-          <div className="flex h-full items-center gap-6 lg:gap-8">
-            {/* Minimalist geometric brand mark */}
+    <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+      {/* Persistent Left Sidebar (desktop) + Slide-over Drawer (mobile) */}
+      <AppSidebar
+        view={view}
+        currencyMode={currencyMode}
+        experienceLevel={experienceLevel}
+        argMacro={argMacro}
+        radarBadge={activeSignals.length}
+        mobileOpen={mobileMenuOpen}
+        onCloseMobile={() => setMobileMenuOpen(false)}
+        onNavigate={(next) => {
+          setView(next);
+          if (next === "PORTFOLIOS") void fetchLeaderboard(false);
+          if (next === "PORTFOLIO") void syncPortfolio(false, selectedAccountId);
+        }}
+        onOpenBuilder={() => setShowBuilderModal(true)}
+        onOpenSettings={() => setShowSettingsModal(true)}
+        onChangeExperience={handleChangeExperience}
+      />
+
+      {/* Right Main Workspace */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        {/* Ultra-clean 56px Top Bar (only mobile menu, search, and compact country/currency badge) */}
+        <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)]/95 px-4 backdrop-blur-md lg:px-8">
+          <div className="flex min-w-0 flex-1 items-center gap-3">
             <button
               type="button"
-              onClick={() => {
-                setView("PORTFOLIOS");
-                void fetchLeaderboard(false);
-              }}
-              className="flex shrink-0 items-center gap-2.5 text-left"
+              onClick={() => setMobileMenuOpen(true)}
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-primary)] lg:hidden"
+              aria-label="Abrir menú"
             >
-              <svg
-                width="24"
-                height="24"
-                viewBox="0 0 24 24"
-                fill="none"
-                className="text-[var(--brand-accent)]"
-                aria-hidden="true"
-              >
-                <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1.75" />
-                <circle cx="12" cy="12" r="4.5" stroke="currentColor" strokeWidth="1.5" opacity="0.6" />
-                <line x1="12" y1="12" x2="18.2" y2="5.8" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
-                <circle cx="12" cy="12" r="1.5" fill="currentColor" />
-              </svg>
-              <span className="text-[15px] font-bold tracking-tight text-[var(--text-primary)]">
-                QuantRadar
-              </span>
+              <Menu className="h-4 w-4" />
             </button>
 
-            {/* Underline Navigation Tabs */}
-            <nav className="hidden h-full items-center gap-6 md:flex">
-              <NavTab
-                active={view === "PORTFOLIOS"}
-                onClick={() => {
-                  setView("PORTFOLIOS");
-                  void fetchLeaderboard(false);
-                }}
-              >
-                Carteras
-              </NavTab>
-              <NavTab
-                active={view === "PORTFOLIO"}
-                onClick={() => {
-                  setView("PORTFOLIO");
-                  void syncPortfolio(false, selectedAccountId);
-                }}
-              >
-                Mi Cartera
-              </NavTab>
-              <NavTab
-                active={view === "DIVIDENDS"}
-                onClick={() => setView("DIVIDENDS")}
-              >
-                Vivir de Dividendos
-              </NavTab>
-              {experienceLevel === "PRO" && (
-                <NavTab
-                  active={view === "RADAR"}
-                  onClick={() => setView("RADAR")}
-                  badge={activeSignals.length > 0 ? activeSignals.length : undefined}
-                >
-                  Estudio de Mercado
-                </NavTab>
-              )}
-            </nav>
-          </div>
-
-          {/* Right Controls: Search + CTA + Theme Switch + Help */}
-          <div className="flex items-center gap-2.5">
-            <form onSubmit={handleSearchSubmit} className="relative hidden lg:block">
+            <form onSubmit={handleSearchSubmit} className="relative w-full max-w-md">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
               <input
                 type="text"
@@ -624,293 +587,133 @@ export function BacktestStudioClient() {
                     setView("PORTFOLIOS");
                   }
                 }}
-                placeholder="Buscar acción, bono o cartera..."
-                className="h-9 w-56 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] pl-9 pr-3 text-xs text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none transition focus:border-[var(--border-strong)] focus:bg-[var(--bg-card)] xl:w-64"
+                placeholder={
+                  currencyMode === "ARS"
+                    ? "Buscar empresa, CEDEAR o cartera..."
+                    : "Buscar acción, bono o cartera..."
+                }
+                className="h-9 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] pl-9 pr-3 text-xs text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none transition focus:border-[var(--border-strong)] focus:bg-[var(--bg-card)]"
               />
             </form>
-
-            <button
-              type="button"
-              onClick={() => setShowBuilderModal(true)}
-              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-[var(--cta-bg)] px-3.5 text-xs font-semibold text-[var(--cta-text)] transition hover:bg-[var(--cta-hover)]"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Armar mi Cartera</span>
-              <span className="sm:hidden">Armar</span>
-            </button>
-
-            <div
-              className="hidden items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-0.5 sm:flex"
-              role="group"
-              aria-label="Moneda"
-            >
-              {(["USD", "ARS"] as const).map((cur) => {
-                const active = currencyMode === cur;
-                return (
-                  <button
-                    key={cur}
-                    type="button"
-                    title={
-                      cur === "ARS"
-                        ? "Modo Argentina: CEDEARs en pesos, inflación INDEC y Dólar CCL"
-                        : "Modo Dólares (USD)"
-                    }
-                    onClick={() => handleChangeCurrency(cur)}
-                    className={`rounded-md px-2 py-1 font-mono text-[11px] font-semibold transition ${
-                      active
-                        ? "bg-[var(--bg-card)] text-[var(--text-primary)] shadow-sm"
-                        : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                    }`}
-                  >
-                    {cur === "ARS" ? "AR$ ARS" : "USD"}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div
-              className="hidden items-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-0.5 sm:flex"
-              role="group"
-              aria-label="Nivel de detalle"
-            >
-              {EXPERIENCE_LEVELS.map((lvl) => {
-                const active = experienceLevel === lvl.id;
-                return (
-                  <button
-                    key={lvl.id}
-                    type="button"
-                    title={lvl.description}
-                    onClick={() => handleChangeExperience(lvl.id)}
-                    className={`rounded-md px-2 py-1 text-[11px] font-medium transition ${
-                      active
-                        ? "bg-[var(--bg-card)] text-[var(--text-primary)] shadow-sm"
-                        : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                    }`}
-                  >
-                    {lvl.shortLabel}
-                  </button>
-                );
-              })}
-            </div>
-
-            <button
-              type="button"
-              onClick={toggleTheme}
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
-              title={isDark ? "Cambiar a modo claro" : "Cambiar a modo oscuro Carbon Noir"}
-              aria-label={isDark ? "Activar modo claro" : "Activar modo oscuro"}
-            >
-              {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowMethodology(true)}
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
-              title="Metodología, estrategias profesionales y patrones"
-              aria-label="Metodología"
-            >
-              <HelpCircle className="h-4 w-4" />
-            </button>
           </div>
-        </div>
 
-        {/* Compact Mobile Tabs */}
-        <div className="flex items-center gap-5 overflow-x-auto border-t border-[var(--border-subtle)] px-4 md:hidden">
-          <NavTab
-            mobile
-            active={view === "PORTFOLIOS"}
-            onClick={() => {
-              setView("PORTFOLIOS");
-              void fetchLeaderboard(false);
-            }}
+          <button
+            type="button"
+            onClick={() => setShowSettingsModal(true)}
+            className="inline-flex h-9 shrink-0 items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-xs font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)]"
+            title="Cambiar país/moneda, nivel de detalle o tema"
           >
-            Carteras
-          </NavTab>
-          <NavTab
-            mobile
-            active={view === "PORTFOLIO"}
-            onClick={() => {
-              setView("PORTFOLIO");
-              void syncPortfolio(false, selectedAccountId);
-            }}
-          >
-            Mi Cartera
-          </NavTab>
-          <NavTab
-            mobile
-            active={view === "DIVIDENDS"}
-            onClick={() => setView("DIVIDENDS")}
-          >
-            Dividendos
-          </NavTab>
-          {experienceLevel === "PRO" && (
-            <NavTab
-              mobile
-              active={view === "RADAR"}
-              onClick={() => setView("RADAR")}
-            >
-              Mercado
-            </NavTab>
-          )}
-          <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:hidden">
-            <button
-              type="button"
-              onClick={() => handleChangeCurrency(currencyMode === "ARS" ? "USD" : "ARS")}
-              className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--text-primary)]"
-            >
-              {currencyMode === "ARS" ? "ARS" : "USD"}
-            </button>
-            <div className="flex items-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-0.5">
-              {EXPERIENCE_LEVELS.map((lvl) => {
-                const active = experienceLevel === lvl.id;
-                return (
-                  <button
-                    key={lvl.id}
-                    type="button"
-                    onClick={() => handleChangeExperience(lvl.id)}
-                    className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
-                      active
-                        ? "bg-[var(--bg-card)] text-[var(--text-primary)] shadow-sm"
-                        : "text-[var(--text-muted)]"
-                    }`}
-                  >
-                    {lvl.id === "BEGINNER" ? "Simple" : lvl.id === "INTERMEDIATE" ? "Med" : "Pro"}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      </header>
-
-      {/* Slim Live Argentina Macro Bar when ARS (CEDEARs) mode is active */}
-      {currencyMode === "ARS" && (
-        <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)]">
-          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-6 gap-y-1 px-4 py-2 text-[11px] lg:px-8">
-            <span className="font-medium text-[var(--text-primary)]">
-              Modo Argentina (CEDEARs en Pesos) · Precios convertidos con paridad BYMA y Dólar CCL real
+            <span className="font-mono text-[11px] font-semibold">
+              {currencyMode === "ARS" ? "AR$ · ARS" : "US$ · USD"}
             </span>
-            {argMacro ? (
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-0.5 font-mono text-[11px] tabular-nums text-[var(--text-secondary)]">
-                <span>
-                  CCL:{" "}
-                  <strong className="text-[var(--text-primary)]">
-                    ${argMacro.live.ccl.toLocaleString("es-AR", { maximumFractionDigits: 0 })}
-                  </strong>
+            <span className="hidden h-3.5 w-px bg-[var(--border-subtle)] sm:inline-block" />
+            <Settings className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+          </button>
+        </header>
+
+        {/* Subtle Toast Notifications */}
+        {(toast || error) && (
+          <div className="mx-auto w-full max-w-7xl px-4 pt-4 lg:px-8">
+            {toast && (
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--positive)]/25 bg-[var(--positive-soft)] px-4 py-2.5 text-xs font-medium text-[var(--positive)]">
+                <span className="flex items-center gap-2">
+                  <CheckCircle2 className="h-4 w-4 shrink-0" />
+                  {toast}
                 </span>
-                <span>
-                  MEP:{" "}
-                  <strong className="text-[var(--text-primary)]">
-                    ${argMacro.live.mep.toLocaleString("es-AR", { maximumFractionDigits: 0 })}
-                  </strong>
-                </span>
-                {argMacro.annualMacro[2026] && (
-                  <span>
-                    Inflación 2026:{" "}
-                    <strong className="text-[var(--warning)]">
-                      +{argMacro.annualMacro[2026].inflationPct.toFixed(1)}%
-                    </strong>
-                  </span>
-                )}
+                <button type="button" onClick={() => setToast(null)}>
+                  <X className="h-3.5 w-3.5" />
+                </button>
               </div>
-            ) : (
-              <span className="text-[var(--text-muted)]">Cargando CCL e inflación INDEC…</span>
+            )}
+            {error && (
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--negative)]/25 bg-[var(--negative-soft)] px-4 py-2.5 text-xs font-medium text-[var(--negative)]">
+                <span className="flex items-center gap-2">
+                  <AlertTriangle className="h-4 w-4 shrink-0" />
+                  {error}
+                </span>
+                <button type="button" onClick={() => setError(null)}>
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
             )}
           </div>
-        </div>
-      )}
+        )}
 
-      {/* Subtle Toast Notifications */}
-      {(toast || error) && (
-        <div className="mx-auto w-full max-w-7xl px-4 pt-4 lg:px-8">
-          {toast && (
-            <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--positive)]/25 bg-[var(--positive-soft)] px-4 py-2.5 text-xs font-medium text-[var(--positive)]">
-              <span className="flex items-center gap-2">
-                <CheckCircle2 className="h-4 w-4 shrink-0" />
-                {toast}
-              </span>
-              <button type="button" onClick={() => setToast(null)}>
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
+        {/* Main Content */}
+        <main className="flex-1">
+          {view === "PORTFOLIOS" && (
+            <PortfoliosHubPanel
+              leaderboard={leaderboard}
+              searchQuery={searchQuery}
+              rebalancing={rebalancingAll}
+              backfillingAnnual={backfillingAnnual}
+              experienceLevel={experienceLevel}
+              currencyMode={currencyMode}
+              argMacro={argMacro}
+              onSelectPortfolio={handleSelectPortfolio}
+              onOpenBuilder={() => setShowBuilderModal(true)}
+              onOpenDividends={() => setView("DIVIDENDS")}
+              onRebalanceNow={handleRebalanceAll}
+              onDeleteCustom={handleDeleteCustom}
+            />
           )}
-          {error && (
-            <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--negative)]/25 bg-[var(--negative-soft)] px-4 py-2.5 text-xs font-medium text-[var(--negative)]">
-              <span className="flex items-center gap-2">
-                <AlertTriangle className="h-4 w-4 shrink-0" />
-                {error}
-              </span>
-              <button type="button" onClick={() => setError(null)}>
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
+
+          {view === "DIVIDENDS" && (
+            <DividendCalculatorPanel
+              experienceLevel={experienceLevel}
+              currencyMode={currencyMode}
+              argMacro={argMacro}
+              onCreated={handlePortfolioCreated}
+            />
           )}
-        </div>
-      )}
 
-      {/* Main Content */}
-      <main className="flex-1">
-        {view === "PORTFOLIOS" && (
-          <PortfoliosHubPanel
-            leaderboard={leaderboard}
-            searchQuery={searchQuery}
-            rebalancing={rebalancingAll}
-            backfillingAnnual={backfillingAnnual}
-            experienceLevel={experienceLevel}
-            currencyMode={currencyMode}
-            argMacro={argMacro}
-            onSelectPortfolio={handleSelectPortfolio}
-            onOpenBuilder={() => setShowBuilderModal(true)}
-            onOpenDividends={() => setView("DIVIDENDS")}
-            onRebalanceNow={handleRebalanceAll}
-            onDeleteCustom={handleDeleteCustom}
-          />
-        )}
+          {view === "PORTFOLIO" && (
+            <PaperPortfolioPanel
+              portfolio={portfolio}
+              allPortfolios={leaderboard?.portfolios ?? []}
+              syncing={syncing}
+              experienceLevel={experienceLevel}
+              currencyMode={currencyMode}
+              argMacro={argMacro}
+              onSyncNow={() => syncPortfolio(true, selectedAccountId)}
+              onSelectPortfolio={handleSelectPortfolio}
+              onBackToHub={() => {
+                setView("PORTFOLIOS");
+                void fetchLeaderboard(false);
+              }}
+              onUpdateSettings={handleUpdateSettings}
+              onBuyOpportunity={handleBuyOpportunity}
+              onClosePosition={handleClosePosition}
+              onResetAccount={handleResetAccount}
+              onViewChart={handleViewChart}
+              initialFocusYear={focusYear}
+              onConsumeFocusYear={() => setFocusYear(null)}
+            />
+          )}
 
-        {view === "DIVIDENDS" && (
-          <DividendCalculatorPanel
-            experienceLevel={experienceLevel}
-            currencyMode={currencyMode}
-            argMacro={argMacro}
-            onCreated={handlePortfolioCreated}
-          />
-        )}
+          {view === "RADAR" && (
+            <SignalRadarPanel
+              openSymbols={openSymbols}
+              onOpenInDemo={handleOpenInDemo}
+              onViewChart={handleViewChart}
+              onScanCompleted={handleScanCompleted}
+              onSignalsUpdated={setActiveSignals}
+            />
+          )}
+        </main>
+      </div>
 
-        {view === "PORTFOLIO" && (
-          <PaperPortfolioPanel
-            portfolio={portfolio}
-            allPortfolios={leaderboard?.portfolios ?? []}
-            syncing={syncing}
-            experienceLevel={experienceLevel}
-            currencyMode={currencyMode}
-            argMacro={argMacro}
-            onSyncNow={() => syncPortfolio(true, selectedAccountId)}
-            onSelectPortfolio={handleSelectPortfolio}
-            onBackToHub={() => {
-              setView("PORTFOLIOS");
-              void fetchLeaderboard(false);
-            }}
-            onUpdateSettings={handleUpdateSettings}
-            onBuyOpportunity={handleBuyOpportunity}
-            onClosePosition={handleClosePosition}
-            onResetAccount={handleResetAccount}
-            onViewChart={handleViewChart}
-            initialFocusYear={focusYear}
-            onConsumeFocusYear={() => setFocusYear(null)}
-          />
-        )}
-
-        {view === "RADAR" && (
-          <SignalRadarPanel
-            openSymbols={openSymbols}
-            onOpenInDemo={handleOpenInDemo}
-            onViewChart={handleViewChart}
-            onScanCompleted={handleScanCompleted}
-            onSignalsUpdated={setActiveSignals}
-          />
-        )}
-      </main>
+      <SettingsModal
+        open={showSettingsModal}
+        currencyMode={currencyMode}
+        experienceLevel={experienceLevel}
+        isDark={isDark}
+        onChangeCurrency={handleChangeCurrency}
+        onChangeExperience={handleChangeExperience}
+        onToggleTheme={toggleTheme}
+        onOpenMethodology={() => setShowMethodology(true)}
+        onClose={() => setShowSettingsModal(false)}
+      />
 
       <PortfolioBuilderModal
         open={showBuilderModal}
@@ -939,43 +742,5 @@ export function BacktestStudioClient() {
         onClose={() => setShowMethodology(false)}
       />
     </div>
-  );
-}
-
-function NavTab({
-  active,
-  onClick,
-  children,
-  badge,
-  mobile = false,
-}: {
-  active: boolean;
-  onClick: () => void;
-  children: React.ReactNode;
-  badge?: number;
-  mobile?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`relative flex items-center gap-1.5 whitespace-nowrap text-xs font-semibold transition sm:text-[13px] ${
-        mobile ? "py-2.5" : "h-full"
-      } ${
-        active
-          ? "text-[var(--text-primary)]"
-          : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-      }`}
-    >
-      {children}
-      {badge !== undefined && (
-        <span className="rounded-full bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--text-secondary)]">
-          {badge}
-        </span>
-      )}
-      {active && (
-        <span className="absolute bottom-0 left-0 right-0 h-[2px] rounded-full bg-[var(--text-primary)]" />
-      )}
-    </button>
   );
 }

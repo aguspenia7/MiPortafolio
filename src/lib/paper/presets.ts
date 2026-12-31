@@ -12,6 +12,7 @@ export type PortfolioCategory =
   | "CRYPTO"
   | "COMMODITIES"
   | "CEDEARS"
+  | "ARGENTINA"
   | "CUSTOM";
 
 export type RiskProfile = "CONSERVADOR" | "MODERADO" | "AGRESIVO";
@@ -253,6 +254,11 @@ export const CATEGORY_META: Record<
     badgeClass: "border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-secondary)]",
     dotClass: "bg-[#0ea5e9] dark:bg-[#38bdf8]",
   },
+  ARGENTINA: {
+    label: "Acciones Argentinas",
+    badgeClass: "border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-secondary)]",
+    dotClass: "bg-[#0ea5e9] dark:bg-[#38bdf8]",
+  },
   CUSTOM: {
     label: "Personalizada",
     badgeClass: "border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-secondary)]",
@@ -350,6 +356,16 @@ export const PORTFOLIO_THEMES: PortfolioThemeDef[] = [
     badgeClass: "border-sky-500/35 bg-sky-500/10 text-sky-200",
   },
   {
+    id: "acciones_arg",
+    label: "Acciones Argentinas (Merval / ADRs)",
+    shortDesc: "Energía, bancos e infraestructura local (YPF, Galicia, Pampa, Vista, Macro).",
+    category: "ARGENTINA",
+    suggestedRisk: "AGRESIVO",
+    suggestedStrategy: "MINERVINI_TREND",
+    symbols: ["YPF", "GGAL", "BMA", "PAM", "VIST", "TGS", "CEPU", "BBAR"],
+    badgeClass: "border-sky-500/35 bg-sky-500/10 text-sky-200",
+  },
+  {
     id: "sp500",
     label: "S&P 500 & Índices USA",
     shortDesc: "Exposición core diversificada a índices accionarios estadounidenses.",
@@ -412,6 +428,23 @@ export const PORTFOLIO_THEMES: PortfolioThemeDef[] = [
 ];
 
 export const PRESET_PORTFOLIOS: PresetPortfolioDef[] = [
+  {
+    id: "preset-argentina-acciones",
+    name: "Acciones Argentinas (Merval / ADRs)",
+    description:
+      "Empresas líderes de Argentina (YPF, Galicia, Macro, Pampa Energía, Vista, TGS, Central Puerto, BBVA) buscando oportunidades de compra con riesgo controlado.",
+    category: "ARGENTINA",
+    riskProfile: "AGRESIVO",
+    investorStrategy: "MINERVINI_TREND",
+    minCashReservePct: 15,
+    symbols: ["YPF", "GGAL", "BMA", "PAM", "VIST", "TGS", "CEPU", "BBAR"],
+    allowShorts: false,
+    maxLeverage: 1,
+    autoLeverage: false,
+    allocationPct: 16,
+    maxOpenPositions: 8,
+    initialBalance: 10000,
+  },
   {
     id: "preset-cedears-conservador",
     name: "CEDEARs Argentina · Conservadora",

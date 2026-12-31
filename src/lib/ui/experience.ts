@@ -18,15 +18,15 @@ export const EXPERIENCE_LEVELS: ExperienceLevelDef[] = [
   },
   {
     id: "INTERMEDIATE",
-    label: "Intermedio",
-    shortLabel: "Intermedio",
+    label: "Moderado",
+    shortLabel: "Moderado",
     description: "Resumen claro + precios objetivo y estudio en 4 pilares",
   },
   {
     id: "PRO",
-    label: "Pro",
+    label: "Profesional",
     shortLabel: "Pro",
-    description: "Modo completo: estrategias de gurús, patrones históricos, métricas y Radar",
+    description: "Modo avanzado: estrategias de gurús, patrones históricos, métricas y Radar",
   },
 ];
 

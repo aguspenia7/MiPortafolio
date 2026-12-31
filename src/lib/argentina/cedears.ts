@@ -7,6 +7,8 @@ export interface CedearSpec {
   ratio: number;
   isProxy?: boolean;
   proxyNote?: string;
+  /** True for Argentine companies trading directly as local stocks on BYMA */
+  isLocalArg?: boolean;
 }
 
 /**
@@ -60,6 +62,15 @@ export const CEDEAR_SPECS: Record<string, CedearSpec> = {
     isProxy: true,
     proxyNote: "Vía CEDEAR IBIT",
   },
+  // Argentine companies (local BYMA stocks / ADRs)
+  YPF: { bymaTicker: "YPFD", ratio: 1, isLocalArg: true },
+  GGAL: { bymaTicker: "GGAL", ratio: 10, isLocalArg: true },
+  BMA: { bymaTicker: "BMA", ratio: 10, isLocalArg: true },
+  PAM: { bymaTicker: "PAMP", ratio: 25, isLocalArg: true },
+  VIST: { bymaTicker: "VIST", ratio: 3 },
+  TGS: { bymaTicker: "TGSU2", ratio: 5, isLocalArg: true },
+  CEPU: { bymaTicker: "CEPU", ratio: 10, isLocalArg: true },
+  BBAR: { bymaTicker: "BBAR", ratio: 3, isLocalArg: true },
 };
 
 export interface ArgentinaMacroData {

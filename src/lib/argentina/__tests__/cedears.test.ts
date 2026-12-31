@@ -8,6 +8,10 @@ import {
   isPortfolioCedearFriendly,
 } from "@/lib/argentina/cedears";
 import { PRESET_PORTFOLIOS } from "@/lib/paper/presets";
+import {
+  ARGENTINA_DIVIDEND_PROFILE_LIST,
+  calculateDividendProjection,
+} from "@/lib/portfolio/dividends";
 
 describe("Argentina CEDEARs parity & inflation math", () => {
   it("computes theoretical BYMA CEDEAR ARS price from US price, CCL, and ratio", () => {
@@ -70,5 +74,30 @@ describe("Argentina CEDEARs parity & inflation math", () => {
     expect(grow).toBeDefined();
     expect(isPortfolioCedearFriendly(cons!.symbols)).toBe(true);
     expect(isPortfolioCedearFriendly(grow!.symbols)).toBe(true);
+  });
+
+  it("validates Acciones Argentinas preset and all 4 Argentina dividend profiles are 100% BYMA-operable", () => {
+    const argPreset = PRESET_PORTFOLIOS.find((p) => p.id === "preset-argentina-acciones");
+    expect(argPreset).toBeDefined();
+    expect(argPreset!.category).toBe("ARGENTINA");
+    expect(isPortfolioCedearFriendly(argPreset!.symbols)).toBe(true);
+    expect(getCedearSpec("YPF")?.bymaTicker).toBe("YPFD");
+    expect(getCedearSpec("YPF")?.isLocalArg).toBe(true);
+
+    const cons = calculateDividendProjection({ capitalUsd: 30000, profileId: "CONSERVADOR", marketRegion: "AR" });
+    const bal = calculateDividendProjection({ capitalUsd: 30000, profileId: "EQUILIBRADO", marketRegion: "AR" });
+    const high = calculateDividendProjection({ capitalUsd: 30000, profileId: "RENTA_ALTA", marketRegion: "AR" });
+    const ext = calculateDividendProjection({ capitalUsd: 30000, profileId: "EXTREMISTA", marketRegion: "AR" });
+
+    expect(cons.weightedGrossYieldPct).toBeLessThan(bal.weightedGrossYieldPct);
+    expect(bal.weightedGrossYieldPct).toBeLessThan(high.weightedGrossYieldPct);
+    expect(high.weightedGrossYieldPct).toBeLessThan(ext.weightedGrossYieldPct);
+    expect(ext.profile.riskWarning).toBeTruthy();
+
+    for (const prof of ARGENTINA_DIVIDEND_PROFILE_LIST) {
+      for (const h of prof.holdings) {
+        expect(getCedearSpec(h.symbol)).not.toBeNull();
+      }
+    }
   });
 });

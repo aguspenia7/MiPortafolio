@@ -38,6 +38,15 @@ const SYMBOL_DOMAINS: Record<string, string> = {
   MELI: "mercadolibre.com",
   GLD: "ssga.com",
   IBIT: "ishares.com",
+  // Argentine companies
+  YPF: "ypf.com",
+  GGAL: "galicia.ar",
+  BMA: "macro.com.ar",
+  PAM: "pampaenergia.com",
+  VIST: "vistaenergy.com",
+  TGS: "tgs.com.ar",
+  CEPU: "centralpuerto.com",
+  BBAR: "bbva.com.ar",
   // Income & Dividend Stocks
   O: "realtyincome.com",
   MAIN: "mainstcapital.com",
