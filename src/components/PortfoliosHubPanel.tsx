@@ -23,7 +23,8 @@ interface PortfoliosHubPanelProps {
   leaderboard: PortfoliosLeaderboardResponse | null;
   searchQuery?: string;
   rebalancing: boolean;
-  onSelectPortfolio: (accountId: string) => void;
+  backfillingAnnual?: boolean;
+  onSelectPortfolio: (accountId: string, opts?: { openHistoryYear?: number }) => void;
   onOpenBuilder: () => void;
   onRebalanceNow: () => Promise<void>;
   onDeleteCustom: (accountId: string) => Promise<void>;
@@ -88,6 +89,7 @@ export function PortfoliosHubPanel({
   leaderboard,
   searchQuery = "",
   rebalancing,
+  backfillingAnnual = false,
   onSelectPortfolio,
   onOpenBuilder,
   onRebalanceNow,
@@ -417,9 +419,56 @@ export function PortfoliosHubPanel({
                         style={{ width: `${cashPct}%` }}
                       />
                     </div>
-                    <div className="mt-1 text-[10px] text-[var(--text-muted)]">
-                      {investedPct.toFixed(0)}% invertido en oportunidades
+                  </div>
+
+                  {/* Simulated Previous 2 Years Strip (2025 & 2024) */}
+                  <div className="mt-4 rounded-lg bg-[var(--bg-subtle)] px-3 py-2.5">
+                    <div className="mb-1.5 flex items-center justify-between text-[10px] font-medium text-[var(--text-muted)]">
+                      <span>Si la hubieras seguido (desde $10k)</span>
+                      {backfillingAnnual && p.annualSnapshots.length < 2 && (
+                        <span>Calculando…</span>
+                      )}
                     </div>
+                    {p.annualSnapshots.length > 0 ? (
+                      <div className="grid grid-cols-2 gap-2 font-mono text-[11px] tabular-nums">
+                        {p.annualSnapshots.slice(0, 2).map((snap) => {
+                          const win = snap.returnPct >= 0;
+                          return (
+                            <button
+                              key={snap.year}
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onSelectPortfolio(p.id, { openHistoryYear: snap.year });
+                              }}
+                              className="flex flex-col rounded-md px-1.5 py-1 text-left transition hover:bg-[var(--bg-card)]"
+                              title={`Ver todas las operaciones de ${snap.year}`}
+                            >
+                              <span className="font-sans text-[10px] text-[var(--text-muted)]">
+                                {snap.year} · {snap.totalTrades} op.
+                              </span>
+                              <span className="font-semibold text-[var(--text-primary)]">
+                                {fmtUsd(snap.endEquity)}{" "}
+                                <span
+                                  className={
+                                    win ? "text-[var(--positive)]" : "text-[var(--negative)]"
+                                  }
+                                >
+                                  ({win ? "+" : ""}
+                                  {snap.returnPct.toFixed(1)}%)
+                                </span>
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="text-[11px] text-[var(--text-muted)]">
+                        {backfillingAnnual
+                          ? "Simulando 2025 y 2024 día por día..."
+                          : "Hacé clic para ver simulación 2025 y 2024 →"}
+                      </div>
+                    )}
                   </div>
                 </div>
 

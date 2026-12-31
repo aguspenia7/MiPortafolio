@@ -1,6 +1,7 @@
 import { randomUUID } from "crypto";
 import { ensureSqliteWal, prisma } from "@/lib/db";
 import { RadarSignal } from "@/lib/radar/evaluator";
+import type { AnnualBacktestReport } from "@/lib/portfolio/simulator";
 import { MarketType } from "@/lib/types";
 import { getActiveBroker } from "./broker";
 import {
@@ -269,6 +270,17 @@ export interface PortfolioLeaderboardCard {
   };
   openSymbols: string[];
   sparkline: number[];
+  annualSnapshots: Array<{
+    year: number;
+    startEquity: number;
+    endEquity: number;
+    returnUsd: number;
+    returnPct: number;
+    totalTrades: number;
+    winRatePct: number;
+    profitFactor: number;
+    maxDrawdownPct: number;
+  }>;
 }
 
 export interface PortfoliosLeaderboardResponse {
@@ -1407,6 +1419,21 @@ export async function syncAllPortfolios(
       },
       openSymbols: oList.map((p) => p.symbol),
       sparkline,
+      annualSnapshots: annualRows
+        .filter((r) => r.accountId === acc.id)
+        .sort((a, b) => b.year - a.year)
+        .slice(0, 3)
+        .map((r) => ({
+          year: r.year,
+          startEquity: r.startEquity,
+          endEquity: r.endEquity,
+          returnUsd: r.returnUsd,
+          returnPct: r.returnPct,
+          totalTrades: r.totalTrades,
+          winRatePct: r.winRatePct,
+          profitFactor: r.profitFactor,
+          maxDrawdownPct: r.maxDrawdownPct,
+        })),
     };
   });
 
@@ -1636,6 +1663,22 @@ export async function updatePaperSettings(
     }
   }
 
+  const shouldInvalidateAnnual =
+    patch.symbols !== undefined ||
+    patch.investorStrategy !== undefined ||
+    patch.minCashReservePct !== undefined ||
+    patch.allocationPct !== undefined ||
+    patch.maxOpenPositions !== undefined;
+
+  if (shouldInvalidateAnnual) {
+    await prisma.portfolioAnnualResult.deleteMany({
+      where: {
+        accountId: account.id,
+        year: { lt: new Date().getUTCFullYear() },
+      },
+    });
+  }
+
   return prisma.paperAccount.update({
     where: { id: account.id },
     data: {
@@ -1701,4 +1744,39 @@ export async function resetPaperAccount(
   });
 
   return syncPaperPortfolio({ accountId, syncPrices: false });
+}
+
+export async function saveSimulatedAnnualResults(
+  accountId: string,
+  reports: AnnualBacktestReport[],
+): Promise<void> {
+  for (const r of reports) {
+    if (r.simulation.tradingDays < 20) continue;
+    await prisma.portfolioAnnualResult.upsert({
+      where: { accountId_year: { accountId, year: r.year } },
+      update: {
+        startEquity: r.initialCapital,
+        endEquity: r.simulation.strategy.finalEquity,
+        returnUsd: r.simulation.strategy.netReturnUsd,
+        returnPct: r.simulation.strategy.netReturnPct,
+        totalTrades: r.simulation.strategy.totalTrades,
+        winRatePct: r.simulation.strategy.winRatePct,
+        profitFactor: r.simulation.strategy.profitFactor,
+        maxDrawdownPct: r.simulation.strategy.maxDrawdownPct,
+        closedAt: new Date(),
+      },
+      create: {
+        accountId,
+        year: r.year,
+        startEquity: r.initialCapital,
+        endEquity: r.simulation.strategy.finalEquity,
+        returnUsd: r.simulation.strategy.netReturnUsd,
+        returnPct: r.simulation.strategy.netReturnPct,
+        totalTrades: r.simulation.strategy.totalTrades,
+        winRatePct: r.simulation.strategy.winRatePct,
+        profitFactor: r.simulation.strategy.profitFactor,
+        maxDrawdownPct: r.simulation.strategy.maxDrawdownPct,
+      },
+    });
+  }
 }

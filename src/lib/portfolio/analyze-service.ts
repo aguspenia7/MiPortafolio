@@ -13,8 +13,10 @@ import {
   analyzeAssetOpportunity,
 } from "./opportunities";
 import {
+  AnnualBacktestReport,
   PortfolioSimulationResult,
   SimulationAssetInput,
+  simulateCalendarYears,
   simulatePortfolioOpportunities,
 } from "./simulator";
 
@@ -33,6 +35,7 @@ export interface PortfolioStudyAndSimulationParams {
 export interface PortfolioStudyAndSimulationResult {
   opportunities: AssetOpportunityAnalysis[];
   simulation: PortfolioSimulationResult;
+  annualBacktests: AnnualBacktestReport[];
   warnings: string[];
   summaryCounts: {
     totalAssets: number;
@@ -53,6 +56,15 @@ const STATUS_SORT_ORDER: Record<OpportunityStatus, number> = {
   AVOID_DOWNTREND: 4,
 };
 
+export function getPreviousTwoCalendarYears(latestCandleTimeSec?: number): [number, number] {
+  const nowYear = new Date().getUTCFullYear();
+  const anchorYear =
+    latestCandleTimeSec && Number.isFinite(latestCandleTimeSec)
+      ? Math.min(nowYear, new Date(latestCandleTimeSec * 1000).getUTCFullYear())
+      : nowYear;
+  return [anchorYear - 1, anchorYear - 2];
+}
+
 export async function runPortfolioStudyAndSimulation(
   params: PortfolioStudyAndSimulationParams,
 ): Promise<PortfolioStudyAndSimulationResult> {
@@ -65,10 +77,18 @@ export async function runPortfolioStudyAndSimulation(
 
   const now = new Date();
   const toDate = now.toISOString().slice(0, 10);
-  const fromObj = new Date(now);
-  fromObj.setUTCFullYear(fromObj.getUTCFullYear() - years);
-  const fromDate = fromObj.toISOString().slice(0, 10);
-  const visibleFromTime = Math.floor(fromObj.getTime() / 1000);
+
+  // Rolling horizon start
+  const rollingFromObj = new Date(now);
+  rollingFromObj.setUTCFullYear(rollingFromObj.getUTCFullYear() - years);
+  const rollingVisibleFromTime = Math.floor(rollingFromObj.getTime() / 1000);
+
+  // Ensure fetched window covers at least Jan 1 of (currentYear - 2) so BOTH previous calendar years
+  // (e.g. 2025 & 2024) are simulated cleanly with full 220-bar warmup and ZERO extra HTTP calls.
+  const [defaultPrev1, defaultPrev2] = getPreviousTwoCalendarYears();
+  const earliestYearStart = `${defaultPrev2}-01-01`;
+  const rollingFromStr = rollingFromObj.toISOString().slice(0, 10);
+  const fetchFromDate = rollingFromStr < earliestYearStart ? rollingFromStr : earliestYearStart;
 
   const liveQuotesPromise = fetchLivePricesWithVenue(
     uniqueSymbols.map((sym) => ({ symbol: sym, market: inferSymbolMarket(sym) })),
@@ -79,11 +99,10 @@ export async function runPortfolioStudyAndSimulation(
     symbol: string;
     market: MarketType;
     candles: SimulationAssetInput["candles"];
-    visibleFromTime: number;
   }> = [];
   const warnings: string[] = [];
 
-  const BATCH_SIZE = 6;
+  const BATCH_SIZE = 8;
   for (let i = 0; i < uniqueSymbols.length; i += BATCH_SIZE) {
     const batch = uniqueSymbols.slice(i, i + BATCH_SIZE);
     const settled = await Promise.all(
@@ -94,7 +113,7 @@ export async function runPortfolioStudyAndSimulation(
             symbol: sym,
             market,
             timeframe: "1d",
-            fromDate,
+            fromDate: fetchFromDate,
             toDate,
             warmupBars: 220,
           });
@@ -119,7 +138,6 @@ export async function runPortfolioStudyAndSimulation(
         symbol: item.symbol,
         market: item.market,
         candles: item.hist.candles,
-        visibleFromTime: item.hist.visibleFromTime,
       });
       simAssets.push({
         symbol: item.symbol,
@@ -138,7 +156,7 @@ export async function runPortfolioStudyAndSimulation(
       symbol: entry.symbol,
       market: entry.market,
       candles: entry.candles,
-      visibleFromTime: entry.visibleFromTime,
+      visibleFromTime: rollingVisibleFromTime,
       primaryStrategy: params.investorStrategy,
       livePriceOverride: quote?.price,
       liveVenue: quote?.venue,
@@ -156,7 +174,7 @@ export async function runPortfolioStudyAndSimulation(
 
   const simulation = simulatePortfolioOpportunities({
     assets: simAssets,
-    fromTime: visibleFromTime,
+    fromTime: rollingVisibleFromTime,
     years,
     initialCapital: params.initialCapital,
     investorStrategy: params.investorStrategy,
@@ -166,6 +184,28 @@ export async function runPortfolioStudyAndSimulation(
     maxOpenPositions: params.maxOpenPositions,
     feePct: params.feePct ?? 0.1,
   });
+
+  // Determine the two completed previous calendar years from latest available market data
+  let latestCandleSec = 0;
+  for (const a of simAssets) {
+    const last = a.candles[a.candles.length - 1]?.time ?? 0;
+    if (last > latestCandleSec) latestCandleSec = last;
+  }
+  const prevYears = latestCandleSec
+    ? getPreviousTwoCalendarYears(latestCandleSec)
+    : ([defaultPrev1, defaultPrev2] as [number, number]);
+
+  const annualBacktests = simulateCalendarYears({
+    assets: simAssets,
+    years: prevYears,
+    initialCapital: params.initialCapital,
+    investorStrategy: params.investorStrategy,
+    riskProfile: params.riskProfile,
+    minCashReservePct: params.minCashReservePct,
+    allocationPct: params.allocationPct,
+    maxOpenPositions: params.maxOpenPositions,
+    feePct: params.feePct ?? 0.1,
+  }).filter((r) => r.simulation.tradingDays >= 20);
 
   const summaryCounts = {
     totalAssets: opportunities.length,
@@ -179,6 +219,7 @@ export async function runPortfolioStudyAndSimulation(
   return {
     opportunities,
     simulation,
+    annualBacktests,
     warnings: warnings.slice(0, 8),
     summaryCounts,
     analyzedAt: new Date().toISOString(),

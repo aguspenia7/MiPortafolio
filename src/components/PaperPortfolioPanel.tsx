@@ -34,13 +34,17 @@ import {
   RiskProfile,
 } from "@/lib/paper/presets";
 import type { AssetOpportunityAnalysis } from "@/lib/portfolio/opportunities";
-import type { PortfolioSimulationResult } from "@/lib/portfolio/simulator";
+import type {
+  AnnualBacktestReport,
+  PortfolioSimulationResult,
+} from "@/lib/portfolio/simulator";
 import type { MarketType } from "@/lib/types";
 import {
   OpportunityInspectorCard,
   OpportunityTable,
 } from "./PortfolioOpportunitiesView";
 import { PortfolioSimulationView } from "./PortfolioSimulationView";
+import { PortfolioYearlyReplayView } from "./PortfolioYearlyReplayView";
 
 interface PaperPortfolioPanelProps {
   portfolio: PaperPortfolioState | null;
@@ -71,9 +75,11 @@ interface PaperPortfolioPanelProps {
     patternId: string;
     patternName: string;
   }) => Promise<void>;
+  initialFocusYear?: number | null;
+  onConsumeFocusYear?: () => void;
 }
 
-type WorkspaceTab = "PLAN" | "SIMULATION" | "LIVE";
+type WorkspaceTab = "PLAN" | "ANNUAL" | "SIMULATION" | "LIVE";
 
 function fmtUsd(v: number): string {
   return `$${Math.abs(v).toLocaleString("en-US", {
@@ -127,8 +133,11 @@ export function PaperPortfolioPanel({
   onClosePosition,
   onResetAccount,
   onViewChart,
+  initialFocusYear = null,
+  onConsumeFocusYear,
 }: PaperPortfolioPanelProps) {
   const [subTab, setSubTab] = useState<WorkspaceTab>("PLAN");
+  const [selectedReplayYear, setSelectedReplayYear] = useState<number | null>(null);
   const [showConfig, setShowConfig] = useState(false);
   const [closingKey, setClosingKey] = useState<string | null>(null);
   const [resetting, setResetting] = useState(false);
@@ -140,7 +149,16 @@ export function PaperPortfolioPanel({
   const [studyWarnings, setStudyWarnings] = useState<string[]>([]);
   const [opportunities, setOpportunities] = useState<AssetOpportunityAnalysis[]>([]);
   const [simulation, setSimulation] = useState<PortfolioSimulationResult | null>(null);
+  const [annualReports, setAnnualReports] = useState<AnnualBacktestReport[]>([]);
   const [selectedSymbol, setSelectedSymbol] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (initialFocusYear) {
+      setSubTab("ANNUAL");
+      setSelectedReplayYear(initialFocusYear);
+      onConsumeFocusYear?.();
+    }
+  }, [initialFocusYear, onConsumeFocusYear]);
 
   const accountId = portfolio?.account.id ?? "";
   const symbolsKey = portfolio?.account.symbols.join(",") ?? "";
@@ -161,8 +179,15 @@ export function PaperPortfolioPanel({
         return;
       }
       const nextOpps = (json.opportunities ?? []) as AssetOpportunityAnalysis[];
+      const nextAnnual = (json.annualBacktests ?? []) as AnnualBacktestReport[];
       setOpportunities(nextOpps);
       setSimulation((json.simulation ?? null) as PortfolioSimulationResult | null);
+      setAnnualReports(nextAnnual);
+      setSelectedReplayYear((prev) =>
+        prev && nextAnnual.some((r) => r.year === prev)
+          ? prev
+          : (nextAnnual[0]?.year ?? null),
+      );
       setStudyWarnings((json.warnings ?? []) as string[]);
       setSelectedSymbol((prev) =>
         prev && nextOpps.some((o) => o.symbol === prev)
@@ -469,6 +494,11 @@ export function PaperPortfolioPanel({
         <SubTab active={subTab === "PLAN"} onClick={() => setSubTab("PLAN")}>
           Plan de Compra &amp; Simulación
         </SubTab>
+        <SubTab active={subTab === "ANNUAL"} onClick={() => setSubTab("ANNUAL")}>
+          {annualReports.length >= 2
+            ? `Historial ${annualReports[0].year} & ${annualReports[1].year}`
+            : "Historial Anual"}
+        </SubTab>
         <SubTab active={subTab === "SIMULATION"} onClick={() => setSubTab("SIMULATION")}>
           Simulación Detallada ({simYears}A)
         </SubTab>
@@ -676,6 +706,49 @@ export function PaperPortfolioPanel({
             </section>
 
             {/* Warnings or Error */}
+            {annualReports.length > 0 && (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {annualReports.slice(0, 2).map((rep) => {
+                  const s = rep.simulation.strategy;
+                  const win = s.netReturnPct >= 0;
+                  return (
+                    <button
+                      key={rep.year}
+                      type="button"
+                      onClick={() => {
+                        setSelectedReplayYear(rep.year);
+                        setSubTab("ANNUAL");
+                      }}
+                      className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-4 py-3.5 text-left transition hover:border-[var(--border-strong)]"
+                    >
+                      <div>
+                        <div className="text-[11px] font-medium text-[var(--text-muted)]">
+                          Si hubieras seguido {rep.year} (desde {fmtUsd(rep.initialCapital)})
+                        </div>
+                        <div className="mt-0.5 flex items-baseline gap-2 font-mono tabular-nums">
+                          <span className="text-lg font-semibold text-[var(--text-primary)]">
+                            {fmtUsd(s.finalEquity)}
+                          </span>
+                          <span
+                            className={`text-xs font-semibold ${
+                              win ? "text-[var(--positive)]" : "text-[var(--negative)]"
+                            }`}
+                          >
+                            {win ? "+" : ""}
+                            {s.netReturnPct.toFixed(1)}%
+                          </span>
+                        </div>
+                      </div>
+                      <div className="text-right text-[11px] text-[var(--text-secondary)]">
+                        <div>{s.totalTrades} op.</div>
+                        <div className="font-medium text-[var(--text-primary)]">Ver detalle →</div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
             {studyError && (
               <div className="rounded-lg border border-[var(--negative)]/25 bg-[var(--negative-soft)] px-4 py-2.5 text-xs text-[var(--negative)]">
                 {studyError}
@@ -713,6 +786,16 @@ export function PaperPortfolioPanel({
             />
           </div>
         </div>
+      )}
+
+      {/* Genuine Year-by-Year Replay (2025 & 2024) */}
+      {subTab === "ANNUAL" && (
+        <PortfolioYearlyReplayView
+          reports={annualReports}
+          selectedYear={selectedReplayYear}
+          loading={studyLoading}
+          onSelectYear={setSelectedReplayYear}
+        />
       )}
 
       {/* Detailed Simulation View */}

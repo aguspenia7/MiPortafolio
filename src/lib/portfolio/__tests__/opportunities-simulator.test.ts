@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { classifyAssetType } from "@/lib/paper/presets";
 import { analyzeAssetOpportunity } from "@/lib/portfolio/opportunities";
-import { simulatePortfolioOpportunities } from "@/lib/portfolio/simulator";
+import {
+  simulateCalendarYears,
+  simulatePortfolioOpportunities,
+} from "@/lib/portfolio/simulator";
 import type { Candle } from "@/lib/types";
 
 function makeDailyCandles(
@@ -129,5 +132,75 @@ describe("Multi-year causal portfolio simulator", () => {
     expect(Number.isFinite(sim.alphaPct)).toBe(true);
     expect(Number.isFinite(sim.drawdownReductionPct)).toBe(true);
     expect(sim.strategy.avgCashPct).toBeGreaterThanOrEqual(minCashReservePct);
+  });
+
+  it("proves strict zero look-ahead bias: drastically altering future (2026) candles NEVER changes 2025 or 2024 results or trades", () => {
+    // 4 full calendar years: 2023 (warmup) + 2024 + 2025 + 2026 (future)
+    const nvdaBase = makeDailyCandles(1460, 45, 8, 0.08, Date.UTC(2023, 0, 1));
+    const amdBase = makeDailyCandles(1460, 80, 10, 0.05, Date.UTC(2023, 0, 1));
+
+    const cutoff2026 = Math.floor(Date.UTC(2026, 0, 1) / 1000);
+    const nvdaMutatedFuture = nvdaBase.map((c) =>
+      c.time >= cutoff2026
+        ? { ...c, open: c.open * 6, high: c.high * 6, low: c.low * 6, close: c.close * 6 }
+        : c,
+    );
+    const amdMutatedFuture = amdBase.map((c) =>
+      c.time >= cutoff2026
+        ? { ...c, open: c.open * 0.1, high: c.high * 0.1, low: c.low * 0.1, close: c.close * 0.1 }
+        : c,
+    );
+
+    const runBase = simulateCalendarYears({
+      assets: [
+        { symbol: "NVDA", market: "USA", candles: nvdaBase },
+        { symbol: "AMD", market: "USA", candles: amdBase },
+      ],
+      years: [2025, 2024],
+      initialCapital: 10000,
+      investorStrategy: "MINERVINI_TREND",
+      riskProfile: "AGRESIVO",
+      minCashReservePct: 15,
+      allocationPct: 20,
+      maxOpenPositions: 2,
+      feePct: 0.1,
+    });
+
+    const runMutated = simulateCalendarYears({
+      assets: [
+        { symbol: "NVDA", market: "USA", candles: nvdaMutatedFuture },
+        { symbol: "AMD", market: "USA", candles: amdMutatedFuture },
+      ],
+      years: [2025, 2024],
+      initialCapital: 10000,
+      investorStrategy: "MINERVINI_TREND",
+      riskProfile: "AGRESIVO",
+      minCashReservePct: 15,
+      allocationPct: 20,
+      maxOpenPositions: 2,
+      feePct: 0.1,
+    });
+
+    expect(runBase).toHaveLength(2);
+    expect(runBase[0].year).toBe(2025);
+    expect(runBase[1].year).toBe(2024);
+
+    // Every single metric, equity curve point, and trade must be BIT-FOR-BIT identical
+    expect(runMutated[0].simulation.strategy).toEqual(runBase[0].simulation.strategy);
+    expect(runMutated[0].simulation.buyAndHold).toEqual(runBase[0].simulation.buyAndHold);
+    expect(runMutated[0].simulation.trades).toEqual(runBase[0].simulation.trades);
+    expect(runMutated[1].simulation.strategy).toEqual(runBase[1].simulation.strategy);
+    expect(runMutated[1].simulation.trades).toEqual(runBase[1].simulation.trades);
+
+    // Every trade executed in 2025 must stay strictly within 2025 dates
+    for (const t of runBase[0].simulation.trades) {
+      expect(t.entryDate.startsWith("2025-")).toBe(true);
+      expect(t.exitDate.startsWith("2025-")).toBe(true);
+    }
+    // Every trade executed in 2024 must stay strictly within 2024 dates
+    for (const t of runBase[1].simulation.trades) {
+      expect(t.entryDate.startsWith("2024-")).toBe(true);
+      expect(t.exitDate.startsWith("2024-")).toBe(true);
+    }
   });
 });

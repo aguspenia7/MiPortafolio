@@ -21,6 +21,7 @@ export interface SimulationAssetInput {
 export interface PortfolioSimulationInput {
   assets: SimulationAssetInput[];
   fromTime: number; // Unix seconds
+  toTime?: number; // Unix seconds — strict causal cutoff (candles > toTime are physically discarded)
   years: number;
   initialCapital: number;
   investorStrategy: InvestorStrategyId;
@@ -29,6 +30,12 @@ export interface PortfolioSimulationInput {
   allocationPct: number;
   maxOpenPositions: number;
   feePct?: number;
+}
+
+export interface AnnualBacktestReport {
+  year: number;
+  initialCapital: number;
+  simulation: PortfolioSimulationResult;
 }
 
 export interface SimulationEquityPoint {
@@ -55,7 +62,7 @@ export interface SimulatedPortfolioTrade {
   pnlPct: number;
   holdingDays: number;
   entryReason: string;
-  exitReason: "TP" | "SL" | "TRAILING_SL" | "STRATEGY_EXIT" | "END_OF_DATA";
+  exitReason: "TP" | "SL" | "TRAILING_SL" | "STRATEGY_EXIT" | "YEAR_END" | "END_OF_DATA";
 }
 
 export interface SimulatedAssetBreakdown {
@@ -176,6 +183,7 @@ export function simulatePortfolioOpportunities(
 ): PortfolioSimulationResult {
   const {
     fromTime,
+    toTime,
     years,
     initialCapital,
     investorStrategy,
@@ -188,13 +196,27 @@ export function simulatePortfolioOpportunities(
   const safeAllocPct = Math.max(5, Math.min(50, allocationPct));
   const safeMaxOpen = Math.max(1, Math.min(15, maxOpenPositions));
 
-  const validInputs = input.assets.filter((a) => a.candles.length >= 60);
+  // STRICT CAUSAL CUTOFF: physically discard any candle after `toTime` BEFORE computing indicators!
+  const fromDay = Math.floor(fromTime / 86_400) * 86_400;
+  const toDay = toTime !== undefined ? Math.floor(toTime / 86_400) * 86_400 : Infinity;
+
+  const validInputs = input.assets
+    .map((a) => ({
+      ...a,
+      candles: toTime !== undefined ? a.candles.filter((c) => c.time <= toTime) : a.candles,
+    }))
+    .filter(
+      (a) =>
+        a.candles.length >= 60 &&
+        a.candles.some((c) => c.time >= fromTime),
+    );
+
   if (validInputs.length === 0) {
-    const today = dateStr(Math.floor(Date.now() / 1000));
+    const fallbackEnd = toTime !== undefined ? dateStr(toTime) : dateStr(Math.floor(Date.now() / 1000));
     return {
       years,
       fromDate: dateStr(fromTime),
-      toDate: today,
+      toDate: fallbackEnd,
       assetsSimulated: [],
       tradingDays: 0,
       strategy: {
@@ -260,11 +282,14 @@ export function simulatePortfolioOpportunities(
     };
   });
 
-  // Build unified sorted UTC daily timeline
+  // Build unified sorted UTC daily timeline strictly within [fromDay, toDay]
   const daySet = new Set<number>();
   for (const p of prepared) {
     for (let i = p.firstVisibleIdx; i < p.candles.length; i++) {
-      daySet.add(Math.floor(p.candles[i].time / 86_400) * 86_400);
+      const dayTs = Math.floor(p.candles[i].time / 86_400) * 86_400;
+      if (dayTs >= fromDay && dayTs <= toDay) {
+        daySet.add(dayTs);
+      }
     }
   }
   const timeline = Array.from(daySet).sort((a, b) => a - b);
@@ -371,9 +396,11 @@ export function simulatePortfolioOpportunities(
 
     // 2) Close open positions on final day for fair end-of-period accounting
     if (isLastDay) {
+      const eodReason: SimulatedPortfolioTrade["exitReason"] =
+        toTime !== undefined ? "YEAR_END" : "END_OF_DATA";
       for (const pos of Array.from(openMap.values())) {
         const closePx = lastKnownClose.get(pos.symbol) ?? pos.entryPrice;
-        closeSimPosition(pos, dayTs, closePx, "END_OF_DATA");
+        closeSimPosition(pos, dayTs, closePx, eodReason);
       }
     }
 
@@ -620,7 +647,48 @@ export function simulatePortfolioOpportunities(
     alphaPct: round2(netReturnPct - bhReturnPct),
     drawdownReductionPct: round2(maxBhDd - maxStrategyDd),
     equityCurve: downsampleCurve(curve, 260),
-    trades: trades.slice(-120).reverse(),
+    trades: trades.slice(-250).reverse(),
     perAssetStats,
   };
+}
+
+/**
+ * Runs genuine year-by-year isolated simulations starting fresh at `initialCapital`
+ * on January 1 of each calendar year, physically discarding every candle after Dec 31
+ * so zero future information can ever leak into indicators or entry/exit decisions.
+ */
+export function simulateCalendarYears(params: {
+  assets: SimulationAssetInput[];
+  years: number[];
+  initialCapital: number;
+  investorStrategy: InvestorStrategyId;
+  riskProfile: RiskProfile | string;
+  minCashReservePct: number;
+  allocationPct: number;
+  maxOpenPositions: number;
+  feePct?: number;
+}): AnnualBacktestReport[] {
+  const sortedYears = Array.from(new Set(params.years)).sort((a, b) => b - a);
+  return sortedYears.map((year) => {
+    const fromTime = Math.floor(Date.UTC(year, 0, 1, 0, 0, 0) / 1000);
+    const toTime = Math.floor(Date.UTC(year, 11, 31, 23, 59, 59) / 1000);
+    const simulation = simulatePortfolioOpportunities({
+      assets: params.assets,
+      fromTime,
+      toTime,
+      years: 1,
+      initialCapital: params.initialCapital,
+      investorStrategy: params.investorStrategy,
+      riskProfile: params.riskProfile,
+      minCashReservePct: params.minCashReservePct,
+      allocationPct: params.allocationPct,
+      maxOpenPositions: params.maxOpenPositions,
+      feePct: params.feePct,
+    });
+    return {
+      year,
+      initialCapital: params.initialCapital,
+      simulation,
+    };
+  });
 }

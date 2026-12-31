@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { ensurePaperAccount, syncPaperPortfolio } from "@/lib/paper/portfolio";
+import {
+  ensurePaperAccount,
+  saveSimulatedAnnualResults,
+  syncPaperPortfolio,
+} from "@/lib/paper/portfolio";
 import { InvestorStrategyId, parseSymbolsJson } from "@/lib/paper/presets";
 import { runPortfolioStudyAndSimulation } from "@/lib/portfolio/analyze-service";
 
@@ -37,6 +41,11 @@ export async function GET(
       feePct: account.feePct ?? 0.1,
       years,
     });
+
+    // Persist simulated calendar-year results so the Portfolios Hub displays 2025 & 2024 instantly
+    if (study.annualBacktests.length > 0) {
+      await saveSimulatedAnnualResults(account.id, study.annualBacktests).catch(() => {});
+    }
 
     return NextResponse.json({
       accountId: account.id,

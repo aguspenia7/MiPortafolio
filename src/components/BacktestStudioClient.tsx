@@ -39,6 +39,9 @@ export function BacktestStudioClient() {
   const [syncing, setSyncing] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [isDark, setIsDark] = useState(false);
+  const [backfillingAnnual, setBackfillingAnnual] = useState(false);
+  const [focusYear, setFocusYear] = useState<number | null>(null);
+  const backfillTriggeredRef = React.useRef(false);
 
   const [showBuilderModal, setShowBuilderModal] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -95,6 +98,26 @@ export function BacktestStudioClient() {
       if (res.ok) {
         const json = (await res.json()) as PortfoliosLeaderboardResponse;
         setLeaderboard(json);
+
+        // Automatically backfill 2025 & 2024 genuine simulations once in background if missing
+        const anyMissing = json.portfolios.some(
+          (p) => !p.annualSnapshots || p.annualSnapshots.length < 2,
+        );
+        if (anyMissing && !backfillTriggeredRef.current) {
+          backfillTriggeredRef.current = true;
+          setBackfillingAnnual(true);
+          fetch("/api/portfolios/backfill-annual", { method: "POST" })
+            .then(async (bfRes) => {
+              if (bfRes.ok) {
+                const bfJson = await bfRes.json();
+                if (bfJson.leaderboard) {
+                  setLeaderboard(bfJson.leaderboard as PortfoliosLeaderboardResponse);
+                }
+              }
+            })
+            .catch(() => {})
+            .finally(() => setBackfillingAnnual(false));
+        }
       }
     } catch {
       // ignore transient network error
@@ -141,8 +164,9 @@ export function BacktestStudioClient() {
   }, [syncPortfolio, fetchLeaderboard, selectedAccountId, view]);
 
   const handleSelectPortfolio = useCallback(
-    (accountId: string) => {
+    (accountId: string, opts?: { openHistoryYear?: number }) => {
       setSelectedAccountId(accountId);
+      setFocusYear(opts?.openHistoryYear ?? null);
       setView("PORTFOLIO");
       void syncPortfolio(false, accountId);
     },
@@ -623,6 +647,7 @@ export function BacktestStudioClient() {
             leaderboard={leaderboard}
             searchQuery={searchQuery}
             rebalancing={rebalancingAll}
+            backfillingAnnual={backfillingAnnual}
             onSelectPortfolio={handleSelectPortfolio}
             onOpenBuilder={() => setShowBuilderModal(true)}
             onRebalanceNow={handleRebalanceAll}
@@ -646,6 +671,8 @@ export function BacktestStudioClient() {
             onClosePosition={handleClosePosition}
             onResetAccount={handleResetAccount}
             onViewChart={handleViewChart}
+            initialFocusYear={focusYear}
+            onConsumeFocusYear={() => setFocusYear(null)}
           />
         )}
 

@@ -1,0 +1,489 @@
+"use client";
+
+import React, { useMemo, useState } from "react";
+import { Loader2, ShieldCheck, TrendingDown, TrendingUp } from "lucide-react";
+import {
+  Area,
+  AreaChart,
+  CartesianGrid,
+  Legend,
+  Line,
+  LineChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import type { AnnualBacktestReport } from "@/lib/portfolio/simulator";
+
+interface PortfolioYearlyReplayViewProps {
+  reports: AnnualBacktestReport[];
+  selectedYear: number | null;
+  loading: boolean;
+  onSelectYear: (year: number) => void;
+}
+
+type TradeOutcomeFilter = "ALL" | "WON" | "LOST";
+
+function fmtUsd(v: number): string {
+  return `$${Math.abs(v).toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+}
+
+function fmtSignedPct(v: number): string {
+  return `${v >= 0 ? "+" : ""}${v.toFixed(2)}%`;
+}
+
+const EXIT_REASON_LABEL: Record<string, string> = {
+  TP: "Objetivo (TP)",
+  SL: "Stop Loss",
+  TRAILING_SL: "Stop protegido",
+  STRATEGY_EXIT: "Señal de salida",
+  YEAR_END: "Cierre 31/12",
+  END_OF_DATA: "Fin período",
+};
+
+export function PortfolioYearlyReplayView({
+  reports,
+  selectedYear,
+  loading,
+  onSelectYear,
+}: PortfolioYearlyReplayViewProps) {
+  const [symbolFilter, setSymbolFilter] = useState<string>("ALL");
+  const [outcomeFilter, setOutcomeFilter] = useState<TradeOutcomeFilter>("ALL");
+
+  const activeReport =
+    reports.find((r) => r.year === selectedYear) ?? reports[0] ?? null;
+
+  const uniqueSymbols = useMemo(() => {
+    if (!activeReport) return [];
+    return Array.from(
+      new Set(activeReport.simulation.trades.map((t) => t.symbol)),
+    ).sort();
+  }, [activeReport]);
+
+  const filteredTrades = useMemo(() => {
+    if (!activeReport) return [];
+    return activeReport.simulation.trades
+      .slice()
+      .sort((a, b) => a.entryDate.localeCompare(b.entryDate))
+      .filter((t) => {
+        if (symbolFilter !== "ALL" && t.symbol !== symbolFilter) return false;
+        if (outcomeFilter === "WON" && t.pnlUsd < 0) return false;
+        if (outcomeFilter === "LOST" && t.pnlUsd >= 0) return false;
+        return true;
+      });
+  }, [activeReport, symbolFilter, outcomeFilter]);
+
+  if (loading && reports.length === 0) {
+    return (
+      <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] py-20 text-xs text-[var(--text-secondary)]">
+        <Loader2 className="h-5 w-5 animate-spin text-[var(--text-muted)]" />
+        <span>Simulando año por año de forma estrictamente causal...</span>
+      </div>
+    );
+  }
+
+  if (!activeReport) {
+    return (
+      <div className="rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-subtle)] py-16 text-center text-xs text-[var(--text-muted)]">
+        No hay suficiente historial diario para simular los años anteriores de esta cartera.
+      </div>
+    );
+  }
+
+  const sim = activeReport.simulation;
+  const beatsBh = sim.alphaPct >= 0;
+
+  return (
+    <div className="flex flex-col gap-6">
+      {/* Side-by-side Year Cards (2025 & 2024) */}
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        {reports.map((rep) => {
+          const isActive = rep.year === activeReport.year;
+          const s = rep.simulation.strategy;
+          const bh = rep.simulation.buyAndHold;
+          const isUp = s.netReturnPct >= 0;
+
+          return (
+            <button
+              key={rep.year}
+              type="button"
+              onClick={() => {
+                onSelectYear(rep.year);
+                setSymbolFilter("ALL");
+                setOutcomeFilter("ALL");
+              }}
+              className={`rounded-xl border p-5 text-left transition ${
+                isActive
+                  ? "border-[var(--text-primary)] bg-[var(--bg-card)] shadow-sm"
+                  : "border-[var(--border-subtle)] bg-[var(--bg-subtle)]/50 hover:border-[var(--border-strong)] hover:bg-[var(--bg-card)]"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-[var(--text-primary)]">
+                  Año {rep.year}
+                </span>
+                <span className="font-mono text-[11px] text-[var(--text-muted)]">
+                  Inicio: {fmtUsd(rep.initialCapital)} → 31/12/{rep.year}
+                </span>
+              </div>
+
+              <div className="mt-3 flex flex-wrap items-baseline gap-3">
+                <span className="font-mono text-3xl font-semibold tracking-tight tabular-nums text-[var(--text-primary)]">
+                  {fmtUsd(s.finalEquity)}
+                </span>
+                <span
+                  className={`font-mono text-sm font-semibold tabular-nums ${
+                    isUp ? "text-[var(--positive)]" : "text-[var(--negative)]"
+                  }`}
+                >
+                  {fmtSignedPct(s.netReturnPct)}
+                </span>
+              </div>
+
+              <div className="mt-4 grid grid-cols-3 gap-3 border-t border-[var(--border-subtle)] pt-3 font-mono text-[11px] tabular-nums">
+                <div>
+                  <div className="font-sans text-[10px] text-[var(--text-muted)]">
+                    Buy &amp; Hold {rep.year}
+                  </div>
+                  <div className="mt-0.5 font-medium text-[var(--text-secondary)]">
+                    {fmtSignedPct(bh.netReturnPct)} ({fmtUsd(bh.finalEquity)})
+                  </div>
+                </div>
+                <div>
+                  <div className="font-sans text-[10px] text-[var(--text-muted)]">
+                    Operaciones
+                  </div>
+                  <div className="mt-0.5 font-medium text-[var(--text-primary)]">
+                    {s.totalTrades} · {s.winRatePct.toFixed(0)}% WR
+                  </div>
+                </div>
+                <div>
+                  <div className="font-sans text-[10px] text-[var(--text-muted)]">
+                    Caída máx. / Caja
+                  </div>
+                  <div className="mt-0.5 font-medium text-[var(--text-secondary)]">
+                    -{s.maxDrawdownPct.toFixed(1)}% · {s.avgCashPct.toFixed(0)}%
+                  </div>
+                </div>
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Zero Look-Ahead Verification Banner */}
+      <div className="flex flex-wrap items-start gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-4 py-3 text-xs text-[var(--text-secondary)]">
+        <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[var(--positive)]" />
+        <div>
+          <strong className="text-[var(--text-primary)]">
+            Simulación genuina día por día (cero look-ahead bias):
+          </strong>{" "}
+          al evaluar {activeReport.year}, el sistema eliminó físicamente cualquier vela posterior al
+          31/12/{activeReport.year} y cada día solo leyó velas cerradas hasta esa fecha. Las
+          posiciones abiertas al cierre del año se valúan al precio del último día hábil.
+        </div>
+      </div>
+
+      {/* Selected Year Equity Curve */}
+      <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5">
+        <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+              Evolución Ene → Dic {activeReport.year}
+            </h3>
+            <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+              {sim.fromDate} → {sim.toDate} · {sim.assetsSimulated.length} activos ·{" "}
+              {beatsBh ? "Superó" : "Debajo de"} Buy &amp; Hold por{" "}
+              <span
+                className={`font-mono font-medium ${
+                  beatsBh ? "text-[var(--positive)]" : "text-[var(--text-primary)]"
+                }`}
+              >
+                {sim.alphaPct >= 0 ? "+" : ""}
+                {sim.alphaPct.toFixed(2)} pp
+              </span>
+            </p>
+          </div>
+          <span className="font-mono text-xs text-[var(--text-muted)]">
+            PF {sim.strategy.profitFactor >= 999 ? "∞" : sim.strategy.profitFactor.toFixed(2)} ·
+            Liquidez prom. {sim.strategy.avgCashPct.toFixed(0)}%
+          </span>
+        </div>
+
+        <div className="h-[260px] w-full">
+          <ResponsiveContainer width="100%" height="100%">
+            <LineChart data={sim.equityCurve}>
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" vertical={false} />
+              <XAxis
+                dataKey="date"
+                stroke="var(--text-muted)"
+                fontSize={11}
+                tickLine={false}
+                axisLine={false}
+                minTickGap={48}
+              />
+              <YAxis
+                stroke="var(--text-muted)"
+                fontSize={11}
+                tickLine={false}
+                axisLine={false}
+                domain={["auto", "auto"]}
+                tickFormatter={(v: number) => `$${(v / 1000).toFixed(1)}k`}
+                width={50}
+              />
+              <Tooltip
+                content={({ active, payload }) => {
+                  if (!active || !payload?.length) return null;
+                  const pt = payload[0].payload as typeof sim.equityCurve[number];
+                  return (
+                    <div className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg-card)] px-3 py-2 font-mono text-[11px] shadow-md">
+                      <div className="text-[10px] text-[var(--text-muted)]">{pt.date}</div>
+                      <div className="mt-1 font-semibold text-[var(--text-primary)]">
+                        Cartera: {fmtUsd(pt.strategyEquity)}
+                      </div>
+                      <div className="text-[var(--text-secondary)]">
+                        Buy &amp; Hold: {fmtUsd(pt.buyAndHoldEquity)}
+                      </div>
+                      <div className="mt-0.5 text-[var(--text-muted)]">
+                        Liquidez: {pt.cashPct.toFixed(0)}% ({pt.openPositions} abiertas)
+                      </div>
+                    </div>
+                  );
+                }}
+              />
+              <Legend wrapperStyle={{ fontSize: "11px" }} />
+              <Line
+                type="monotone"
+                dataKey="strategyEquity"
+                name={`Siguiendo oportunidades ${activeReport.year}`}
+                stroke="var(--brand-accent)"
+                strokeWidth={2}
+                dot={false}
+                isAnimationActive={false}
+              />
+              <Line
+                type="monotone"
+                dataKey="buyAndHoldEquity"
+                name="Buy & Hold"
+                stroke="var(--chart-benchmark)"
+                strokeWidth={1.5}
+                strokeDasharray="4 4"
+                dot={false}
+                isAnimationActive={false}
+              />
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
+
+        {/* Mini Liquidity % strip */}
+        <div className="mt-5 border-t border-[var(--border-subtle)] pt-4">
+          <div className="mb-2 flex items-center justify-between text-[11px] text-[var(--text-muted)]">
+            <span>Porcentaje en efectivo durante {activeReport.year}</span>
+            <span className="font-mono">Prom. {sim.strategy.avgCashPct.toFixed(1)}% USD</span>
+          </div>
+          <div className="h-[100px] w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={sim.equityCurve}>
+                <defs>
+                  <linearGradient id="yearlyCashGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="var(--liquidity)" stopOpacity={0.22} />
+                    <stop offset="95%" stopColor="var(--liquidity)" stopOpacity={0.01} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" vertical={false} />
+                <XAxis dataKey="date" hide />
+                <YAxis
+                  stroke="var(--text-muted)"
+                  fontSize={10}
+                  tickLine={false}
+                  axisLine={false}
+                  domain={[0, 100]}
+                  tickFormatter={(v: number) => `${v}%`}
+                  width={36}
+                />
+                <Area
+                  type="monotone"
+                  dataKey="cashPct"
+                  stroke="var(--liquidity)"
+                  strokeWidth={1.4}
+                  fill="url(#yearlyCashGrad)"
+                  isAnimationActive={false}
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+      </div>
+
+      {/* Per-Asset Breakdown for Selected Year */}
+      {sim.perAssetStats.length > 0 && (
+        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5">
+          <h3 className="mb-3 text-sm font-semibold text-[var(--text-primary)]">
+            Aporte por Activo en {activeReport.year}
+          </h3>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            {sim.perAssetStats.map((a) => {
+              const pos = a.netPnlUsd >= 0;
+              return (
+                <button
+                  key={a.symbol}
+                  type="button"
+                  onClick={() =>
+                    setSymbolFilter((prev) => (prev === a.symbol ? "ALL" : a.symbol))
+                  }
+                  className={`flex items-center justify-between rounded-lg border px-3 py-2.5 text-left font-mono text-xs tabular-nums transition ${
+                    symbolFilter === a.symbol
+                      ? "border-[var(--text-primary)] bg-[var(--bg-subtle)]"
+                      : "border-[var(--border-subtle)] bg-[var(--bg-card)] hover:border-[var(--border-strong)]"
+                  }`}
+                >
+                  <div>
+                    <div className="font-semibold text-[var(--text-primary)]">{a.symbol}</div>
+                    <div className="font-sans text-[10px] text-[var(--text-muted)]">
+                      {a.trades} op. · {a.winRatePct.toFixed(0)}% WR
+                    </div>
+                  </div>
+                  <span
+                    className={`inline-flex items-center gap-1 font-medium ${
+                      pos ? "text-[var(--positive)]" : "text-[var(--negative)]"
+                    }`}
+                  >
+                    {pos ? <TrendingUp className="h-3 w-3" /> : <TrendingDown className="h-3 w-3" />}
+                    {pos ? "+" : "-"}
+                    {fmtUsd(a.netPnlUsd)}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Full Chronological Trades Table */}
+      <div className="overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)]">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-5 py-4">
+          <div>
+            <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+              Todas las Operaciones de {activeReport.year} ({filteredTrades.length})
+            </h3>
+            <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+              Orden cronológico exacto de cada compra y venta que habría ejecutado la cartera
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={symbolFilter}
+              onChange={(e) => setSymbolFilter(e.target.value)}
+              className="h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-2.5 font-mono text-xs text-[var(--text-primary)] outline-none"
+            >
+              <option value="ALL">Todos los activos</option>
+              {uniqueSymbols.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+
+            <div className="flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-0.5 text-xs">
+              {(
+                [
+                  ["ALL", "Todas"],
+                  ["WON", "Ganadas"],
+                  ["LOST", "Perdidas"],
+                ] as const
+              ).map(([val, label]) => (
+                <button
+                  key={val}
+                  type="button"
+                  onClick={() => setOutcomeFilter(val)}
+                  className={`rounded-md px-2.5 py-1 font-medium transition ${
+                    outcomeFilter === val
+                      ? "bg-[var(--bg-card)] text-[var(--text-primary)] shadow-sm"
+                      : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {filteredTrades.length === 0 ? (
+          <div className="py-14 text-center text-xs text-[var(--text-muted)]">
+            No hubo operaciones para los filtros seleccionados en {activeReport.year}.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[780px] border-collapse text-left text-xs tabular-nums">
+              <thead className="border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[11px] font-medium text-[var(--text-muted)]">
+                <tr>
+                  <th className="px-5 py-2.5">Activo</th>
+                  <th className="px-3 py-2.5">Compra</th>
+                  <th className="px-3 py-2.5">Venta</th>
+                  <th className="px-3 py-2.5 text-right">Invertido</th>
+                  <th className="px-3 py-2.5">Oportunidad / Motivo</th>
+                  <th className="px-3 py-2.5">Salida</th>
+                  <th className="px-5 py-2.5 text-right">Resultado</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--border-subtle)] font-mono text-[11px]">
+                {filteredTrades.map((t, idx) => {
+                  const win = t.pnlUsd >= 0;
+                  return (
+                    <tr key={`${t.symbol}-${t.entryDate}-${idx}`} className="hover:bg-[var(--bg-hover)]">
+                      <td className="px-5 py-3 font-semibold text-[var(--text-primary)]">
+                        {t.symbol}
+                      </td>
+                      <td className="px-3 py-3 text-[var(--text-secondary)]">
+                        <div>{t.entryDate}</div>
+                        <div className="text-[10px] text-[var(--text-muted)]">
+                          ${t.entryPrice.toFixed(2)}
+                        </div>
+                      </td>
+                      <td className="px-3 py-3 text-[var(--text-secondary)]">
+                        <div>{t.exitDate}</div>
+                        <div className="text-[10px] text-[var(--text-muted)]">
+                          ${t.exitPrice.toFixed(2)} · {t.holdingDays}d
+                        </div>
+                      </td>
+                      <td className="px-3 py-3 text-right text-[var(--text-secondary)]">
+                        {fmtUsd(t.investedUsd)}
+                      </td>
+                      <td className="px-3 py-3 font-sans text-[11px] text-[var(--text-secondary)]">
+                        <div className="max-w-[200px] truncate" title={t.entryReason}>
+                          {t.entryReason}
+                        </div>
+                      </td>
+                      <td className="px-3 py-3 font-sans text-[11px] text-[var(--text-muted)]">
+                        {EXIT_REASON_LABEL[t.exitReason] ?? t.exitReason}
+                      </td>
+                      <td
+                        className={`px-5 py-3 text-right font-semibold ${
+                          win ? "text-[var(--positive)]" : "text-[var(--negative)]"
+                        }`}
+                      >
+                        <div>
+                          {win ? "+" : "-"}
+                          {fmtUsd(t.pnlUsd)}
+                        </div>
+                        <div className="text-[10px] font-medium">
+                          {fmtSignedPct(t.pnlPct)}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
