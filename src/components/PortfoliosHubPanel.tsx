@@ -213,13 +213,13 @@ export function PortfoliosHubPanel({
           <section className="relative overflow-hidden rounded-2xl border border-black/10 bg-[#0b0d10] text-white shadow-[0_18px_40px_-18px_rgba(11,13,16,0.38)] dark:border-white/10">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src="/images/hero-cordoba-wealth.jpg"
+              src="/images/hero-cordoba-real.jpg"
               alt=""
               aria-hidden="true"
-              className="absolute inset-0 h-full w-full object-cover object-right opacity-70"
+              className="absolute inset-0 h-full w-full object-cover object-center opacity-85"
             />
-            <div className="absolute inset-0 bg-gradient-to-r from-[#0b0d10] via-[#0b0d10]/85 to-[#0b0d10]/20" />
-            <div className="absolute inset-0 bg-gradient-to-t from-[#0b0d10]/70 via-transparent to-transparent" />
+            <div className="absolute inset-0 bg-gradient-to-r from-[#0b0d10]/88 via-[#0b0d10]/55 to-[#0b0d10]/15" />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#0b0d10]/70 via-transparent to-[#0b0d10]/30" />
 
             <div className="relative z-10 max-w-2xl px-6 py-10 sm:px-10 sm:py-12 lg:py-14">
               <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/[0.08] px-3 py-1 text-[11px] font-medium text-zinc-200 backdrop-blur-sm">
