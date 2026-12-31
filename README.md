@@ -5,33 +5,48 @@
 ![Next.js](https://img.shields.io/badge/Next.js-15-black?logo=next.js)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?logo=typescript&logoColor=white)
 ![Prisma](https://img.shields.io/badge/Prisma-PostgreSQL%20%2F%20SQLite-2D3748?logo=prisma)
-![Vitest](https://img.shields.io/badge/Tests-Vitest-6E9F18?logo=vitest&logoColor=white)
+![Vitest](https://img.shields.io/badge/Tests-53%20passing-6E9F18?logo=vitest&logoColor=white)
 ![Licencia](https://img.shields.io/badge/Licencia-MIT-emerald)
 
-> **Demo en vivo 24/7:** [https://quant-radar-two.vercel.app](https://quant-radar-two.vercel.app)
+> **Demo en vivo:** [https://quant-radar-two.vercel.app](https://quant-radar-two.vercel.app)
 
-**QuantRadar** es un radar cuantitativo autónomo **24/7** y cartera demo de futuros perpetuos apalancados que monitorea **60 activos** entre **Empresas Tech / IA / Semiconductores / Espacio**, **Materias Primas** y **Criptomonedas**.
+**QuantRadar** es una plataforma full-stack para **armar, analizar y simular carteras de inversión** pensada principalmente para **inversores en Argentina (pesos, CEDEARs y acciones BYMA)** — con cambio instantáneo a **modo internacional en dólares (USD)** desde Configuración.
 
-En lugar de obligarte a elegir cruces o armar reglas a mano, QuantRadar evalúa automáticamente **22 patrones institucionales estrictamente causales** sobre **2 años de datos históricos** en cada activo, los rankea con **Wilson 90% Lower Bound**, verifica la **consistencia Año 1 vs Año 2**, asigna **palanca dinámica segura (`x2`, `x3`, `x5`, `x10`)** y simula en vivo una **cartera demo de \$10.000 USD** las 24 horas — preparada para conectarse a **Bybit V5** mediante la abstracción `ExecutionBroker`.
+En lugar de obligarte a hacer trading de corto plazo o exponerte con apalancamiento, QuantRadar aplica un **motor institucional Buy & Hold de baja rotación** inspirado en estrategias probadas (**Buffett**, **Dalio**, **Minervini**, **Antonacci** y **Bonos USA**). Mantiene siempre una reserva táctica de efectivo esperando oportunidades reales de compra, evalúa el rendimiento histórico causal **2024 · 2025 · 2026** (con **Total Return**, dividendos incluidos y cero *look-ahead bias*) y adapta el nivel de información al conocimiento de cada persona (**Simple**, **Moderado** y **Pro**).
 
 ---
 
 ## Capturas de la aplicación
 
-### Panel General (`Inicio`)
-Resumen minimalista con los números clave en vivo: Saldo Total, PnL Abierto, Win Rate Demo, Señales Activas, curva de capital y posiciones abiertas.
+### 1. Hub de Carteras Modelo (Argentina · Pesos y Dólares)
+Landing con identidad argentina (foto real nocturna de Córdoba Capital), acceso rápido a **Macro Argentina** (Dólar CCL, MEP e Inflación 2026) en el panel lateral fijo y **18 carteras** organizadas por categoría (`CEDEARs`, `Acciones Arg`, `Conservadoras`, `Calidad & Refugio`, `Crecimiento & Tech` y `Mis Carteras`), mostrando el capital inicial explícito y su evolución en pesos y dólares.
 
-![Panel General de QuantRadar](./docs/screenshots/panel-general.jpg)
+![Hub de Carteras Modelo de QuantRadar](./docs/screenshots/hub-carteras.jpg)
 
-### Radar de Señales Validadas (`Radar`)
-Escaneo automático de **22 patrones × 60 activos** en ~15 segundos, con filtros desplegables, alertas sonoras, plan de entrada/SL/TP adaptativo (ATR), grado de calidad (`A+`/`A`/`B`/`C`), palanca recomendada y auditoría gráfica en modal.
+### 2. Resumen de Cartera & Plan de Compra
+Vista detallada de cada cartera con gráfico comparativo (`Estrategia QuantRadar` vs `Buy & Hold` a 1A, 2A y 3A), efectivo protegido esperando oportunidades, resumen rápido `2026 · 2025 · 2024` y panel de análisis por empresa con **precio y ratio de CEDEAR en BYMA**, tesis de inversión y acciones de acumulación o venta parcial.
 
-![Radar de Señales de QuantRadar](./docs/screenshots/radar-senales.jpg)
+![Resumen de Cartera y Plan de Compra en QuantRadar](./docs/screenshots/mi-cartera-resumen.jpg)
 
-### Cartera Demo Futuros 24/7 (`Cartera`)
-Seguimiento en tiempo real con precios perpetuos 24/7 (**Hyperliquid `xyz` + Binance**), margen aislado, precio de liquidación, barra visual `SL ↔ TP`, ROE `%`, cierre automático, métricas de riesgo (`Profit Factor`, `Max Drawdown`, `Expectancy`) y exportación a CSV.
+### 3. Historial Causal 2026 · 2025 · 2024 (con Dividendos, CCL e Inflación)
+Replay histórico genuino año por año (**cero *look-ahead bias***: al evaluar cada fecha se descarta físicamente cualquier vela futura). Separa el retorno por **apreciación de precio** y por **dividendos**, y en modo Argentina calcula el **rendimiento en pesos**, la **comparación real contra la inflación INDEC** y el **retorno en dólares al CCL**.
 
-![Cartera Demo Futuros 24/7 de QuantRadar](./docs/screenshots/cartera-demo.jpg)
+![Historial Causal 2026, 2025 y 2024 en QuantRadar](./docs/screenshots/historial-anual.jpg)
+
+### 4. Seguimiento en Vivo y Posiciones Abiertas
+Curva de evolución en vivo desde el capital base (`US$ 10.000` equivalentes en pesos o dólares) junto con el detalle de cada posición abierta, precio promedio de compra, precio actual, ganancia/pérdida en dólares y porcentaje, y controles de venta parcial (`50%`) o total.
+
+![Seguimiento en Vivo y Posiciones Abiertas en QuantRadar](./docs/screenshots/mis-inversiones.png)
+
+### 5. Calculadora "Vivir de Dividendos desde Argentina"
+Planificador de renta pasiva con **4 perfiles de riesgo** (`Conservador`, `Equilibrado`, `Alto Flujo` y `Extremista`) adaptados a activos 100% operables en **BYMA** (CEDEARs que pagan dividendos en USD y acciones locales), cálculo estimado mensual/anual en USD y ARS, y gráfico comparativo a **10 años con y sin reinversión automática (DRIP)**.
+
+![Calculadora Vivir de Dividendos desde Argentina en QuantRadar](./docs/screenshots/calculadora-dividendos.png)
+
+### 6. Armador de Carteras Personalizadas
+Creá tu propia cartera eligiendo tu perfil de riesgo (`Conservador`, `Moderado`, `Agresivo`), combinando temáticas (Bonos del Tesoro, Calidad & Dividendos, CEDEARs Argentina, Acciones Argentinas, S&P 500, Big Tech, IA & Semiconductores, Oro & Refugio, Energía o Cripto) o agregando tickers puntuales con ratios de CEDEAR integrados y simulación previa.
+
+![Armador de Carteras Personalizadas en QuantRadar](./docs/screenshots/armar-cartera.jpg)
 
 ---
 
@@ -39,66 +54,56 @@ Seguimiento en tiempo real con precios perpetuos 24/7 (**Hyperliquid `xyz` + Bin
 
 ```mermaid
 flowchart LR
-    subgraph Data["Capa de Datos 24/7"]
-        B["Binance Public API\n(Crypto 24/7)"]
-        H["Hyperliquid HIP-3 xyz\n(Acciones, Pre-IPO y Commodities 24/7)"]
-        Y["Yahoo Finance\n(Histórico profundo 2 años)"]
+    subgraph Data["Capa de Datos"]
+        YF["Yahoo Finance\n(Total Return adjclose + Dividendos)"]
+        ARG["DolarAPI & ArgentinaDatos\n(CCL, MEP e Inflación INDEC)"]
+        MKT["Binance / Hyperliquid\n(Precios Crypto & Commodities 24/7)"]
     end
 
-    subgraph Engine["Motor Cuantitativo (Cero Look-Ahead)"]
-        IND["Indicadores Causales en TS puro\nEMA / SMA / WMA / RSI / ATR\nMACD / ADX / BB / Keltner / Z-Score"]
-        PAT["22 Patrones Profesionales\n+ Wilson 90% CI\n+ Consistencia 2 Años"]
-        SCORE["Score de Calidad (0-100)\nPalanca Dinámica (x2-x10)\nTope Anti-Liquidación"]
+    subgraph Engine["Motor Buy & Hold Institucional (Cero Look-Ahead)"]
+        PIL["4 Pilares Causales\nCalidad · Tendencia 6-12M\nPrecio de Entrada · Consistencia"]
+        SIM["Simulador Causal 2024-2026\nCore + Reserva Táctica de Efectivo\nRotación Trimestral Disciplinada"]
+        DIV["Motor de Dividendos & DRIP\nPerfiles BYMA (ARS) y USA (USD)"]
     end
 
-    subgraph Exec["Ejecución y Persistencia"]
-        DB["SQLite (Prisma)\nWatchlist · Señales · Cartera"]
-        PB["PaperBroker\n(\$10.000 Margen Aislado)"]
-        BB["BybitBroker (V5 HMAC-SHA256)\nListo para Testnet / Mainnet"]
+    subgraph Persist["Persistencia y Automatización"]
+        DB["Prisma ORM\n(PostgreSQL en Prod / SQLite Local)"]
+        CRON["GitHub Actions Cron 24/7\n(/api/cron/tick)"]
     end
 
-    subgraph UI["Interfaz Minimalista Dark Mode"]
-        OV["Inicio (Panel General)"]
-        RD["Radar (Señales + Modal Gráfico)"]
-        PF["Cartera Demo (Live Equity + CSV)"]
+    subgraph UI["Interfaz Adaptativa"]
+        SIDE["Sidebar Fijo Oscuro\nMacro AR$ · ARS/USD · Claro/Oscuro"]
+        MODES["3 Niveles de Experiencia\nSimple · Moderado · Pro"]
+        VIEWS["Carteras · Mi Cartera\nVivir de Dividendos · Estudio Pro"]
     end
 
     Data --> Engine
-    Engine --> DB
-    Engine --> PB
-    Engine -.-> BB
-    DB --> UI
-    Daemon["Daemon 24/7 en Segundo Plano\n(Sync 60s · Escaneo 15m)"] --> Data
-    Daemon --> Exec
+    Engine --> Persist
+    CRON --> Engine
+    Persist --> UI
 ```
 
 ---
 
 ## Características principales
 
-- **Interfaz minimalista de 3 vistas (`Inicio` · `Radar` · `Cartera`):**
-  - KPIs de alto impacto: Saldo Total, PnL Abierto en vivo, Win Rate real, Profit Factor, Max Drawdown y Señales Activas.
-  - Botón discreto **`?`** en la barra superior que abre el **modal de Metodología y Catálogo de los 22 patrones**.
-  - Auditoría visual en modal con `lightweight-charts` v5 (2 años de velas, flechas de entrada/salida, EMAs y niveles de soporte/resistencia).
-- **22 patrones profesionales estrictamente causales (`src/lib/radar/patterns.ts`):**
-  - **Institucionales:** TTM Volatility Squeeze (Bollinger dentro de Keltner), barridos de liquidez SMC (*stop-hunt*), impulso `MACD + ADX`, reversión cuántica `Z-Score ±2σ`.
-  - **Tendencia y Momentum:** Cruce `EMA 20/50` filtrado por `EMA 200`, pullbacks/rebotes de RSI en tendencia, "beso" a `EMA 20` con `ADX > 25`.
-  - **Reversión y Estructura:** Salidas de RSI extremo, reversiones en bandas de Bollinger, rebotes/rechazos en soportes y resistencias pivote causales, envolvente alcista en tendencia.
-  - **Breakouts:** Ruptura causal de `Donchian(20)` + volumen, ruptura de `Inside Bar`.
-- **60 activos 24/7 (`src/lib/radar/watchlist.ts`):**
-  - **Materias Primas (6):** `GOLD`, `SILVER`, `BRENTOIL`, `CL`, `COPPER`, `NATGAS`.
-  - **Tech, IA, Semis, Espacio y USA (42):** `TSLA`, `NVDA`, `SNDK`, `MU`, `SPCX`, `PLTR`, `AMD`, `INTC`, `AAPL`, `MSFT`, `AMZN`, `META`, `GOOGL`, `AVGO`, `TSM`, `ASML`, `ARM`, `RKLB`, `RDDT`, `SPY`, `QQQ` y más.
-  - **Crypto (12):** `BTCUSDT`, `ETHUSDT`, `SOLUSDT`, `BNBUSDT`, `XRPUSDT`, `LINKUSDT`, `AVAXUSDT`, `ADAUSDT`, `SUIUSDT`, `DOGEUSDT`, `NEARUSDT`, `AAVEUSDT`.
-- **Rigor cuantitativo y gestión de riesgo:**
-  - **Cero *look-ahead bias*** verificado con tests unitarios (pivotes causales, Donchian excluyendo la vela actual y resolución conservadora `SL` antes que `TP`).
-  - **Wilson 90% Lower Bound** para penalizar muestras pequeñas (`2/2` nunca supera a `18/20`).
-  - **Consistencia Año 1 vs Año 2 (`2A ✓`)** para detectar patrones rentables en ambas mitades del período.
-  - **Palanca dinámica aislada (`x2` / `x3` / `x5` / `x10`)** limitada automáticamente para que el precio de liquidación quede siempre lejos del `Stop Loss` (`distLiq > 1.25 × SL`).
-- **Listo para Bybit V5:**
-  - Adaptador [`BybitBroker`](./src/lib/paper/bybit.ts) con firma oficial **HMAC-SHA256**, `set-leverage`, órdenes `Market` con `SL/TP` y cierre `reduceOnly`.
-  - Por defecto corre en modo seguro `PAPER` salvo que se configuren credenciales explícitas.
-- **Preparado para correr 24/7 en AWS:**
-  - `Dockerfile` multi-stage, `docker-compose.yml` con volumen persistente para SQLite, `/api/health`, `/api/cron/tick` y guía paso a paso en [`DEPLOY_AWS.md`](./DEPLOY_AWS.md).
+- **Enfoque Argentina-first con cambio instantáneo a USD:**
+  - Por defecto muestra precios convertidos a **pesos argentinos (`ARS`)** con **ratios BYMA verificados** para CEDEARs, cotización real de **Dólar CCL / MEP** e **inflación mensual INDEC** (`/api/argentina/macro`).
+  - Incluye carteras dedicadas a **CEDEARs Argentina** (Conservadora y Crecimiento) y a **Acciones Argentinas / Merval & ADRs** (`YPF`, `GGAL`, `BMA`, `PAM`, `VIST`, `TGS`, `CEPU`, `BBAR`).
+  - Desde **Configuración** cualquier usuario fuera de Argentina (o que prefiera ver todo en moneda dura) puede cambiar a **modo Internacional (`USD`)**.
+- **Motor institucional Buy & Hold de baja rotación:**
+  - Puntaje causal en 4 pilares (`Calidad del negocio`, `Tendencia 6–12M`, `Precio de entrada` y `Consistencia`) para evitar compras impulsivas o ventas de pánico.
+  - Estructura **Core (70%–88%) + Reserva táctica de efectivo (12%–30%)**, revisión trimestral disciplinada y atribución transparente de **Precio vs. Dividendos** en el Total Return.
+  - **Cero *look-ahead bias*** verificado con tests unitarios.
+  - Simulación completa de **2026 YTD** (y replays de **2025** y **2024**), con reinicio automático del ciclo en vivo desde `US$ 10.000` al comenzar **2027**.
+- **Calculadora "Vivir de Dividendos" (Argentina & USD):**
+  - 4 perfiles de riesgo (`Conservador`, `Equilibrado`, `Alto Flujo` y `Extremista`) con proyección a 10 años comparando **cobro en efectivo vs. reinversión (DRIP)** y creación directa de la cartera con un clic.
+- **3 niveles de experiencia (`Simple` · `Moderado` · `Pro`):**
+  - **Simple:** lenguaje claro, métricas esenciales y foco en cuidar tu plata.
+  - **Moderado:** detalle de estrategias, métricas de caída máxima, precio objetivo y liquidez mínima.
+  - **Pro:** desbloquea el **Estudio de Mercado** avanzado con auditoría de velas (`lightweight-charts` v5) y métricas cuantitativas completas.
+- **Logos de empresas, ETFs, cripto y commodities:** resolución automática y resiliente con fallback a monograma.
+- **Interfaz editorial con sidebar fijo oscuro (`#0b0d10`):** contraste limpio tanto en **modo claro** como en **modo oscuro**, buscador superior siempre accesible y diseño responsivo para móvil.
 
 ---
 
@@ -119,23 +124,23 @@ Abrí `http://localhost:3000`.
 ### Tests y verificación
 
 ```bash
-npm test            # Suite de tests unitarios (Vitest)
+npm test            # Suite de tests unitarios (Vitest — 53 tests)
 npx tsc --noEmit    # Chequeo estricto de TypeScript
-npm run build       # Build de producción standalone (Next.js 15)
+npm run build       # Build de producción (Next.js 15)
 ```
 
 ---
 
-## Despliegue 24/7 en la nube
+## Despliegue en la nube
 
-- **Gratis y sin tarjeta (recomendado):** [`DEPLOY_GRATIS.md`](./DEPLOY_GRATIS.md) — **Vercel + Neon PostgreSQL + GitHub Actions Cron 24/7**.
-- **VPS propio con Docker (AWS Lightsail / EC2):** [`DEPLOY_AWS.md`](./DEPLOY_AWS.md).
+- **Vercel + PostgreSQL (Neon / Prisma Postgres) + GitHub Actions Cron 24/7:** guía paso a paso en [`DEPLOY_GRATIS.md`](./DEPLOY_GRATIS.md).
+- **VPS propio con Docker (AWS Lightsail / EC2):** guía en [`DEPLOY_AWS.md`](./DEPLOY_AWS.md).
 
 ---
 
 ## Aviso
 
-QuantRadar está diseñado para **investigación cuantitativa, educación y simulación (paper trading)**. El rendimiento histórico de un patrón no garantiza resultados futuros. Validá siempre en modo Demo / Bybit Testnet antes de operar capital real.
+QuantRadar es una herramienta de **análisis, educación financiera y simulación de carteras**. Los rendimientos históricos y simulaciones causales no garantizan resultados futuros y no constituyen asesoramiento financiero personalizado.
 
 ## Licencia
 
