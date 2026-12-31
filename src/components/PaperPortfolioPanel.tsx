@@ -495,8 +495,8 @@ export function PaperPortfolioPanel({
           Plan de Compra &amp; Simulación
         </SubTab>
         <SubTab active={subTab === "ANNUAL"} onClick={() => setSubTab("ANNUAL")}>
-          {annualReports.length >= 2
-            ? `Historial ${annualReports[0].year} & ${annualReports[1].year}`
+          {annualReports.length > 0
+            ? `Historial ${annualReports.map((r) => r.year).join(" · ")}`
             : "Historial Anual"}
         </SubTab>
         <SubTab active={subTab === "SIMULATION"} onClick={() => setSubTab("SIMULATION")}>
@@ -522,26 +522,19 @@ export function PaperPortfolioPanel({
                 <span className="font-mono text-4xl font-semibold tracking-tight tabular-nums text-[var(--text-primary)]">
                   {fmtUsd(summary.equityUsd)}
                 </span>
-                {simulation ? (
-                  <span
-                    className={`font-mono text-sm font-medium tabular-nums ${
-                      simulation.strategy.netReturnPct >= 0
-                        ? "text-[var(--positive)]"
-                        : "text-[var(--negative)]"
-                    }`}
-                  >
-                    {simulation.strategy.netReturnPct >= 0 ? "↗ +" : "↘ "}
-                    {simulation.strategy.netReturnPct.toFixed(1)}% en {simYears}{" "}
-                    {simYears === 1 ? "año" : "años"} (sim.)
-                  </span>
-                ) : (
-                  <span
-                    className={`font-mono text-sm font-medium tabular-nums ${
-                      liveIsUp ? "text-[var(--positive)]" : "text-[var(--negative)]"
-                    }`}
-                  >
-                    {liveIsUp ? "+" : ""}
-                    {summary.totalReturnPct.toFixed(2)}% seguimiento
+                <span
+                  className={`font-mono text-sm font-medium tabular-nums ${
+                    liveIsUp ? "text-[var(--positive)]" : "text-[var(--negative)]"
+                  }`}
+                >
+                  {liveIsUp ? "↗ +" : "↘ "}
+                  {summary.totalReturnPct.toFixed(2)}% en {account.cycleYear}
+                  {account.cycleYear < 2027 ? " (desde 01/01)" : " (en vivo)"}
+                </span>
+                {simulation && (
+                  <span className="font-mono text-xs text-[var(--text-muted)] tabular-nums">
+                    · Sim. {simYears}A: {simulation.strategy.netReturnPct >= 0 ? "+" : ""}
+                    {simulation.strategy.netReturnPct.toFixed(1)}%
                   </span>
                 )}
               </div>

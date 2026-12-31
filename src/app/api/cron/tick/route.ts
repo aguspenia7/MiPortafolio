@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { runInstitutionalLiveEngine } from "@/lib/paper/autonomous";
 import { syncAllPortfolios } from "@/lib/paper/portfolio";
-import { executeRadarScan } from "@/lib/radar/scanner";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -28,27 +28,19 @@ async function handleTick(req: NextRequest, forceScanQuery?: boolean) {
   }
 
   try {
-    const leaderboard = await syncAllPortfolios({ syncPrices: true });
-    let radar = null;
+    let engine = null;
     if (shouldScan) {
-      const scanRes = await executeRadarScan({
-        marketFilter: "ALL",
-        timeframes: ["4h"],
-        lookbackDays: 730,
-        minWinRatePct: 55,
-        minTrades: 6,
-        minProfitFactor: 1.1,
-        maxSignalAgeBars: 2,
-        sideFilter: "ALL",
-      });
-      radar = {
-        scannedPairs: scanRes.scannedPairs,
-        activeSignals: scanRes.activeSignals.length,
-        autoOpenedCount: scanRes.autoOpenedCount,
-        elapsedMs: scanRes.elapsedMs,
+      const res = await runInstitutionalLiveEngine();
+      engine = {
+        scannedSymbols: res.scannedSymbols,
+        autoOpenedCount: res.totalOpened,
+        autoClosedCount: res.totalClosed,
+        openedSymbols: res.openedSymbols,
+        elapsedMs: res.elapsedMs,
       };
     }
 
+    const leaderboard = await syncAllPortfolios({ syncPrices: true });
     const defaultPortfolio =
       leaderboard.portfolios.find((p) => p.id === "default") ?? leaderboard.portfolios[0];
     const leader = leaderboard.portfolios[0] ?? null;
@@ -66,7 +58,7 @@ async function handleTick(req: NextRequest, forceScanQuery?: boolean) {
         : null,
       equityUsd: defaultPortfolio?.summary.equityUsd ?? 10000,
       openPositions: defaultPortfolio?.summary.openCount ?? 0,
-      radar,
+      engine,
       timestamp: new Date().toISOString(),
     });
   } catch (err) {

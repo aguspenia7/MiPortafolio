@@ -34,7 +34,27 @@ export interface PortfolioSimulationInput {
 export interface AnnualBacktestReport {
   year: number;
   initialCapital: number;
+  isYearToDate: boolean;
   simulation: PortfolioSimulationResult;
+}
+
+export interface SimulatedOpenPositionSnapshot {
+  symbol: string;
+  market: MarketType;
+  assetClass: AssetClass;
+  entryTime: number;
+  entryDate: string;
+  avgEntryPrice: number;
+  currentPrice: number;
+  shares: number;
+  allocatedUsd: number;
+  entryFeeUsd: number;
+  notionalUsd: number;
+  unrealizedPnlUsd: number;
+  unrealizedPnlPct: number;
+  tranches: number;
+  entryReason: string;
+  compounderScore: number;
 }
 
 export interface SimulationEquityPoint {
@@ -113,6 +133,8 @@ export interface PortfolioSimulationResult {
   };
   alphaPct: number;
   drawdownReductionPct: number;
+  finalCashUsd: number;
+  finalOpenPositions: SimulatedOpenPositionSnapshot[];
   equityCurve: SimulationEquityPoint[];
   trades: SimulatedPortfolioTrade[];
   perAssetStats: SimulatedAssetBreakdown[];
@@ -252,6 +274,8 @@ export function simulatePortfolioOpportunities(
       },
       alphaPct: 0,
       drawdownReductionPct: 0,
+      finalCashUsd: initialCapital,
+      finalOpenPositions: [],
       equityCurve: [],
       trades: [],
       perAssetStats: [],
@@ -326,6 +350,8 @@ export function simulatePortfolioOpportunities(
   const timeline = Array.from(daySet).sort((a, b) => a - b);
 
   let cash = initialCapital;
+  let finalCashUsd = initialCapital;
+  let finalOpenPositions: SimulatedOpenPositionSnapshot[] = [];
   const openMap = new Map<string, OpenSimPosition>();
   const lastKnownClose = new Map<string, number>();
   for (const p of prepared) {
@@ -745,32 +771,84 @@ export function simulatePortfolioOpportunities(
       }
     }
 
-    // 4) End-of-year / end-of-period mark-to-market snapshot of held positions
+    // 4) On last day: FIRST capture live open positions + cash & equity curve point (no 100% cash spike!),
+    // THEN record YEAR_END / END_OF_DATA valuation rows in `trades` / `perAssetStats`.
+    let strategyEquity: number;
+    let bhEquity = 0;
+    let openCountForPoint = openMap.size;
+    let cashForPoint = cash;
+
     if (isLastDay) {
+      finalCashUsd = round2(cash);
+      finalOpenPositions = [];
+      let investedLiveUsd = 0;
+
+      for (const pos of openMap.values()) {
+        const asset = assetBySymbol.get(pos.symbol);
+        const px = lastKnownClose.get(pos.symbol) ?? pos.avgEntryPrice;
+        const grossPnl = (px - pos.avgEntryPrice) * pos.shares;
+        const estExitFee = pos.shares * px * feeRate;
+        const unrealizedPnlUsd = round2(
+          Math.max(-pos.totalCostUsd, grossPnl - pos.totalEntryFeesUsd - estExitFee),
+        );
+        const unrealizedPnlPct =
+          pos.totalCostUsd > 0 ? round2((unrealizedPnlUsd / pos.totalCostUsd) * 100) : 0;
+        const notionalUsd = round2(pos.shares * pos.avgEntryPrice);
+
+        investedLiveUsd += Math.max(0, pos.totalCostUsd + unrealizedPnlUsd);
+        finalOpenPositions.push({
+          symbol: pos.symbol,
+          market: asset?.market ?? "USA",
+          assetClass: pos.assetClass,
+          entryTime: pos.entryTime,
+          entryDate: pos.entryDate,
+          avgEntryPrice: round2(pos.avgEntryPrice),
+          currentPrice: round2(px),
+          shares: pos.shares,
+          allocatedUsd: round2(pos.totalCostUsd),
+          entryFeeUsd: pos.totalEntryFeesUsd,
+          notionalUsd,
+          unrealizedPnlUsd,
+          unrealizedPnlPct,
+          tranches: pos.tranches,
+          entryReason: pos.entryReason,
+          compounderScore: pos.lastCompounderScore,
+        });
+      }
+
+      strategyEquity = cash + investedLiveUsd;
+      openCountForPoint = openMap.size;
+      cashForPoint = cash;
+
+      for (const p of prepared) {
+        const mark = lastKnownClose.get(p.symbol) ?? p.bhInitialClose;
+        bhEquity += p.bhShares * mark * (1 - feeRate);
+      }
+
       const eodReason: SimulatedPortfolioTrade["exitReason"] =
         toTime !== undefined ? "YEAR_END" : "END_OF_DATA";
       for (const pos of Array.from(openMap.values())) {
         const closePx = lastKnownClose.get(pos.symbol) ?? pos.avgEntryPrice;
         sellFromPosition(pos, dayTs, closePx, 1.0, eodReason);
       }
+    } else {
+      strategyEquity = computeEquity();
+      for (const p of prepared) {
+        const mark = lastKnownClose.get(p.symbol) ?? p.bhInitialClose;
+        bhEquity += p.bhShares * mark;
+      }
     }
 
     // 5) Record daily equity curve vs equal-weight Buy & Hold
-    const strategyEquity = computeEquity();
     if (strategyEquity > peakStrategy) peakStrategy = strategyEquity;
     const ddPct = peakStrategy > 0 ? ((peakStrategy - strategyEquity) / peakStrategy) * 100 : 0;
     if (ddPct > maxStrategyDd) maxStrategyDd = ddPct;
 
-    let bhEquity = 0;
-    for (const p of prepared) {
-      const mark = lastKnownClose.get(p.symbol) ?? p.bhInitialClose;
-      bhEquity += p.bhShares * mark * (isLastDay ? 1 - feeRate : 1);
-    }
     if (bhEquity > peakBh) peakBh = bhEquity;
     const bhDdPct = peakBh > 0 ? ((peakBh - bhEquity) / peakBh) * 100 : 0;
     if (bhDdPct > maxBhDd) maxBhDd = bhDdPct;
 
-    const cashPct = strategyEquity > 0 ? (cash / strategyEquity) * 100 : 100;
+    const cashPct = strategyEquity > 0 ? (cashForPoint / strategyEquity) * 100 : 100;
     cashPctSum += cashPct;
     if (cashPct >= 50) daysAbove50Cash++;
 
@@ -779,11 +857,11 @@ export function simulatePortfolioOpportunities(
       date: dateStr(dayTs),
       strategyEquity: round2(strategyEquity),
       buyAndHoldEquity: round2(bhEquity),
-      cashUsd: round2(cash),
+      cashUsd: round2(cashForPoint),
       cashPct: round2(cashPct),
       drawdownPct: round2(ddPct),
       buyAndHoldDrawdownPct: round2(bhDdPct),
-      openPositions: openMap.size,
+      openPositions: openCountForPoint,
     });
   }
 
@@ -894,6 +972,8 @@ export function simulatePortfolioOpportunities(
     },
     alphaPct: round2(netReturnPct - bhReturnPct),
     drawdownReductionPct: round2(maxBhDd - maxStrategyDd),
+    finalCashUsd,
+    finalOpenPositions,
     equityCurve: downsampleCurve(curve, 260),
     trades: trades.slice(-250).reverse(),
     perAssetStats,
@@ -916,6 +996,7 @@ export function simulateCalendarYears(params: {
   maxOpenPositions: number;
   feePct?: number;
 }): AnnualBacktestReport[] {
+  const currentUtcYear = new Date().getUTCFullYear();
   const sortedYears = Array.from(new Set(params.years)).sort((a, b) => b - a);
   return sortedYears.map((year) => {
     const fromTime = Math.floor(Date.UTC(year, 0, 1, 0, 0, 0) / 1000);
@@ -936,6 +1017,7 @@ export function simulateCalendarYears(params: {
     return {
       year,
       initialCapital: params.initialCapital,
+      isYearToDate: year >= currentUtcYear,
       simulation,
     };
   });

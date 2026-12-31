@@ -610,6 +610,28 @@ export function parseSymbolsJson(symbolsJson: string): string[] {
   return [];
 }
 
+export const LIVE_START_YEAR = 2027;
+
+/**
+ * Returns the 3 calendar years shown in annual replay & hub cards.
+ * - While < 2027 (i.e. 2026): [2026, 2025, 2024] (2026 is Year-To-Date)
+ * - From 2027+: [anchorYear - 1, anchorYear - 2, anchorYear - 3] (e.g. [2026, 2025, 2024] in 2027)
+ */
+export function getAnnualReplayYears(
+  latestCandleTimeSec?: number,
+  now = new Date(),
+): number[] {
+  const nowYear = now.getUTCFullYear();
+  const anchorYear =
+    latestCandleTimeSec && Number.isFinite(latestCandleTimeSec)
+      ? Math.min(nowYear, new Date(latestCandleTimeSec * 1000).getUTCFullYear())
+      : nowYear;
+  if (anchorYear < LIVE_START_YEAR) {
+    return [anchorYear, anchorYear - 1, anchorYear - 2];
+  }
+  return [anchorYear - 1, anchorYear - 2, anchorYear - 3];
+}
+
 export interface AnnualCycleProgress {
   year: number;
   dayOfYear: number;

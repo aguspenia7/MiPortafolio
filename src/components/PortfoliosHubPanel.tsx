@@ -235,7 +235,10 @@ export function PortfoliosHubPanel({
         </div>
 
         <span className="hidden text-xs text-[var(--text-muted)] xl:inline">
-          {portfolios.length} carteras activas · Ciclo {cycle.year}
+          {portfolios.length} carteras activas ·{" "}
+          {cycle.year < 2027
+            ? `Ciclo ${cycle.year} (desde 01/01) · En 2027 arrancan todas en $10,000 en vivo`
+            : `Ciclo ${cycle.year} en vivo desde $10,000`}
         </span>
       </div>
 
@@ -396,7 +399,8 @@ export function PortfoliosHubPanel({
                         }`}
                       >
                         {isUp ? "+" : ""}
-                        {p.summary.totalReturnPct.toFixed(2)}% seguimiento
+                        {p.summary.totalReturnPct.toFixed(2)}% en {p.cycleYear}
+                        {p.cycleYear < 2027 ? " (desde 01/01)" : " (en vivo)"}
                       </div>
                     </div>
 
@@ -407,7 +411,7 @@ export function PortfoliosHubPanel({
                   <div className="mt-5">
                     <div className="mb-1.5 flex items-center justify-between text-[11px] tabular-nums">
                       <span className="text-[var(--text-secondary)]">
-                        Liquidez {cashPct.toFixed(0)}%
+                        {p.summary.openCount} activas · Liquidez {cashPct.toFixed(0)}%
                       </span>
                       <span className="text-[var(--text-muted)]">
                         Piso mín. {p.minCashReservePct}%
@@ -421,18 +425,19 @@ export function PortfoliosHubPanel({
                     </div>
                   </div>
 
-                  {/* Simulated Previous 2 Years Strip (2025 & 2024) */}
+                  {/* Simulated 3-Year Strip (2026 YTD, 2025 & 2024) */}
                   <div className="mt-4 rounded-lg bg-[var(--bg-subtle)] px-3 py-2.5">
                     <div className="mb-1.5 flex items-center justify-between text-[10px] font-medium text-[var(--text-muted)]">
                       <span>Si la hubieras seguido (desde $10k)</span>
-                      {backfillingAnnual && p.annualSnapshots.length < 2 && (
+                      {backfillingAnnual && p.annualSnapshots.length < 3 && (
                         <span>Calculando…</span>
                       )}
                     </div>
                     {p.annualSnapshots.length > 0 ? (
-                      <div className="grid grid-cols-2 gap-2 font-mono text-[11px] tabular-nums">
-                        {p.annualSnapshots.slice(0, 2).map((snap) => {
+                      <div className="grid grid-cols-3 gap-1.5 font-mono text-[10.5px] tabular-nums">
+                        {p.annualSnapshots.slice(0, 3).map((snap) => {
                           const win = snap.returnPct >= 0;
+                          const isCurrentYtd = snap.year === cycle.year && cycle.year < 2027;
                           return (
                             <button
                               key={snap.year}
@@ -445,18 +450,18 @@ export function PortfoliosHubPanel({
                               title={`Ver todas las operaciones de ${snap.year}`}
                             >
                               <span className="font-sans text-[10px] text-[var(--text-muted)]">
-                                {snap.year} · {snap.totalTrades} op.
+                                {isCurrentYtd ? `${snap.year} YTD` : snap.year}
                               </span>
-                              <span className="font-semibold text-[var(--text-primary)]">
-                                {fmtUsd(snap.endEquity)}{" "}
-                                <span
-                                  className={
-                                    win ? "text-[var(--positive)]" : "text-[var(--negative)]"
-                                  }
-                                >
-                                  ({win ? "+" : ""}
-                                  {snap.returnPct.toFixed(1)}%)
-                                </span>
+                              <span className="font-semibold leading-tight text-[var(--text-primary)]">
+                                {fmtUsd(snap.endEquity).replace(".00", "")}
+                              </span>
+                              <span
+                                className={`text-[10px] font-medium ${
+                                  win ? "text-[var(--positive)]" : "text-[var(--negative)]"
+                                }`}
+                              >
+                                {win ? "+" : ""}
+                                {snap.returnPct.toFixed(1)}%
                               </span>
                             </button>
                           );
@@ -465,8 +470,8 @@ export function PortfoliosHubPanel({
                     ) : (
                       <div className="text-[11px] text-[var(--text-muted)]">
                         {backfillingAnnual
-                          ? "Simulando 2025 y 2024 día por día..."
-                          : "Hacé clic para ver simulación 2025 y 2024 →"}
+                          ? "Simulando 2026, 2025 y 2024 día por día..."
+                          : "Hacé clic para ver simulación 2026, 2025 y 2024 →"}
                       </div>
                     )}
                   </div>

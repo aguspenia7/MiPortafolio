@@ -3,12 +3,14 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import {
   createCustomPortfolio,
-  openPaperPosition,
+  hydratePortfolioYtdFromSimulation,
+  saveSimulatedAnnualResults,
   syncAllPortfolios,
   syncPaperPortfolio,
 } from "@/lib/paper/portfolio";
 import {
   InvestorStrategyId,
+  LIVE_START_YEAR,
   PortfolioCategory,
   RiskProfile,
 } from "@/lib/paper/presets";
@@ -101,12 +103,17 @@ export async function POST(req: NextRequest) {
       maxOpenPositions: parsed.data.maxOpenPositions,
     });
 
-    // Evaluate genuine opportunities FIRST — NEVER dump cash immediately!
-    let openedNames: string[] = [];
-    let waitingHint = "";
+    // Evaluate full 3-year institutional study (2026 YTD, 2025, 2024) on creation
+    const currentYear = new Date().getUTCFullYear();
+    let didHydrateYtd = false;
+    let summaryText =
+      currentYear >= LIVE_START_YEAR
+        ? `Ciclo ${currentYear} iniciado con $${created.initialBalance.toLocaleString("en-US")} — evaluando oportunidades institucionales.`
+        : `100% en liquidez — pendiente de simular ${currentYear} desde el 01/01.`;
+
     try {
       const study = await runPortfolioStudyAndSimulation({
-        symbols: parsed.data.symbols.slice(0, 12),
+        symbols: parsed.data.symbols.slice(0, 15),
         investorStrategy: parsed.data.investorStrategy as InvestorStrategyId,
         riskProfile: parsed.data.riskProfile as RiskProfile,
         initialCapital: created.initialBalance,
@@ -116,62 +123,38 @@ export async function POST(req: NextRequest) {
         years: 2,
       });
 
-      const buyNowList = study.opportunities
-        .filter((o) => o.status === "BUY_NOW")
-        .slice(0, 2); // Gradual entry: max 2 buys at creation
+      if (study.annualBacktests.length > 0) {
+        await saveSimulatedAnnualResults(created.id, study.annualBacktests);
+      }
 
-      for (const opp of buyNowList) {
-        try {
-          await openPaperPosition(
-            {
-              signalKey: `init:${opp.symbol}:${new Date().toISOString().slice(0, 10)}`,
-              symbol: opp.symbol,
-              market: opp.market,
-              timeframe: "1d",
-              patternId: opp.activePattern?.patternId ?? "opportunity_target_entry",
-              patternName:
-                opp.activePattern?.patternName ?? `Zona objetivo (${opp.primaryStrategy})`,
-              side: "LONG",
-              entryPrice: opp.currentPrice,
-              stopLoss: 0,
-              takeProfit: 0,
-              leverage: 1,
-              signalScore: opp.opportunityScore,
-              priceVenue: opp.liveVenue,
-              sourceWinRatePct: opp.activePattern?.winRatePct ?? 60,
-              sourceWilsonPct: opp.activePattern?.wilsonWinRatePct ?? 53,
-              enforceCashReserve: true,
-            },
-            created.id,
-          );
-          openedNames.push(opp.symbol);
-        } catch {
-          // Respect cash reserve / limits gracefully
+      if (currentYear < LIVE_START_YEAR) {
+        const ytdReport = study.annualBacktests.find((r) => r.year === currentYear);
+        if (ytdReport) {
+          didHydrateYtd = await hydratePortfolioYtdFromSimulation(created.id, ytdReport, {
+            force: true,
+          });
+        }
+      } else {
+        const nextWaiting = study.opportunities.find(
+          (o) => o.status === "NEAR_ZONE" || o.status === "WAITING_PULLBACK" || o.status === "BUY_NOW",
+        );
+        if (nextWaiting) {
+          summaryText = `Ciclo ${currentYear} iniciado con $${created.initialBalance.toLocaleString("en-US")} · Próximo seguimiento: ${nextWaiting.symbol}.`;
         }
       }
-
-      const nextWaiting = study.opportunities.find(
-        (o) => o.status === "NEAR_ZONE" || o.status === "WAITING_PULLBACK",
-      );
-      if (nextWaiting) {
-        waitingHint = `Esperando ${nextWaiting.symbol} cerca de $${nextWaiting.targetBuyPrice.toFixed(2)}.`;
-      }
     } catch {
-      // Keep 100% cash safely if external quotes fail during creation
+      // Keep clean initial cash safely if external quotes fail during creation
     }
 
-    const summaryText =
-      openedNames.length > 0
-        ? `Abrió ${openedNames.join(", ")} en oportunidad real. Liquidez protegida.${waitingHint ? ` ${waitingHint}` : ""}`
-        : `100% en liquidez: sin precios objetivo activos hoy.${waitingHint ? ` ${waitingHint}` : ""}`;
-
-    await prisma.paperAccount.update({
-      where: { id: created.id },
-      data: {
-        lastDecisionAt: new Date(),
-        lastDecisionSummary: summaryText,
-      },
-    });
+    if (!didHydrateYtd) {
+      await prisma.paperAccount.update({
+        where: { id: created.id },
+        data: {
+          lastDecisionAt: new Date(),
+          lastDecisionSummary: summaryText,
+        },
+      });
+    }
 
     const portfolio = await syncPaperPortfolio({ accountId: created.id, syncPrices: false });
     const leaderboard = await syncAllPortfolios({ syncPrices: false });

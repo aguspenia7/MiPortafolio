@@ -3,17 +3,20 @@ import { prisma } from "@/lib/db";
 import { fetchHistoricalCandles } from "@/lib/market";
 import {
   ANNUAL_MODEL_VERSION_DATE,
+  checkAndRolloverPortfolioYear,
   ensurePresetPortfolios,
+  hydratePortfolioYtdFromSimulation,
   saveSimulatedAnnualResults,
   syncAllPortfolios,
 } from "@/lib/paper/portfolio";
 import {
   DEFAULT_GLOBAL_UNIVERSE,
   InvestorStrategyId,
+  LIVE_START_YEAR,
+  getAnnualReplayYears,
   inferSymbolMarket,
   parseSymbolsJson,
 } from "@/lib/paper/presets";
-import { getPreviousTwoCalendarYears } from "@/lib/portfolio/analyze-service";
 import { SimulationAssetInput, simulateCalendarYears } from "@/lib/portfolio/simulator";
 
 export const dynamic = "force-dynamic";
@@ -22,14 +25,27 @@ export const maxDuration = 60;
 export async function POST() {
   try {
     await ensurePresetPortfolios();
-    const [prevYear1, prevYear2] = getPreviousTwoCalendarYears();
+    const currentYear = new Date().getUTCFullYear();
+    const targetYears = getAnnualReplayYears();
+
+    const preAccounts = await prisma.paperAccount.findMany({
+      orderBy: [{ isPreset: "desc" }, { createdAt: "asc" }],
+    });
+
+    // Ensure any account from a previous cycle year rolls over cleanly before backfill
+    for (const acc of preAccounts) {
+      if (acc.cycleYear < currentYear) {
+        await checkAndRolloverPortfolioYear(acc.id);
+      }
+    }
 
     const accounts = await prisma.paperAccount.findMany({
       orderBy: [{ isPreset: "desc" }, { createdAt: "asc" }],
     });
+
     const existingAnnual = await prisma.portfolioAnnualResult.findMany({
       where: {
-        year: { in: [prevYear1, prevYear2] },
+        year: { in: targetYears },
         closedAt: { gte: ANNUAL_MODEL_VERSION_DATE },
       },
       select: { accountId: true, year: true },
@@ -44,7 +60,12 @@ export async function POST() {
 
     const missingAccounts = accounts.filter((acc) => {
       const have = yearsByAcc.get(acc.id);
-      return !have || !have.has(prevYear1) || !have.has(prevYear2);
+      const missingYear = !have || targetYears.some((y) => !have.has(y));
+      const needsYtdHydration =
+        currentYear < LIVE_START_YEAR &&
+        acc.cycleYear === currentYear &&
+        acc.cycleStartedAt < ANNUAL_MODEL_VERSION_DATE;
+      return missingYear || needsYtdHydration;
     });
 
     if (missingAccounts.length === 0) {
@@ -52,8 +73,9 @@ export async function POST() {
       return NextResponse.json({
         ok: true,
         computedCount: 0,
+        hydratedCount: 0,
         remainingCount: 0,
-        years: [prevYear1, prevYear2],
+        years: targetYears,
         leaderboard,
       });
     }
@@ -67,7 +89,8 @@ export async function POST() {
     }
 
     const allSymbols = Array.from(symbolSet);
-    const fromDate = `${prevYear2}-01-01`;
+    const earliestYear = Math.min(...targetYears);
+    const fromDate = `${earliestYear}-01-01`;
     const toDate = new Date().toISOString().slice(0, 10);
 
     const candleMap = new Map<string, SimulationAssetInput>();
@@ -100,6 +123,9 @@ export async function POST() {
     }
 
     let computedCount = 0;
+    let hydratedCount = 0;
+
+    // Sequential loop safe for serverless Postgres connection_limit=1
     for (const acc of missingAccounts) {
       const syms = parseSymbolsJson(acc.symbolsJson);
       const effective = syms.length > 0 ? syms.slice(0, 15) : DEFAULT_GLOBAL_UNIVERSE;
@@ -114,13 +140,13 @@ export async function POST() {
         const last = a.candles[a.candles.length - 1]?.time ?? 0;
         if (last > latestSec) latestSec = last;
       }
-      const targetYears = latestSec
-        ? getPreviousTwoCalendarYears(latestSec)
-        : ([prevYear1, prevYear2] as [number, number]);
+      const accYears = latestSec
+        ? getAnnualReplayYears(latestSec)
+        : targetYears;
 
       const reports = simulateCalendarYears({
         assets,
-        years: targetYears,
+        years: accYears,
         initialCapital: acc.initialBalance || 10000,
         investorStrategy: acc.investorStrategy as InvestorStrategyId,
         riskProfile: acc.riskProfile,
@@ -132,6 +158,15 @@ export async function POST() {
 
       await saveSimulatedAnnualResults(acc.id, reports);
       computedCount++;
+
+      // Before 2027, hydrate live positions & curve from the current-year YTD simulation (from Jan 1)
+      if (currentYear < LIVE_START_YEAR) {
+        const ytdReport = reports.find((r) => r.year === currentYear);
+        if (ytdReport) {
+          const didHydrate = await hydratePortfolioYtdFromSimulation(acc.id, ytdReport);
+          if (didHydrate) hydratedCount++;
+        }
+      }
     }
 
     const leaderboard = await syncAllPortfolios({ syncPrices: false });
@@ -139,8 +174,9 @@ export async function POST() {
     return NextResponse.json({
       ok: true,
       computedCount,
+      hydratedCount,
       remainingCount: 0,
-      years: [prevYear1, prevYear2],
+      years: targetYears,
       leaderboard,
     });
   } catch (err) {

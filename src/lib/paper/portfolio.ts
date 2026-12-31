@@ -7,10 +7,12 @@ import { getActiveBroker } from "./broker";
 import {
   AnnualCycleProgress,
   InvestorStrategyId,
+  LIVE_START_YEAR,
   PRESET_PORTFOLIOS,
   PortfolioCategory,
   RiskProfile,
   getAnnualCycleProgress,
+  getAnnualReplayYears,
   inferSymbolMarket,
   parseSymbolsJson,
 } from "./presets";
@@ -18,8 +20,8 @@ import { fetchLivePricesWithVenue } from "./prices";
 
 export const DEFAULT_ACCOUNT_ID = "default";
 const SNAPSHOT_MIN_INTERVAL_MS = 5 * 60_000;
-/** Bump whenever the annual simulation engine changes so cached 2025/2024 snapshots auto-refresh */
-export const ANNUAL_MODEL_VERSION_DATE = new Date("2026-12-31T02:00:00.000Z");
+/** Bump whenever the annual simulation engine or YTD hydration changes so cached 2026/2025/2024 snapshots auto-refresh */
+export const ANNUAL_MODEL_VERSION_DATE = new Date("2026-12-31T02:20:00.000Z");
 
 export type CloseReason =
   | "TP"
@@ -29,6 +31,7 @@ export type CloseReason =
   | "REBALANCE_EXIT"
   | "TREND_EXIT"
   | "ROTATION"
+  | "PARTIAL_TRIM"
   | "YEAR_END";
 
 export function computeLiquidationPrice(
@@ -293,6 +296,7 @@ export interface PortfoliosLeaderboardResponse {
   cycle: AnnualCycleProgress;
   portfolios: PortfolioLeaderboardCard[];
   annualHistory: PortfolioAnnualResultDTO[];
+  needsBackfill: boolean;
   syncedAt: string;
 }
 
@@ -333,7 +337,10 @@ export async function ensurePresetPortfolios(): Promise<void> {
           symbolsJson: JSON.stringify(preset.symbols),
           allowShorts: preset.allowShorts,
           cycleYear: currentYear,
-          cycleStartedAt: new Date(),
+          cycleStartedAt:
+            currentYear < LIVE_START_YEAR
+              ? new Date(Date.UTC(currentYear, 0, 1))
+              : new Date(),
           yearStartEquity: preset.initialBalance,
           initialBalance: preset.initialBalance,
           cashBalance: preset.initialBalance,
@@ -571,6 +578,8 @@ export interface OpenPaperPositionInput {
   sourceWinRatePct?: number;
   sourceWilsonPct?: number;
   enforceCashReserve?: boolean;
+  customAllocatedUsd?: number;
+  minCashFloorPctOverride?: number;
 }
 
 export async function openPaperPosition(
@@ -614,9 +623,14 @@ export async function openPaperPosition(
         throw new Error(`Ya tenés una posición abierta en ${symbol} en esta cartera.`);
       }
 
-      if (!existingSameSymbol && openPositions.length >= account.maxOpenPositions) {
+      const maxAllowedPositions =
+        input.patternId === "institutional_buy_hold"
+          ? Math.max(account.maxOpenPositions, 8)
+          : account.maxOpenPositions;
+
+      if (!existingSameSymbol && openPositions.length >= maxAllowedPositions) {
         throw new Error(
-          `Límite alcanzado (${account.maxOpenPositions} posiciones abiertas simultáneas).`,
+          `Límite alcanzado (${maxAllowedPositions} posiciones abiertas simultáneas).`,
         );
       }
 
@@ -625,9 +639,16 @@ export async function openPaperPosition(
         currentInvested += Math.max(0, p.allocatedUsd + p.unrealizedPnlUsd);
       }
       const currentEquity = account.cashBalance + currentInvested;
-      const targetMargin = currentEquity * (account.allocationPct / 100);
+      const targetMargin =
+        input.customAllocatedUsd && input.customAllocatedUsd > 0
+          ? input.customAllocatedUsd
+          : currentEquity * (account.allocationPct / 100);
+      const effectiveReservePct =
+        input.minCashFloorPctOverride !== undefined
+          ? input.minCashFloorPctOverride
+          : account.minCashReservePct;
       const reserveFloor = input.enforceCashReserve
-        ? currentEquity * (Math.max(0, Math.min(85, account.minCashReservePct)) / 100)
+        ? currentEquity * (Math.max(0, Math.min(85, effectiveReservePct)) / 100)
         : 0;
       const maxUsableCash = Math.max(0, account.cashBalance - reserveFloor);
       const allocatedUsd =
@@ -1526,10 +1547,34 @@ export async function syncAllPortfolios(
     };
   });
 
+  const expectedYears = getAnnualReplayYears();
+  const currentYear = new Date().getUTCFullYear();
+  const freshAnnualByAcc = new Map<string, Set<number>>();
+  for (const r of annualRows) {
+    if (r.closedAt >= ANNUAL_MODEL_VERSION_DATE) {
+      const s = freshAnnualByAcc.get(r.accountId) ?? new Set<number>();
+      s.add(r.year);
+      freshAnnualByAcc.set(r.accountId, s);
+    }
+  }
+  const needsBackfill = freshAccounts.some((acc) => {
+    const have = freshAnnualByAcc.get(acc.id);
+    if (!have || expectedYears.some((y) => !have.has(y))) return true;
+    if (
+      currentYear < LIVE_START_YEAR &&
+      acc.cycleYear === currentYear &&
+      acc.cycleStartedAt < ANNUAL_MODEL_VERSION_DATE
+    ) {
+      return true;
+    }
+    return false;
+  });
+
   return {
     cycle: getAnnualCycleProgress(),
     portfolios,
     annualHistory,
+    needsBackfill,
     syncedAt: new Date().toISOString(),
   };
 }
@@ -1585,7 +1630,10 @@ export async function createCustomPortfolio(input: CreateCustomPortfolioInput) {
       symbolsJson: JSON.stringify(cleanSymbols),
       allowShorts: input.allowShorts ?? false,
       cycleYear: currentYear,
-      cycleStartedAt: new Date(),
+      cycleStartedAt:
+        currentYear < LIVE_START_YEAR
+          ? new Date(Date.UTC(currentYear, 0, 1))
+          : new Date(),
       yearStartEquity: initialBalance,
       initialBalance,
       cashBalance: initialBalance,
@@ -1780,6 +1828,7 @@ export async function resetPaperAccount(
   await prisma.paperAccount.update({
     where: { id: accountId },
     data: {
+      cycleStartedAt: new Date(),
       initialBalance,
       yearStartEquity: initialBalance,
       cashBalance: initialBalance,
@@ -1813,7 +1862,8 @@ export async function saveSimulatedAnnualResults(
   reports: AnnualBacktestReport[],
 ): Promise<void> {
   for (const r of reports) {
-    if (r.simulation.tradingDays < 20) continue;
+    const minDays = r.isYearToDate ? 1 : 20;
+    if (r.simulation.tradingDays < minDays) continue;
     await prisma.portfolioAnnualResult.upsert({
       where: { accountId_year: { accountId, year: r.year } },
       update: {
@@ -1841,4 +1891,202 @@ export async function saveSimulatedAnnualResults(
       },
     });
   }
+}
+
+/**
+ * Hydrates a portfolio's live DB state with the simulated Year-To-Date (2026) trajectory
+ * so every portfolio reflects what it would have gained if running since Jan 1 of 2026.
+ * Strict guard: NEVER runs in 2027+ (when live $10,000 competition begins cleanly), and
+ * never overwrites accounts already hydrated at the current model version or manually reset.
+ */
+export async function hydratePortfolioYtdFromSimulation(
+  accountId: string,
+  ytdReport: AnnualBacktestReport,
+  options: { force?: boolean } = {},
+): Promise<boolean> {
+  const currentYear = new Date().getUTCFullYear();
+  if (currentYear >= LIVE_START_YEAR) return false;
+
+  const account = await prisma.paperAccount.findUnique({ where: { id: accountId } });
+  if (!account) return false;
+  if (account.cycleYear !== ytdReport.year) return false;
+  if (!options.force && account.cycleStartedAt >= ANNUAL_MODEL_VERSION_DATE) return false;
+  if (ytdReport.simulation.tradingDays < 1) return false;
+
+  const sim = ytdReport.simulation;
+
+  // Sequential Postgres-safe cleanup (connection_limit=1)
+  await prisma.paperPosition.deleteMany({ where: { accountId } });
+  await prisma.paperEquitySnapshot.deleteMany({ where: { accountId } });
+  await prisma.portfolioDecisionLog.deleteMany({ where: { accountId } });
+
+  if (sim.finalOpenPositions.length > 0) {
+    await prisma.paperPosition.createMany({
+      data: sim.finalOpenPositions.map((pos) => ({
+        accountId,
+        signalKey: `ytd${ytdReport.year}:open:${pos.symbol}`,
+        symbol: pos.symbol,
+        market: pos.market,
+        timeframe: "1d",
+        patternId: "institutional_buy_hold",
+        patternName: pos.entryReason,
+        side: "LONG",
+        status: "OPEN",
+        entryPrice: pos.avgEntryPrice,
+        currentPrice: pos.currentPrice,
+        stopLoss: 0,
+        takeProfit: 0,
+        quantity: pos.shares,
+        leverage: 1,
+        liquidationPrice: null,
+        priceVenue: pos.market === "CRYPTO" ? "BINANCE_24_7" : "YAHOO_MARKET",
+        signalScore: pos.compounderScore,
+        notionalUsd: pos.notionalUsd,
+        allocatedUsd: pos.allocatedUsd,
+        entryFeeUsd: pos.entryFeeUsd,
+        exitFeeUsd: 0,
+        unrealizedPnlUsd: pos.unrealizedPnlUsd,
+        unrealizedPnlPct: pos.unrealizedPnlPct,
+        sourceWinRatePct: 0,
+        sourceWilsonPct: 0,
+        openedAt: new Date(pos.entryTime * 1000),
+      })),
+    });
+  }
+
+  const closedMidYear = sim.trades.filter(
+    (t) => t.exitReason !== "YEAR_END" && t.exitReason !== "END_OF_DATA",
+  );
+  if (closedMidYear.length > 0) {
+    await prisma.paperPosition.createMany({
+      data: closedMidYear.map((t, idx) => ({
+        accountId,
+        signalKey: `ytd${ytdReport.year}:closed:${idx}:${t.symbol}`,
+        symbol: t.symbol,
+        market: inferSymbolMarket(t.symbol),
+        timeframe: "1d",
+        patternId: "institutional_buy_hold",
+        patternName: t.entryReason,
+        side: "LONG",
+        status: "CLOSED",
+        entryPrice: t.entryPrice,
+        currentPrice: t.exitPrice,
+        exitPrice: t.exitPrice,
+        stopLoss: 0,
+        takeProfit: 0,
+        quantity: t.entryPrice > 0 ? t.investedUsd / t.entryPrice : 0,
+        leverage: 1,
+        liquidationPrice: null,
+        priceVenue: inferSymbolMarket(t.symbol) === "CRYPTO" ? "BINANCE_24_7" : "YAHOO_MARKET",
+        signalScore: 0,
+        notionalUsd: t.investedUsd,
+        allocatedUsd: t.investedUsd,
+        entryFeeUsd: 0,
+        exitFeeUsd: 0,
+        unrealizedPnlUsd: 0,
+        unrealizedPnlPct: 0,
+        realizedPnlUsd: t.pnlUsd,
+        realizedPnlPct: t.pnlPct,
+        closeReason: t.exitReason,
+        sourceWinRatePct: 0,
+        sourceWilsonPct: 0,
+        openedAt: new Date(`${t.entryDate}T14:30:00Z`),
+        closedAt: new Date(`${t.exitDate}T20:00:00Z`),
+      })),
+    });
+  }
+
+  const maxSnaps = 90;
+  const rawCurve = sim.equityCurve;
+  const sampledCurve =
+    rawCurve.length <= maxSnaps
+      ? rawCurve
+      : Array.from({ length: maxSnaps }, (_, i) => {
+          const idx =
+            i === maxSnaps - 1
+              ? rawCurve.length - 1
+              : Math.round((i * (rawCurve.length - 1)) / (maxSnaps - 1));
+          return rawCurve[idx];
+        });
+
+  if (sampledCurve.length > 0) {
+    await prisma.paperEquitySnapshot.createMany({
+      data: sampledCurve.map((pt) => ({
+        accountId,
+        equityUsd: pt.strategyEquity,
+        cashUsd: pt.cashUsd,
+        unrealizedPnlUsd: Math.round((pt.strategyEquity - pt.cashUsd) * 100) / 100,
+        openPositions: pt.openPositions,
+        recordedAt: new Date(pt.time * 1000),
+      })),
+    });
+  }
+
+  const retPct = sim.strategy.netReturnPct;
+  const retSign = retPct >= 0 ? "+" : "";
+  const cashPct =
+    sim.strategy.finalEquity > 0
+      ? Math.round((sim.finalCashUsd / sim.strategy.finalEquity) * 100)
+      : 100;
+  const summary = `Seguimiento ${ytdReport.year} (desde 01/01): ${retSign}${retPct.toFixed(2)}% · ${sim.finalOpenPositions.length} en cartera · Liquidez ${cashPct}%.`;
+
+  const decisionLogs: Array<{
+    accountId: string;
+    action: string;
+    symbol: string | null;
+    side: string | null;
+    reason: string;
+    equityUsd: number;
+    createdAt: Date;
+  }> = sim.finalOpenPositions.slice(0, 6).map((pos) => ({
+    accountId,
+    action: "BUY",
+    symbol: pos.symbol,
+    side: "LONG",
+    reason: pos.entryReason,
+    equityUsd: sim.strategy.finalEquity,
+    createdAt: new Date(pos.entryTime * 1000),
+  }));
+
+  for (const t of closedMidYear.slice(0, 4)) {
+    decisionLogs.push({
+      accountId,
+      action: t.exitReason === "ROTATION" ? "ROTATE" : "SELL",
+      symbol: t.symbol,
+      side: "LONG",
+      reason:
+        t.exitReason === "ROTATION"
+          ? `Rotación trimestral (${t.pnlPct >= 0 ? "+" : ""}${t.pnlPct.toFixed(1)}%)`
+          : `Recorte sobrepeso (${t.pnlPct >= 0 ? "+" : ""}${t.pnlPct.toFixed(1)}%)`,
+      equityUsd: sim.strategy.finalEquity,
+      createdAt: new Date(`${t.exitDate}T20:00:00Z`),
+    });
+  }
+
+  decisionLogs.push({
+    accountId,
+    action: "HOLD",
+    symbol: null,
+    side: null,
+    reason: summary,
+    equityUsd: sim.strategy.finalEquity,
+    createdAt: new Date(),
+  });
+
+  await prisma.portfolioDecisionLog.createMany({ data: decisionLogs });
+
+  await prisma.paperAccount.update({
+    where: { id: accountId },
+    data: {
+      initialBalance: ytdReport.initialCapital,
+      yearStartEquity: ytdReport.initialCapital,
+      cashBalance: sim.finalCashUsd,
+      cycleYear: ytdReport.year,
+      cycleStartedAt: new Date(),
+      lastDecisionAt: new Date(),
+      lastDecisionSummary: summary,
+    },
+  });
+
+  return true;
 }

@@ -102,8 +102,12 @@ export function PortfolioYearlyReplayView({
 
   return (
     <div className="flex flex-col gap-6">
-      {/* Side-by-side Year Cards (2025 & 2024) */}
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+      {/* Side-by-side Year Cards (2026 YTD, 2025 & 2024) */}
+      <div
+        className={`grid grid-cols-1 gap-4 ${
+          reports.length >= 3 ? "md:grid-cols-3" : "md:grid-cols-2"
+        }`}
+      >
         {reports.map((rep) => {
           const isActive = rep.year === activeReport.year;
           const s = rep.simulation.strategy;
@@ -127,10 +131,12 @@ export function PortfolioYearlyReplayView({
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-[var(--text-primary)]">
-                  Año {rep.year}
+                  {rep.isYearToDate ? `Año ${rep.year} (En curso)` : `Año ${rep.year}`}
                 </span>
-                <span className="font-mono text-[11px] text-[var(--text-muted)]">
-                  Inicio: {fmtUsd(rep.initialCapital)} → 31/12/{rep.year}
+                <span className="font-mono text-[10.5px] text-[var(--text-muted)]">
+                  {rep.isYearToDate
+                    ? `${fmtUsd(rep.initialCapital).replace(".00", "")} → Hoy`
+                    : `${fmtUsd(rep.initialCapital).replace(".00", "")} → 31/12/${rep.year}`}
                 </span>
               </div>
 
@@ -465,7 +471,10 @@ export function PortfolioYearlyReplayView({
                         </div>
                       </td>
                       <td className="px-3 py-3 font-sans text-[11px] text-[var(--text-muted)]">
-                        {EXIT_REASON_LABEL[t.exitReason] ?? t.exitReason}
+                        {(t.exitReason === "YEAR_END" || t.exitReason === "END_OF_DATA") &&
+                        activeReport.isYearToDate
+                          ? "En cartera hoy"
+                          : (EXIT_REASON_LABEL[t.exitReason] ?? t.exitReason)}
                       </td>
                       <td
                         className={`px-5 py-3 text-right font-semibold ${

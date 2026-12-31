@@ -1,5 +1,12 @@
 import { computeATR, computeEMA, computeRSI } from "@/lib/backtest/indicators";
 import { prisma } from "@/lib/db";
+import { fetchHistoricalCandles } from "@/lib/market";
+import { getAssetProfile, QualityTier } from "@/lib/portfolio/fundamentals";
+import {
+  BarOpportunityEvaluation,
+  evaluateStrategyAtBar,
+  precomputeOpportunityContext,
+} from "@/lib/portfolio/opportunities";
 import { RadarSignal } from "@/lib/radar/evaluator";
 import { Candle, MarketType } from "@/lib/types";
 import {
@@ -9,14 +16,18 @@ import {
   computeCurrentEquityAndRecordSnapshot,
   ensurePresetPortfolios,
   openPaperPosition,
+  partialClosePaperPosition,
   syncAllPortfolios,
 } from "./portfolio";
 import {
+  DEFAULT_GLOBAL_UNIVERSE,
   InvestorStrategyId,
   RiskProfile,
   getAnnualCycleProgress,
+  inferSymbolMarket,
   parseSymbolsJson,
 } from "./presets";
+import { fetchLivePricesWithVenue } from "./prices";
 
 export { getAnnualCycleProgress };
 
@@ -657,4 +668,692 @@ export async function runAutonomousPortfoliosEngine(
   }
 
   return { totalOpened, totalClosed, openedSymbols };
+}
+
+// =============================================================================
+// Institutional Low-Turnover Buy & Hold Live Engine (2026 ongoing & 2027+ live)
+// =============================================================================
+
+export interface InstitutionalAssetEvalInput {
+  symbol: string;
+  market: MarketType;
+  qualityTier: QualityTier;
+  idealDipMinPct: number;
+  currentPrice: number;
+  liveVenue: string;
+  rsi14: number;
+  evaluation: BarOpportunityEvaluation;
+}
+
+export interface InstitutionalOpenPositionView {
+  id: string;
+  symbol: string;
+  avgEntryPrice: number;
+  currentPrice: number;
+  allocatedUsd: number;
+  unrealizedPnlUsd: number;
+  openedAtMs: number;
+  lastBuyAtMs: number;
+  lastTrimAtMs?: number;
+}
+
+export interface InstitutionalPlannedClose {
+  positionId: string;
+  symbol: string;
+  exitPrice: number;
+  sellPct: number; // 20 for rare overweight trim, 100 for quarterly rotation
+  reason: "PARTIAL_TRIM" | "ROTATION";
+  detail: string;
+}
+
+export interface InstitutionalPlannedOpen {
+  symbol: string;
+  market: MarketType;
+  entryPrice: number;
+  liveVenue: string;
+  allocatedUsd: number;
+  minCashFloorPct: number;
+  compounderScore: number;
+  reason: string;
+  kind: "REAL_DIP" | "CORE_BUILD" | "QUARTERLY_ROTATION";
+}
+
+export interface InstitutionalLivePlan {
+  closes: InstitutionalPlannedClose[];
+  opens: InstitutionalPlannedOpen[];
+  summary: string;
+}
+
+/**
+ * Pure low-turnover institutional Buy & Hold decision planner for live execution.
+ * Mirrors `simulatePortfolioOpportunities` without fixed TP, -20% panic exits, or 20-day churn.
+ */
+export function decideInstitutionalLiveActions(input: {
+  symbolsCount: number;
+  cashUsd: number;
+  equityUsd: number;
+  peakEquityUsd: number;
+  minCashReservePct: number;
+  openPositions: InstitutionalOpenPositionView[];
+  evals: InstitutionalAssetEvalInput[];
+  lastCoreBuyAtMs?: number;
+  lastRotationAtMs?: number;
+  cycleStartedAtMs?: number;
+  nowMs?: number;
+}): InstitutionalLivePlan {
+  const {
+    symbolsCount,
+    cashUsd,
+    equityUsd,
+    peakEquityUsd,
+    minCashReservePct,
+    openPositions,
+    evals,
+    lastCoreBuyAtMs = 0,
+    lastRotationAtMs = 0,
+    cycleStartedAtMs = 0,
+  } = input;
+  const nowMs = input.nowMs ?? Date.now();
+  const DAY_MS = 86_400_000;
+
+  const closes: InstitutionalPlannedClose[] = [];
+  const opens: InstitutionalPlannedOpen[] = [];
+
+  if (evals.length === 0 || equityUsd <= 0) {
+    return {
+      closes,
+      opens,
+      summary: "HOLD: Sin datos de mercado suficientes en este ciclo.",
+    };
+  }
+
+  const totalAssets = Math.max(symbolsCount, evals.length);
+  const coreHoldingsCount =
+    totalAssets <= 6
+      ? totalAssets
+      : Math.min(totalAssets, Math.max(6, Math.ceil(totalAssets * 0.65)));
+
+  const tacticalReservePct = Math.max(12, Math.min(30, minCashReservePct || 18));
+  const coreTargetPct = 100 - tacticalReservePct;
+  const maxSingleCoreWeightPct =
+    totalAssets === 1
+      ? coreTargetPct
+      : totalAssets <= 3
+        ? Math.min(50, coreTargetPct / totalAssets + 14)
+        : Math.min(34, coreTargetPct / coreHoldingsCount + 8);
+  const hardSingleMaxPct = totalAssets === 1 ? 97 : totalAssets <= 3 ? 65 : 42;
+
+  const reserveFloorUsd = equityUsd * (tacticalReservePct / 100);
+  const emergencyFloorUsd = equityUsd * 0.03;
+  const portfolioDdPct =
+    peakEquityUsd > 0 ? ((peakEquityUsd - equityUsd) / peakEquityUsd) * 100 : 0;
+
+  const openBySym = new Map(openPositions.map((p) => [p.symbol.toUpperCase(), p]));
+  const evalBySym = new Map(evals.map((e) => [e.symbol.toUpperCase(), e]));
+  const markVal = (p: InstitutionalOpenPositionView) =>
+    Math.max(0, p.allocatedUsd + p.unrealizedPnlUsd);
+
+  const soldSymbols = new Set<string>();
+  let simulatedCash = cashUsd;
+
+  // 1) RARE OVERWEIGHT TRIM (20%) — only in diversified portfolios (>=4 assets), weight >=42% & RSI >=80
+  if (totalAssets >= 4) {
+    for (const pos of openPositions) {
+      const evInput = evalBySym.get(pos.symbol.toUpperCase());
+      if (!evInput) continue;
+      const holdingDays = (nowMs - pos.openedAtMs) / DAY_MS;
+      const sinceTrimDays = pos.lastTrimAtMs ? (nowMs - pos.lastTrimAtMs) / DAY_MS : 999;
+      const posWeightPct = (markVal(pos) / equityUsd) * 100;
+
+      if (
+        holdingDays >= 60 &&
+        sinceTrimDays >= 63 &&
+        posWeightPct >= 42 &&
+        evInput.rsi14 >= 80
+      ) {
+        const trimValue = markVal(pos) * 0.2;
+        closes.push({
+          positionId: pos.id,
+          symbol: pos.symbol,
+          exitPrice: evInput.currentPrice,
+          sellPct: 20,
+          reason: "PARTIAL_TRIM",
+          detail: `Recorte de sobrepeso 20% (${posWeightPct.toFixed(0)}% de la cartera, RSI ${evInput.rsi14.toFixed(0)}).`,
+        });
+        simulatedCash += trimValue;
+      }
+    }
+  }
+
+  // 2) QUARTERLY REVIEW — max 1 rotation per quarter (first 7 days of Jan/Apr/Jul/Oct, >=63d cooldown)
+  const nowDate = new Date(nowMs);
+  const monthUtc = nowDate.getUTCMonth(); // 0=Jan, 3=Apr, 6=Jul, 9=Oct
+  const dayOfMonthUtc = nowDate.getUTCDate();
+  const isQuarterWindow =
+    [0, 3, 6, 9].includes(monthUtc) && dayOfMonthUtc <= 7;
+  const daysSinceRotation = lastRotationAtMs ? (nowMs - lastRotationAtMs) / DAY_MS : 999;
+  const daysSinceCycleStart = cycleStartedAtMs ? (nowMs - cycleStartedAtMs) / DAY_MS : 999;
+
+  if (
+    isQuarterWindow &&
+    daysSinceRotation >= 63 &&
+    daysSinceCycleStart >= 63 &&
+    openPositions.length >= 2 &&
+    evals.length >= 4
+  ) {
+    const sortedScores = evals
+      .map((e) => e.evaluation.compounderScore)
+      .sort((a, b) => a - b);
+    const q25Index = Math.max(0, Math.floor(sortedScores.length * 0.25));
+    const bottomQuartileCutoff = sortedScores[q25Index];
+
+    const victims = openPositions
+      .filter((pos) => {
+        const e = evalBySym.get(pos.symbol.toUpperCase());
+        if (!e) return false;
+        const ageDays = (nowMs - pos.openedAtMs) / DAY_MS;
+        return (
+          ageDays >= 90 &&
+          !e.evaluation.aboveEma200 &&
+          e.evaluation.ret126dPct < 0 &&
+          e.evaluation.compounderScore <= bottomQuartileCutoff
+        );
+      })
+      .sort(
+        (a, b) =>
+          (evalBySym.get(a.symbol.toUpperCase())?.evaluation.compounderScore ?? 0) -
+          (evalBySym.get(b.symbol.toUpperCase())?.evaluation.compounderScore ?? 0),
+      );
+
+    if (victims.length > 0) {
+      const victim = victims[0];
+      const victimScore =
+        evalBySym.get(victim.symbol.toUpperCase())?.evaluation.compounderScore ?? 0;
+
+      const replacements = evals
+        .filter((e) => {
+          if (e.symbol.toUpperCase() === victim.symbol.toUpperCase()) return false;
+          if (openBySym.has(e.symbol.toUpperCase())) return false;
+          if (e.qualityTier === "B") return false;
+          return (
+            e.evaluation.aboveEma200 &&
+            e.evaluation.ret126dPct > 0 &&
+            e.rsi14 <= 65 &&
+            e.evaluation.compounderScore >= victimScore + 20
+          );
+        })
+        .sort((a, b) => b.evaluation.compounderScore - a.evaluation.compounderScore);
+
+      if (replacements.length > 0) {
+        const winner = replacements[0];
+        const vPx =
+          evalBySym.get(victim.symbol.toUpperCase())?.currentPrice ?? victim.currentPrice;
+        closes.push({
+          positionId: victim.id,
+          symbol: victim.symbol,
+          exitPrice: vPx,
+          sellPct: 100,
+          reason: "ROTATION",
+          detail: `Rotación trimestral: ${winner.symbol} (${winner.evaluation.compounderScore} pts) supera a ${victim.symbol} (${victimScore} pts) por +${winner.evaluation.compounderScore - victimScore} pts.`,
+        });
+        soldSymbols.add(victim.symbol.toUpperCase());
+        const freedUsd = markVal(victim);
+        simulatedCash += freedUsd;
+        const swapUsd = Math.round(
+          Math.min(
+            Math.max(0, simulatedCash - emergencyFloorUsd),
+            equityUsd * (maxSingleCoreWeightPct / 100),
+          ) * 100,
+        ) / 100;
+
+        if (swapUsd >= 80) {
+          opens.push({
+            symbol: winner.symbol,
+            market: winner.market,
+            entryPrice: winner.currentPrice,
+            liveVenue: winner.liveVenue,
+            allocatedUsd: swapUsd,
+            minCashFloorPct: 3,
+            compounderScore: winner.evaluation.compounderScore,
+            reason: `Rotación trimestral (+${winner.evaluation.compounderScore - victimScore} pts vs ${victim.symbol})`,
+            kind: "QUARTERLY_ROTATION",
+          });
+          simulatedCash -= swapUsd;
+        }
+      }
+    }
+  }
+
+  // 3A) REAL DIP DEPLOYMENT: unlock tactical reserve down to 3% ONLY on genuine market dips or >=10% DD
+  if (opens.length === 0) {
+    const dipCandidates = evals
+      .filter((e) => {
+        if (soldSymbols.has(e.symbol.toUpperCase())) return false;
+        if (e.qualityTier === "B") return false;
+        const triggeredDip =
+          e.evaluation.isRealMarketDip ||
+          (portfolioDdPct >= 10 &&
+            (e.rsi14 <= 48 ||
+              e.evaluation.drawdownFrom52wHighPct >= e.idealDipMinPct * 0.75));
+        if (!triggeredDip) return false;
+
+        const existing = openBySym.get(e.symbol.toUpperCase());
+        if (existing) {
+          const daysSinceLastBuy = (nowMs - existing.lastBuyAtMs) / DAY_MS;
+          const weightPct = (markVal(existing) / equityUsd) * 100;
+          return (
+            daysSinceLastBuy >= 15 &&
+            weightPct < hardSingleMaxPct &&
+            e.currentPrice <= existing.avgEntryPrice * 0.98
+          );
+        }
+        return openPositions.length < Math.min(totalAssets, coreHoldingsCount + 2);
+      })
+      .sort((a, b) => {
+        if (b.evaluation.pillars.entryPriceScore !== a.evaluation.pillars.entryPriceScore) {
+          return b.evaluation.pillars.entryPriceScore - a.evaluation.pillars.entryPriceScore;
+        }
+        return b.evaluation.compounderScore - a.evaluation.compounderScore;
+      });
+
+    if (dipCandidates.length > 0 && simulatedCash > emergencyFloorUsd + 80) {
+      const top = dipCandidates[0];
+      const existing = openBySym.get(top.symbol.toUpperCase());
+      const curWeightUsd = existing ? markVal(existing) : 0;
+      const roomUsd = Math.max(0, equityUsd * (hardSingleMaxPct / 100) - curWeightUsd);
+      const tranchePct =
+        totalAssets === 1 ? 30 : Math.min(18, Math.max(8, tacticalReservePct * 0.6));
+      const allocUsd =
+        Math.round(
+          Math.min(
+            simulatedCash - emergencyFloorUsd,
+            roomUsd,
+            equityUsd * (tranchePct / 100),
+          ) * 100,
+        ) / 100;
+
+      if (allocUsd >= 80) {
+        opens.push({
+          symbol: top.symbol,
+          market: top.market,
+          entryPrice: top.currentPrice,
+          liveVenue: top.liveVenue,
+          allocatedUsd: allocUsd,
+          minCashFloorPct: 3,
+          compounderScore: top.evaluation.compounderScore,
+          reason: existing
+            ? `Acumulación en caída real (-${top.evaluation.drawdownFrom52wHighPct.toFixed(0)}% máx. 52s)`
+            : `Compra en caída real (-${top.evaluation.drawdownFrom52wHighPct.toFixed(0)}% máx. 52s)`,
+          kind: "REAL_DIP",
+        });
+      }
+    }
+  }
+
+  // 3B) CALM CORE BUILD: fill top `coreHoldingsCount` leaders up to Core budget (~70%-88%), >=2d spacing
+  const daysSinceCoreBuy = lastCoreBuyAtMs ? (nowMs - lastCoreBuyAtMs) / DAY_MS : 999;
+  if (
+    opens.length === 0 &&
+    simulatedCash > reserveFloorUsd + 80 &&
+    daysSinceCoreBuy >= 2
+  ) {
+    const rankedPool = evals
+      .slice()
+      .sort((a, b) => b.evaluation.compounderScore - a.evaluation.compounderScore);
+
+    let coreLeaders = rankedPool
+      .filter((e) => e.evaluation.isCoreEligible && !soldSymbols.has(e.symbol.toUpperCase()))
+      .slice(0, coreHoldingsCount);
+
+    if (coreLeaders.length === 0 && openPositions.length === 0) {
+      coreLeaders = rankedPool
+        .filter((e) => e.rsi14 <= 68 && !soldSymbols.has(e.symbol.toUpperCase()))
+        .slice(0, coreHoldingsCount);
+    }
+
+    if (coreLeaders.length > 0) {
+      const weights = coreLeaders.map((e) => {
+        const qFactor = e.qualityTier === "A+" ? 1.2 : e.qualityTier === "A" ? 1.0 : 0.75;
+        const volFactor = 1 / Math.sqrt(Math.max(8, e.evaluation.annualizedVolPct));
+        return qFactor * volFactor;
+      });
+      const weightSum = weights.reduce((a, b) => a + b, 0) || 1;
+
+      let bestTarget: { evInput: InstitutionalAssetEvalInput; deficitUsd: number } | null = null;
+      for (let k = 0; k < coreLeaders.length; k++) {
+        const evInput = coreLeaders[k];
+        const rawSharePct = (weights[k] / weightSum) * coreTargetPct;
+        const cappedSharePct = Math.min(maxSingleCoreWeightPct, rawSharePct);
+        const targetUsd = equityUsd * (cappedSharePct / 100);
+        const existing = openBySym.get(evInput.symbol.toUpperCase());
+        const heldUsd = existing ? markVal(existing) : 0;
+        const deficitUsd = targetUsd - heldUsd;
+
+        const daysSinceLastBuy = existing ? (nowMs - existing.lastBuyAtMs) / DAY_MS : 999;
+        if (existing && daysSinceLastBuy < 10) continue;
+        if (deficitUsd < equityUsd * 0.03) continue;
+
+        if (!bestTarget || deficitUsd > bestTarget.deficitUsd) {
+          bestTarget = { evInput, deficitUsd };
+        }
+      }
+
+      if (bestTarget) {
+        const maxStepPct = totalAssets === 1 ? 28 : Math.max(12, maxSingleCoreWeightPct);
+        const allocUsd =
+          Math.round(
+            Math.min(
+              simulatedCash - reserveFloorUsd,
+              bestTarget.deficitUsd,
+              equityUsd * (maxStepPct / 100),
+            ) * 100,
+          ) / 100;
+
+        if (allocUsd >= 80) {
+          const existing = openBySym.get(bestTarget.evInput.symbol.toUpperCase());
+          opens.push({
+            symbol: bestTarget.evInput.symbol,
+            market: bestTarget.evInput.market,
+            entryPrice: bestTarget.evInput.currentPrice,
+            liveVenue: bestTarget.evInput.liveVenue,
+            allocatedUsd: allocUsd,
+            minCashFloorPct: tacticalReservePct,
+            compounderScore: bestTarget.evInput.evaluation.compounderScore,
+            reason: existing
+              ? `Completando Core (${bestTarget.evInput.qualityTier} · Score ${bestTarget.evInput.evaluation.compounderScore})`
+              : `Core ${bestTarget.evInput.qualityTier} · Study ${bestTarget.evInput.evaluation.compounderScore}/100`,
+            kind: "CORE_BUILD",
+          });
+        }
+      }
+    }
+  }
+
+  const parts: string[] = [];
+  if (closes.length > 0) {
+    parts.push(
+      closes
+        .map((c) => (c.sellPct < 100 ? `Recortó 20% ${c.symbol}` : `Rotó ${c.symbol}`))
+        .join(", "),
+    );
+  }
+  if (opens.length > 0) {
+    parts.push(`Compró ${opens.map((o) => o.symbol).join(", ")}`);
+  }
+
+  const cashPct = equityUsd > 0 ? Math.round((cashUsd / equityUsd) * 100) : 100;
+  const summary =
+    parts.length > 0
+      ? `${parts.join(" · ")} (Buy & Hold institucional).`
+      : `HOLD: Núcleo compuesto (${openPositions.length} activas) · Liquidez ${cashPct}% protegida para caídas reales.`;
+
+  return { closes, opens, summary };
+}
+
+/**
+ * Runs the low-turnover institutional Buy & Hold engine across all enabled portfolios
+ * (or a single portfolio). Shared by `/api/portfolios/rebalance` and `/api/cron/tick?scan=1`.
+ */
+export async function runInstitutionalLiveEngine(targetAccountId?: string): Promise<{
+  totalOpened: number;
+  totalClosed: number;
+  openedSymbols: string[];
+  scannedSymbols: number;
+  elapsedMs: number;
+}> {
+  const startedAt = Date.now();
+  await ensurePresetPortfolios();
+  await syncAllPortfolios({ syncPrices: true });
+
+  const accounts = await prisma.paperAccount.findMany({
+    where: targetAccountId ? { id: targetAccountId } : { autoFollowEnabled: true },
+    orderBy: [{ isPreset: "desc" }, { createdAt: "asc" }],
+  });
+
+  if (accounts.length === 0) {
+    return { totalOpened: 0, totalClosed: 0, openedSymbols: [], scannedSymbols: 0, elapsedMs: Date.now() - startedAt };
+  }
+
+  const symbolSet = new Set<string>();
+  for (const acc of accounts) {
+    const syms = parseSymbolsJson(acc.symbolsJson);
+    const effective = syms.length > 0 ? syms.slice(0, 15) : DEFAULT_GLOBAL_UNIVERSE;
+    for (const s of effective) symbolSet.add(s.trim().toUpperCase());
+  }
+
+  const allSymbols = Array.from(symbolSet);
+  const fromDate = new Date(Date.now() - 420 * 86_400_000).toISOString().slice(0, 10);
+  const toDate = new Date().toISOString().slice(0, 10);
+
+  const liveQuotes = await fetchLivePricesWithVenue(
+    allSymbols.map((symbol) => ({ symbol, market: inferSymbolMarket(symbol) })),
+  ).catch(() => ({} as Record<string, { price: number; venue: string }>));
+
+  const dataMap = new Map<
+    string,
+    {
+      symbol: string;
+      market: MarketType;
+      candles: Candle[];
+      ctx: ReturnType<typeof precomputeOpportunityContext>;
+    }
+  >();
+
+  const BATCH_SIZE = 8;
+  for (let i = 0; i < allSymbols.length; i += BATCH_SIZE) {
+    const batch = allSymbols.slice(i, i + BATCH_SIZE);
+    const settled = await Promise.all(
+      batch.map(async (sym) => {
+        const market = inferSymbolMarket(sym);
+        try {
+          const hist = await fetchHistoricalCandles({
+            symbol: sym,
+            market,
+            timeframe: "1d",
+            fromDate,
+            toDate,
+            warmupBars: 220,
+          });
+          if (hist.candles.length < 60) return null;
+          return {
+            symbol: sym,
+            market,
+            candles: hist.candles,
+            ctx: precomputeOpportunityContext(hist.candles),
+          };
+        } catch {
+          return null;
+        }
+      }),
+    );
+    for (const item of settled) {
+      if (item) dataMap.set(item.symbol, item);
+    }
+  }
+
+  let totalOpened = 0;
+  let totalClosed = 0;
+  const openedSymbols: string[] = [];
+
+  // Sequential per-account loop (Postgres connection_limit=1 safe)
+  for (const acc of accounts) {
+    try {
+      await checkAndRolloverPortfolioYear(acc.id, liveQuotes);
+
+      const openRows = await prisma.paperPosition.findMany({
+        where: { accountId: acc.id, status: "OPEN" },
+      });
+      const lastSnapPeak = await prisma.paperEquitySnapshot.aggregate({
+        where: { accountId: acc.id },
+        _max: { equityUsd: true },
+      });
+      const lastBuyLog = await prisma.portfolioDecisionLog.findFirst({
+        where: { accountId: acc.id, action: "BUY" },
+        orderBy: { createdAt: "desc" },
+      });
+      const lastRotateLog = await prisma.portfolioDecisionLog.findFirst({
+        where: { accountId: acc.id, action: "ROTATE" },
+        orderBy: { createdAt: "desc" },
+      });
+
+      let invested = 0;
+      for (const p of openRows) {
+        invested += Math.max(0, p.allocatedUsd + p.unrealizedPnlUsd);
+      }
+      const equityUsd = acc.cashBalance + invested;
+      const peakEquityUsd = Math.max(
+        acc.initialBalance,
+        equityUsd,
+        lastSnapPeak._max.equityUsd ?? equityUsd,
+      );
+
+      const syms = parseSymbolsJson(acc.symbolsJson);
+      const effective = syms.length > 0 ? syms.slice(0, 15) : DEFAULT_GLOBAL_UNIVERSE;
+
+      const evals: InstitutionalAssetEvalInput[] = [];
+      for (const symRaw of effective) {
+        const sym = symRaw.trim().toUpperCase();
+        const d = dataMap.get(sym);
+        if (!d || d.candles.length < 60) continue;
+        const idx = d.candles.length - 1;
+        const quote = liveQuotes[sym];
+        const livePrice = quote?.price && quote.price > 0 ? quote.price : d.candles[idx].close;
+        const profile = getAssetProfile(sym, d.market);
+        const evaluation = evaluateStrategyAtBar(
+          idx,
+          d.candles,
+          d.ctx,
+          profile.assetClass,
+          (acc.investorStrategy as InvestorStrategyId) || "BALANCED_QUANT",
+          livePrice,
+          sym,
+        );
+        evals.push({
+          symbol: sym,
+          market: d.market,
+          qualityTier: profile.qualityTier,
+          idealDipMinPct: profile.idealDipMinPct,
+          currentPrice: livePrice,
+          liveVenue:
+            quote?.venue ?? (d.market === "CRYPTO" ? "BINANCE_24_7" : "YAHOO_MARKET"),
+          rsi14: d.ctx.rsi14[idx] ?? 50,
+          evaluation,
+        });
+      }
+
+      const plan = decideInstitutionalLiveActions({
+        symbolsCount: effective.length,
+        cashUsd: acc.cashBalance,
+        equityUsd,
+        peakEquityUsd,
+        minCashReservePct: acc.minCashReservePct ?? 20,
+        openPositions: openRows.map((p) => ({
+          id: p.id,
+          symbol: p.symbol,
+          avgEntryPrice: p.entryPrice,
+          currentPrice: p.currentPrice,
+          allocatedUsd: p.allocatedUsd,
+          unrealizedPnlUsd: p.unrealizedPnlUsd,
+          openedAtMs: p.openedAt.getTime(),
+          lastBuyAtMs: p.updatedAt.getTime(),
+        })),
+        evals,
+        lastCoreBuyAtMs: lastBuyLog?.createdAt.getTime() ?? 0,
+        lastRotationAtMs: lastRotateLog?.createdAt.getTime() ?? 0,
+        cycleStartedAtMs: acc.cycleStartedAt.getTime(),
+      });
+
+      const dateKey = new Date().toISOString().slice(0, 10);
+      const executedCloses: InstitutionalPlannedClose[] = [];
+      for (const c of plan.closes) {
+        try {
+          if (c.sellPct < 100) {
+            await partialClosePaperPosition(c.positionId, c.exitPrice, c.sellPct, c.reason);
+          } else {
+            await closePaperPosition(c.positionId, c.exitPrice, c.reason);
+          }
+          executedCloses.push(c);
+          totalClosed++;
+        } catch {
+          // ignore concurrent close
+        }
+      }
+
+      const executedOpens: InstitutionalPlannedOpen[] = [];
+      for (const o of plan.opens) {
+        try {
+          await openPaperPosition(
+            {
+              signalKey: `inst:${o.kind}:${o.symbol}:${dateKey}`,
+              symbol: o.symbol,
+              market: o.market,
+              timeframe: "1d",
+              patternId: "institutional_buy_hold",
+              patternName: o.reason,
+              side: "LONG",
+              entryPrice: o.entryPrice,
+              stopLoss: 0,
+              takeProfit: 0,
+              leverage: 1,
+              signalScore: o.compounderScore,
+              priceVenue: o.liveVenue,
+              enforceCashReserve: true,
+              customAllocatedUsd: o.allocatedUsd,
+              minCashFloorPctOverride: o.minCashFloorPct,
+            },
+            acc.id,
+          );
+          executedOpens.push(o);
+          totalOpened++;
+          openedSymbols.push(o.symbol);
+        } catch {
+          // skip duplicate / cash reserve limit gracefully
+        }
+      }
+
+      const updatedEq = await computeCurrentEquityAndRecordSnapshot(acc.id, false);
+      for (const c of executedCloses) {
+        await prisma.portfolioDecisionLog.create({
+          data: {
+            accountId: acc.id,
+            action: c.reason === "ROTATION" ? "ROTATE" : "SELL",
+            symbol: c.symbol,
+            side: "LONG",
+            reason: c.detail,
+            equityUsd: updatedEq,
+          },
+        });
+      }
+      for (const o of executedOpens) {
+        await prisma.portfolioDecisionLog.create({
+          data: {
+            accountId: acc.id,
+            action: "BUY",
+            symbol: o.symbol,
+            side: "LONG",
+            reason: o.reason,
+            equityUsd: updatedEq,
+          },
+        });
+      }
+
+      await prisma.paperAccount.update({
+        where: { id: acc.id },
+        data: {
+          lastDecisionAt: new Date(),
+          lastDecisionSummary: plan.summary,
+        },
+      });
+    } catch (err) {
+      console.error(`[Institutional Engine] Error en cartera ${acc.id}:`, err);
+    }
+  }
+
+  return {
+    totalOpened,
+    totalClosed,
+    openedSymbols,
+    scannedSymbols: allSymbols.length,
+    elapsedMs: Date.now() - startedAt,
+  };
 }

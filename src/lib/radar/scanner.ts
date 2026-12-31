@@ -5,7 +5,6 @@ import { fetchHyperliquidXyzPrices } from "@/lib/market/perps";
 import {
   AssetRegimeSnapshot,
   computeAssetRegime,
-  runAutonomousPortfoliosEngine,
 } from "@/lib/paper/autonomous";
 import {
   RadarPatternSummary,
@@ -250,8 +249,6 @@ export async function executeRadarScan(params: RadarScanParams): Promise<RadarSc
     return b.profitFactor - a.profitFactor;
   });
 
-  const autoResult = await runAutonomousPortfoliosEngine(activeSignals, assetRegimes);
-
   return {
     activeSignals,
     topPatterns: topPatterns.slice(0, 80),
@@ -262,7 +259,7 @@ export async function executeRadarScan(params: RadarScanParams): Promise<RadarSc
     elapsedMs: Date.now() - startedAt,
     scannedAt: new Date().toISOString(),
     warnings: warnings.slice(0, 6),
-    autoOpenedCount: autoResult.totalOpened,
-    autoOpenedSymbols: autoResult.openedSymbols.slice(0, 12),
+    autoOpenedCount: 0,
+    autoOpenedSymbols: [],
   };
 }

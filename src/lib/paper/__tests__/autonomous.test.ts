@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   AssetRegimeSnapshot,
+  InstitutionalAssetEvalInput,
   computeAssetRegime,
+  decideInstitutionalLiveActions,
   decidePortfolioActions,
   getAnnualCycleProgress,
 } from "@/lib/paper/autonomous";
@@ -258,5 +260,181 @@ describe("Liquidity-Preserving Opportunity Decision Engine", () => {
       true,
     );
     expect(plan.opens.some((o) => o.symbol === "PLTR")).toBe(true);
+  });
+});
+
+function makeInstEval(
+  symbol: string,
+  overrides: Partial<InstitutionalAssetEvalInput> & {
+    compounderScore?: number;
+    isRealMarketDip?: boolean;
+    isCoreEligible?: boolean;
+    aboveEma200?: boolean;
+    ret126dPct?: number;
+    entryPriceScore?: number;
+    drawdownFrom52wHighPct?: number;
+    annualizedVolPct?: number;
+  } = {},
+): InstitutionalAssetEvalInput {
+  return {
+    symbol,
+    market: "USA",
+    qualityTier: overrides.qualityTier ?? "A+",
+    idealDipMinPct: overrides.idealDipMinPct ?? 10,
+    currentPrice: overrides.currentPrice ?? 200,
+    liveVenue: "YAHOO_MARKET",
+    rsi14: overrides.rsi14 ?? 52,
+    evaluation: {
+      status: "WAITING_PULLBACK",
+      score: overrides.compounderScore ?? 78,
+      shouldBuy: false,
+      shouldSell: false,
+      sellReason: null,
+      isHighConvictionDip: overrides.isRealMarketDip ?? false,
+      isStarterBuyable: true,
+      isExtremeEuphoria: false,
+      isStructuralBreakdown: false,
+      targetBuyPrice: 190,
+      targetBuyLow: 185,
+      targetBuyHigh: 195,
+      distanceToTargetPct: -5,
+      stopLossPrice: 170,
+      targetSellPrice: 240,
+      riskRewardRatio: 2,
+      supports: [185],
+      resistances: [230],
+      high52w: 220,
+      low52w: 150,
+      drawdownFrom52wHighPct: overrides.drawdownFrom52wHighPct ?? 9,
+      ret60dPct: 8,
+      ret126dPct: overrides.ret126dPct ?? 16,
+      ret252dPct: 28,
+      annualizedVolPct: overrides.annualizedVolPct ?? 24,
+      pillars: {
+        qualityScore: 88,
+        momentumScore: 80,
+        entryPriceScore: overrides.entryPriceScore ?? 68,
+        consistencyScore: 76,
+      },
+      compounderScore: overrides.compounderScore ?? 78,
+      isRealMarketDip: overrides.isRealMarketDip ?? false,
+      isCoreEligible: overrides.isCoreEligible ?? true,
+      aboveEma200: overrides.aboveEma200 ?? true,
+      atrPct: 2.1,
+      strategyVerdicts: [],
+      primaryLabel: "Buffett",
+      anchorLabel: "EMA 50",
+    },
+  };
+}
+
+describe("Institutional Low-Turnover Buy & Hold Live Engine", () => {
+  it("builds Core gradually from $10,000 in 2027 without dumping 100% cash on day 1", () => {
+    const plan = decideInstitutionalLiveActions({
+      symbolsCount: 4,
+      cashUsd: 10000,
+      equityUsd: 10000,
+      peakEquityUsd: 10000,
+      minCashReservePct: 20,
+      openPositions: [],
+      evals: [
+        makeInstEval("MSFT", { compounderScore: 84 }),
+        makeInstEval("AAPL", { compounderScore: 80 }),
+        makeInstEval("GOOGL", { compounderScore: 76 }),
+        makeInstEval("AMZN", { compounderScore: 74 }),
+      ],
+      nowMs: Date.UTC(2027, 0, 4, 15, 0, 0),
+    });
+
+    expect(plan.closes).toHaveLength(0);
+    expect(plan.opens).toHaveLength(1);
+    expect(plan.opens[0].kind).toBe("CORE_BUILD");
+    expect(plan.opens[0].allocatedUsd).toBeLessThan(3500);
+    expect(plan.opens[0].allocatedUsd).toBeGreaterThan(1000);
+  });
+
+  it("protects tactical cash reserve against noise and deploys ONLY on real dips", () => {
+    const noisePlan = decideInstitutionalLiveActions({
+      symbolsCount: 4,
+      cashUsd: 1900, // Below 20% tactical reserve ($2000)
+      equityUsd: 10000,
+      peakEquityUsd: 10000,
+      minCashReservePct: 20,
+      openPositions: [
+        {
+          id: "p1",
+          symbol: "MSFT",
+          avgEntryPrice: 400,
+          currentPrice: 392,
+          allocatedUsd: 4000,
+          unrealizedPnlUsd: -80,
+          openedAtMs: Date.UTC(2027, 0, 10),
+          lastBuyAtMs: Date.UTC(2027, 0, 10),
+        },
+        {
+          id: "p2",
+          symbol: "AAPL",
+          avgEntryPrice: 220,
+          currentPrice: 218,
+          allocatedUsd: 4100,
+          unrealizedPnlUsd: -37,
+          openedAtMs: Date.UTC(2027, 0, 12),
+          lastBuyAtMs: Date.UTC(2027, 0, 12),
+        },
+      ],
+      evals: [
+        makeInstEval("MSFT", { isRealMarketDip: false, drawdownFrom52wHighPct: 3 }),
+        makeInstEval("AAPL", { isRealMarketDip: false, drawdownFrom52wHighPct: 2 }),
+        makeInstEval("GOOGL", { isRealMarketDip: false, drawdownFrom52wHighPct: 3 }),
+      ],
+      nowMs: Date.UTC(2027, 1, 15, 15, 0, 0),
+    });
+
+    expect(noisePlan.opens).toHaveLength(0);
+    expect(noisePlan.closes).toHaveLength(0);
+
+    // Now trigger a REAL market dip on GOOGL (A+) — reserve unlocks down to 3%
+    const dipPlan = decideInstitutionalLiveActions({
+      symbolsCount: 4,
+      cashUsd: 1900,
+      equityUsd: 10000,
+      peakEquityUsd: 11200,
+      minCashReservePct: 20,
+      openPositions: [
+        {
+          id: "p1",
+          symbol: "MSFT",
+          avgEntryPrice: 400,
+          currentPrice: 320, // -20% dip -> must NOT panic sell!
+          allocatedUsd: 4000,
+          unrealizedPnlUsd: -800,
+          openedAtMs: Date.UTC(2027, 0, 10),
+          lastBuyAtMs: Date.UTC(2027, 0, 10),
+        },
+      ],
+      evals: [
+        makeInstEval("MSFT", {
+          currentPrice: 320,
+          aboveEma200: false,
+          isRealMarketDip: true,
+          drawdownFrom52wHighPct: 20,
+          rsi14: 34,
+        }),
+        makeInstEval("GOOGL", {
+          currentPrice: 160,
+          isRealMarketDip: true,
+          drawdownFrom52wHighPct: 18,
+          entryPriceScore: 90,
+          rsi14: 35,
+        }),
+      ],
+      nowMs: Date.UTC(2027, 2, 20, 15, 0, 0),
+    });
+
+    expect(dipPlan.closes).toHaveLength(0); // Zero panic selling during -20% dip!
+    expect(dipPlan.opens).toHaveLength(1);
+    expect(dipPlan.opens[0].kind).toBe("REAL_DIP");
+    expect(dipPlan.opens[0].symbol).toBe("GOOGL");
+    expect(dipPlan.opens[0].minCashFloorPct).toBe(3);
   });
 });

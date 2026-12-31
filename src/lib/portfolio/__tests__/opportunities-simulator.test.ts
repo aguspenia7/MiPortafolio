@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifyAssetType } from "@/lib/paper/presets";
+import { classifyAssetType, getAnnualReplayYears } from "@/lib/paper/presets";
 import { analyzeAssetOpportunity } from "@/lib/portfolio/opportunities";
 import {
   simulateCalendarYears,
@@ -343,5 +343,58 @@ describe("Multi-year causal portfolio simulator", () => {
     expect(rep2025.simulation.equityCurve[0].cashPct).toBeGreaterThan(50);
     const minCashAfterDip = Math.min(...rep2025.simulation.equityCurve.map((p) => p.cashPct));
     expect(minCashAfterDip).toBeLessThan(12);
+  });
+
+  it("returns [2026, 2025, 2024] in both 2026 & 2027, and shifts forward in 2028", () => {
+    expect(getAnnualReplayYears(undefined, new Date(Date.UTC(2026, 11, 30)))).toEqual([
+      2026, 2025, 2024,
+    ]);
+    expect(getAnnualReplayYears(undefined, new Date(Date.UTC(2027, 0, 5)))).toEqual([
+      2026, 2025, 2024,
+    ]);
+    expect(getAnnualReplayYears(undefined, new Date(Date.UTC(2028, 0, 10)))).toEqual([
+      2027, 2026, 2025,
+    ]);
+  });
+
+  it("exposes finalOpenPositions & finalCashUsd matching equityCurve[last] with no 100% cash spike", () => {
+    const startSec = Math.floor(Date.UTC(2024, 0, 1) / 1000);
+    const msft = makeDailyCandles(1090, 350, 12, 0.25, startSec * 1000);
+    const aapl = makeDailyCandles(1090, 180, 7, 0.14, startSec * 1000);
+    const googl = makeDailyCandles(1090, 140, 6, 0.18, startSec * 1000);
+
+    const reports = simulateCalendarYears({
+      assets: [
+        { symbol: "MSFT", market: "USA", candles: msft },
+        { symbol: "AAPL", market: "USA", candles: aapl },
+        { symbol: "GOOGL", market: "USA", candles: googl },
+      ],
+      years: [2026, 2025, 2024],
+      initialCapital: 10000,
+      investorStrategy: "BALANCED_QUANT",
+      riskProfile: "MODERADO",
+      minCashReservePct: 20,
+      allocationPct: 18,
+      maxOpenPositions: 5,
+      feePct: 0.1,
+    });
+
+    expect(reports.map((r) => r.year)).toEqual([2026, 2025, 2024]);
+    const y2026 = reports[0].simulation;
+    const lastPt = y2026.equityCurve[y2026.equityCurve.length - 1];
+
+    expect(y2026.finalOpenPositions.length).toBeGreaterThan(0);
+    expect(lastPt.openPositions).toBe(y2026.finalOpenPositions.length);
+    // Final curve point must NOT artificially spike to 100% cash
+    expect(lastPt.cashPct).toBeLessThan(90);
+    expect(lastPt.cashUsd).toBeCloseTo(y2026.finalCashUsd, 2);
+
+    const reconstructedEquity =
+      y2026.finalCashUsd +
+      y2026.finalOpenPositions.reduce(
+        (acc, p) => acc + Math.max(0, p.allocatedUsd + p.unrealizedPnlUsd),
+        0,
+      );
+    expect(reconstructedEquity).toBeCloseTo(lastPt.strategyEquity, 1);
   });
 });

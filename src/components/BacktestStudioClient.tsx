@@ -99,11 +99,8 @@ export function BacktestStudioClient() {
         const json = (await res.json()) as PortfoliosLeaderboardResponse;
         setLeaderboard(json);
 
-        // Automatically backfill 2025 & 2024 genuine simulations once in background if missing
-        const anyMissing = json.portfolios.some(
-          (p) => !p.annualSnapshots || p.annualSnapshots.length < 2,
-        );
-        if (anyMissing && !backfillTriggeredRef.current) {
+        // Automatically backfill 2026 YTD, 2025 & 2024 simulations once in background if missing/stale
+        if (json.needsBackfill && !backfillTriggeredRef.current) {
           backfillTriggeredRef.current = true;
           setBackfillingAnnual(true);
           fetch("/api/portfolios/backfill-annual", { method: "POST" })
@@ -112,6 +109,15 @@ export function BacktestStudioClient() {
                 const bfJson = await bfRes.json();
                 if (bfJson.leaderboard) {
                   setLeaderboard(bfJson.leaderboard as PortfoliosLeaderboardResponse);
+                }
+                if (bfJson.hydratedCount > 0) {
+                  const pRes = await fetch(
+                    `/api/paper?accountId=${encodeURIComponent(selectedAccountId)}&sync=0`,
+                  );
+                  if (pRes.ok) {
+                    const pJson = (await pRes.json()) as PaperPortfolioState;
+                    setPortfolio(pJson);
+                  }
                 }
               }
             })

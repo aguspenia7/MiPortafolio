@@ -2,9 +2,13 @@ import { fetchHistoricalCandles } from "@/lib/market";
 import {
   DEFAULT_GLOBAL_UNIVERSE,
   InvestorStrategyId,
+  LIVE_START_YEAR,
   RiskProfile,
+  getAnnualReplayYears,
   inferSymbolMarket,
 } from "@/lib/paper/presets";
+
+export { LIVE_START_YEAR, getAnnualReplayYears };
 import { fetchLivePricesWithVenue } from "@/lib/paper/prices";
 import { MarketType } from "@/lib/types";
 import {
@@ -83,10 +87,11 @@ export async function runPortfolioStudyAndSimulation(
   rollingFromObj.setUTCFullYear(rollingFromObj.getUTCFullYear() - years);
   const rollingVisibleFromTime = Math.floor(rollingFromObj.getTime() / 1000);
 
-  // Ensure fetched window covers at least Jan 1 of (currentYear - 2) so BOTH previous calendar years
-  // (e.g. 2025 & 2024) are simulated cleanly with full 220-bar warmup and ZERO extra HTTP calls.
-  const [defaultPrev1, defaultPrev2] = getPreviousTwoCalendarYears();
-  const earliestYearStart = `${defaultPrev2}-01-01`;
+  // Ensure fetched window covers at least Jan 1 of the earliest replay year (e.g. 2024-01-01)
+  // so 2026, 2025 & 2024 are simulated cleanly with full 220-bar warmup and ZERO extra HTTP calls.
+  const defaultYears = getAnnualReplayYears();
+  const earliestYear = Math.min(...defaultYears);
+  const earliestYearStart = `${earliestYear}-01-01`;
   const rollingFromStr = rollingFromObj.toISOString().slice(0, 10);
   const fetchFromDate = rollingFromStr < earliestYearStart ? rollingFromStr : earliestYearStart;
 
@@ -185,19 +190,19 @@ export async function runPortfolioStudyAndSimulation(
     feePct: params.feePct ?? 0.1,
   });
 
-  // Determine the two completed previous calendar years from latest available market data
+  // Determine the 3 calendar years from latest available market data (e.g. [2026, 2025, 2024])
   let latestCandleSec = 0;
   for (const a of simAssets) {
     const last = a.candles[a.candles.length - 1]?.time ?? 0;
     if (last > latestCandleSec) latestCandleSec = last;
   }
-  const prevYears = latestCandleSec
-    ? getPreviousTwoCalendarYears(latestCandleSec)
-    : ([defaultPrev1, defaultPrev2] as [number, number]);
+  const targetYears = latestCandleSec
+    ? getAnnualReplayYears(latestCandleSec)
+    : defaultYears;
 
   const annualBacktests = simulateCalendarYears({
     assets: simAssets,
-    years: prevYears,
+    years: targetYears,
     initialCapital: params.initialCapital,
     investorStrategy: params.investorStrategy,
     riskProfile: params.riskProfile,
@@ -205,7 +210,9 @@ export async function runPortfolioStudyAndSimulation(
     allocationPct: params.allocationPct,
     maxOpenPositions: params.maxOpenPositions,
     feePct: params.feePct ?? 0.1,
-  }).filter((r) => r.simulation.tradingDays >= 20);
+  }).filter((r) =>
+    r.isYearToDate ? r.simulation.tradingDays >= 1 : r.simulation.tradingDays >= 20,
+  );
 
   const summaryCounts = {
     totalAssets: opportunities.length,
