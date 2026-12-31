@@ -563,7 +563,7 @@ export function BacktestStudioClient() {
       />
 
       {/* Right Main Workspace */}
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-w-0 flex-1 flex-col lg:pl-[236px]">
         {/* Ultra-clean 56px Top Bar (only mobile menu, search, and compact country/currency badge) */}
         <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)]/95 px-4 backdrop-blur-md lg:px-8">
           <div className="flex min-w-0 flex-1 items-center gap-3">

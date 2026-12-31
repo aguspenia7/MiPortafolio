@@ -111,7 +111,7 @@ export function AppSidebar({
       </div>
 
       {/* Navigation */}
-      <nav className="mt-5 flex-1 space-y-1 px-3">
+      <nav className="mt-5 flex-1 space-y-1 overflow-y-auto px-3">
         <SidebarItem
           active={view === "PORTFOLIOS"}
           icon={<LayoutGrid className="h-4 w-4" />}
@@ -222,8 +222,8 @@ export function AppSidebar({
 
   return (
     <>
-      {/* Desktop persistent left sidebar (always obsidian dark) */}
-      <aside className="sticky top-0 hidden h-screen w-[236px] shrink-0 border-r border-white/10 bg-[#0b0d10] text-zinc-100 lg:flex lg:flex-col">
+      {/* Desktop persistent left sidebar (always fixed and obsidian dark) */}
+      <aside className="fixed inset-y-0 left-0 z-40 hidden w-[236px] border-r border-white/10 bg-[#0b0d10] text-zinc-100 lg:flex lg:flex-col">
         {innerContent}
       </aside>
 

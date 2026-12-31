@@ -213,7 +213,7 @@ export function PortfoliosHubPanel({
           <section className="relative overflow-hidden rounded-2xl border border-black/10 bg-[#0b0d10] text-white shadow-[0_18px_40px_-18px_rgba(11,13,16,0.38)] dark:border-white/10">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src="/images/hero-argentina-wealth.jpg"
+              src="/images/hero-cordoba-wealth.jpg"
               alt=""
               aria-hidden="true"
               className="absolute inset-0 h-full w-full object-cover object-right opacity-70"
