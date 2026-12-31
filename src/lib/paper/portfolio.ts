@@ -19,7 +19,7 @@ import { fetchLivePricesWithVenue } from "./prices";
 export const DEFAULT_ACCOUNT_ID = "default";
 const SNAPSHOT_MIN_INTERVAL_MS = 5 * 60_000;
 /** Bump whenever the annual simulation engine changes so cached 2025/2024 snapshots auto-refresh */
-export const ANNUAL_MODEL_VERSION_DATE = new Date("2026-12-31T01:20:00.000Z");
+export const ANNUAL_MODEL_VERSION_DATE = new Date("2026-12-31T02:00:00.000Z");
 
 export type CloseReason =
   | "TP"

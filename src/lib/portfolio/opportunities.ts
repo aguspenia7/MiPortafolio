@@ -50,14 +50,26 @@ export interface HistoricalPatternHighlight {
   isActiveNow: boolean;
 }
 
+export interface OpportunityPillars {
+  qualityScore: number; // 0..100 — business moat + causal vol efficiency
+  momentumScore: number; // 0..100 — 6M (126d) + 12M (252d) + EMA 200 trend & slope
+  entryPriceScore: number; // 0..100 — real discount from 52w high + support + calm RSI
+  consistencyScore: number; // 0..100 — % of last 120 bars constructive/resilient
+}
+
 export interface AssetOpportunityAnalysis {
   symbol: string;
   companyName: string;
   sector: string;
   qualityTier: QualityTier;
+  investorRole: string;
+  growthDrivers: string[];
+  keyRisk: string;
   capabilitySummary: string;
   idealDipMinPct: number;
   idealDipMaxPct: number;
+  pillars: OpportunityPillars;
+  compounderScore: number;
   market: MarketType;
   assetClass: AssetClass;
   currentPrice: number;
@@ -154,8 +166,18 @@ export interface BarOpportunityEvaluation {
   low52w: number;
   drawdownFrom52wHighPct: number;
   ret60dPct: number;
+  ret126dPct: number;
   ret252dPct: number;
   annualizedVolPct: number;
+  /** Strictly causal 4-pillar institutional study */
+  pillars: OpportunityPillars;
+  compounderScore: number;
+  /** True only on genuine market/stock corrections suitable for deploying tactical cash reserve */
+  isRealMarketDip: boolean;
+  /** True when compounder quality & entry calm allow gradual Core allocation */
+  isCoreEligible: boolean;
+  /** True when price is strictly above EMA 200 (safe long-term trend) */
+  aboveEma200: boolean;
   atrPct: number;
   strategyVerdicts: ProStrategyVerdict[];
   primaryLabel: string;
@@ -613,10 +635,16 @@ export function evaluateStrategyAtBar(
     high52w > 0 ? Math.round(Math.max(0, ((high52w - price) / high52w) * 100) * 10) / 10 : 0;
 
   const prev60 = candles[Math.max(0, i - 60)].close;
+  const prev126 = candles[Math.max(0, i - 126)].close;
   const prev252 = candles[Math.max(0, i - 252)].close;
   const ret60dPct = prev60 > 0 ? Math.round(((price - prev60) / prev60) * 1000) / 10 : 0;
+  const ret126dPct = prev126 > 0 ? Math.round(((price - prev126) / prev126) * 1000) / 10 : 0;
   const ret252dPct = prev252 > 0 ? Math.round(((price - prev252) / prev252) * 1000) / 10 : 0;
   const annualizedVolPct = computeAnnualizedVolPct(candles, i, 60);
+  const aboveEma200 = ema200 === null || price >= ema200;
+  const ema200Prev20 = i >= 20 ? ctx.ema200[i - 20] : null;
+  const ema200Rising =
+    ema200 !== null && ema200Prev20 !== null ? ema200 >= ema200Prev20 * 0.998 : aboveEma200;
 
   const p10 = ctx.pivots10[i];
   const p5 = ctx.pivots5[i];
@@ -841,44 +869,132 @@ export function evaluateStrategyAtBar(
     ema50 < ema200 &&
     rsi < 44;
 
-  // Company-aware Buy & Hold dip conviction signals (strictly causal)
+  // Company-aware Buy & Hold institutional 4-pillar study (strictly causal <= i)
   const profile = symbol ? getAssetProfile(symbol) : null;
+  const qTier: QualityTier =
+    profile?.qualityTier ?? (assetClass === "ETF" || assetClass === "BOND" ? "A" : "B");
   const qBonus = profile?.qualityBonus ?? (assetClass === "ETF" || assetClass === "BOND" ? 7 : 4);
   const dipMin = profile?.idealDipMinPct ?? (assetClass === "BOND" ? 3 : assetClass === "CRYPTO" ? 15 : 9);
   const dipMax = profile?.idealDipMaxPct ?? (assetClass === "BOND" ? 10 : assetClass === "CRYPTO" ? 35 : 24);
 
+  // Pillar 1: Quality (moat tier + causal volatility efficiency)
+  const tierBase = qTier === "A+" ? 88 : qTier === "A" ? 74 : 58;
+  const volIdeal = assetClass === "BOND" ? 10 : assetClass === "CRYPTO" ? 55 : 32;
+  const volDiff = annualizedVolPct - volIdeal;
+  const volAdj = volDiff <= 0 ? Math.min(8, Math.abs(volDiff) * 0.35) : -Math.min(18, volDiff * 0.45);
+  const qualityScore = Math.round(clamp(tierBase + volAdj, 25, 98));
+
+  // Pillar 2: 6M + 12M Structural Momentum + EMA 200 trend & slope
+  let momentumScore = 50;
+  if (ret126dPct >= 20) momentumScore += 18;
+  else if (ret126dPct >= 8) momentumScore += 12;
+  else if (ret126dPct > 0) momentumScore += 6;
+  else if (ret126dPct < -12) momentumScore -= 18;
+  else if (ret126dPct < 0) momentumScore -= 8;
+
+  if (ret252dPct >= 30) momentumScore += 18;
+  else if (ret252dPct >= 12) momentumScore += 12;
+  else if (ret252dPct > 0) momentumScore += 6;
+  else if (ret252dPct < -10) momentumScore -= 16;
+  else if (ret252dPct < 0) momentumScore -= 7;
+
+  if (aboveEma200) momentumScore += 10;
+  else momentumScore -= 14;
+  if (ema200Rising) momentumScore += 6;
+  else momentumScore -= 6;
+  momentumScore = Math.round(clamp(momentumScore, 10, 98));
+
+  // Pillar 3: Entry Price (real dip vs ideal band, support/EMA proximity, calm RSI)
   const nearSupportOrEma200 =
     (supports[0] !== undefined && price <= supports[0] * 1.035) ||
-    (ema200 !== null && price >= ema200 * 0.86 && price <= ema200 * 1.045) ||
+    (ema200 !== null && price >= ema200 * 0.84 && price <= ema200 * 1.045) ||
     (ema50 !== null && price <= ema50 * 1.015);
 
   const inIdealDipBand =
     drawdownFrom52wHighPct >= dipMin && drawdownFrom52wHighPct <= dipMax + 14;
 
+  let entryPriceScore = 54;
+  if (inIdealDipBand) entryPriceScore += 24;
+  else if (drawdownFrom52wHighPct >= dipMin * 0.65 && drawdownFrom52wHighPct < dipMin) entryPriceScore += 10;
+  else if (drawdownFrom52wHighPct < 3) entryPriceScore -= 10;
+  else if (drawdownFrom52wHighPct > dipMax + 18) entryPriceScore -= 10;
+
+  if (nearSupportOrEma200) entryPriceScore += 12;
+  if (rsi >= 28 && rsi <= 44) entryPriceScore += 14;
+  else if (rsi > 44 && rsi <= 55) entryPriceScore += 8;
+  else if (rsi >= 72) entryPriceScore -= 22;
+  else if (rsi >= 66) entryPriceScore -= 10;
+  if (zScore <= -1.2) entryPriceScore += 8;
+  else if (zScore >= 2.0) entryPriceScore -= 14;
+  entryPriceScore = Math.round(clamp(entryPriceScore, 10, 98));
+
+  // Pillar 4: Consistency (% of last 120 bars constructive/resilient)
+  const consLookback = Math.min(120, i);
+  let resilientBars = 0;
+  for (let j = i - consLookback + 1; j <= i; j++) {
+    const e200j = ctx.ema200[j];
+    const e50j = ctx.ema50[j];
+    const cj = candles[j].close;
+    const isConstructive =
+      (e200j !== null && cj >= e200j * 0.96) ||
+      (e50j !== null && cj >= e50j * 0.985);
+    if (isConstructive) resilientBars++;
+  }
+  const consistencyScore = Math.round(
+    clamp(consLookback > 0 ? (resilientBars / consLookback) * 100 : 50, 10, 98),
+  );
+
+  const pillars: OpportunityPillars = {
+    qualityScore,
+    momentumScore,
+    entryPriceScore,
+    consistencyScore,
+  };
+
+  // Institutional blend prioritizing Quality + 6-12M Momentum + Entry Price + Consistency
+  const compounderScore = Math.round(
+    clamp(
+      qualityScore * 0.34 +
+        momentumScore * 0.28 +
+        entryPriceScore * 0.20 +
+        consistencyScore * 0.18,
+      10,
+      98,
+    ),
+  );
+
+  // Real market dip: ONLY fire on genuine corrections (never -2% daily noise)
+  const stabilizing = bar.close >= bar.open || zScore <= -1.35 || rsi <= 38;
+  const isRealMarketDip =
+    drawdownFrom52wHighPct >= dipMin &&
+    (rsi <= 44 || (nearSupportOrEma200 && rsi <= 50 && stabilizing));
+
   const isHighConvictionDip =
-    inIdealDipBand &&
-    nearSupportOrEma200 &&
-    (rsi <= 49 || zScore <= -0.8 || (bar.close > bar.open && rsi <= 54));
+    isRealMarketDip ||
+    (inIdealDipBand && nearSupportOrEma200 && (rsi <= 47 || zScore <= -1.0));
+
+  // Eligible for gradual Core allocation: quality compounder and not overbought
+  const isCoreEligible = compounderScore >= 58 && rsi <= 68;
 
   const isStarterBuyable =
-    rsi <= 64 &&
-    zScore <= 1.45 &&
-    (ema200 === null || price >= ema200 * 0.93 || assetClass === "BOND");
+    isCoreEligible && (ema200 === null || price >= ema200 * 0.90 || assetClass === "BOND");
 
-  const isExtremeEuphoria = rsi >= 78 && zScore >= 2.2;
+  const isExtremeEuphoria = rsi >= 80 && zScore >= 2.2;
   const isStructuralBreakdown =
     assetClass !== "BOND" &&
     ema200 !== null &&
     ema50 !== null &&
-    price < ema200 * 0.82 &&
+    price < ema200 * 0.80 &&
     ema50 < ema200 &&
-    ret60dPct < -18;
+    ret126dPct < -18;
 
-  // Boost primary score for genuine high-conviction dips in quality leaders (never chasing euphoria)
+  // Align opportunity score with the 4-pillar institutional study
   if (isHighConvictionDip) {
-    primaryScore = Math.round(clamp(Math.max(primaryScore, 72) + qBonus * 0.85, 72, 96));
+    primaryScore = Math.round(clamp(Math.max(compounderScore, primaryScore, 74) + qBonus * 0.5, 72, 97));
   } else if (isExtremeEuphoria) {
-    primaryScore = Math.round(clamp(primaryScore - 18, 10, 96));
+    primaryScore = Math.round(clamp(compounderScore - 18, 10, 96));
+  } else {
+    primaryScore = Math.round(clamp(compounderScore * 0.65 + primaryScore * 0.35, 10, 96));
   }
 
   let status: OpportunityStatus = "WAITING_PULLBACK";
@@ -888,8 +1004,8 @@ export function evaluateStrategyAtBar(
 
   if (isExtremeEuphoria) {
     status = "TAKE_PROFIT";
-    shouldSell = false; // Never force full exit of a winner — simulator uses partial trim (25%)
-    sellReason = `Euforia extrema (RSI ${rsi.toFixed(0)}, Z=${zScore.toFixed(1)}σ) — mantener posición core y solo evaluar toma parcial si pesa demasiado.`;
+    shouldSell = false; // Never force full exit of a winner — simulator uses rare partial trim (20%)
+    sellReason = `Euforia extrema (RSI ${rsi.toFixed(0)}, Z=${zScore.toFixed(1)}σ) — mantener posición core y solo evaluar toma parcial (20%) si supera 42% de la cartera.`;
   } else if (isHighConvictionDip) {
     status = "BUY_NOW";
     shouldBuy = true;
@@ -905,8 +1021,8 @@ export function evaluateStrategyAtBar(
     status = "NEAR_ZONE";
   } else if (isStructuralBreakdown) {
     status = "AVOID_DOWNTREND";
-    shouldSell = true;
-    sellReason = `Deterioro estructural severo bajo EMA 200 (60d ${ret60dPct.toFixed(1)}%).`;
+    shouldSell = false; // Evaluated only in quarterly low-turnover review
+    sellReason = `Debilidad prolongada bajo EMA 200 (6M ${ret126dPct.toFixed(1)}%). Evaluar rotación en revisión trimestral.`;
   } else if (severeDowntrend && qBonus < 8) {
     status = "AVOID_DOWNTREND";
   } else {
@@ -936,8 +1052,14 @@ export function evaluateStrategyAtBar(
     low52w: roundPrice(low52w),
     drawdownFrom52wHighPct,
     ret60dPct,
+    ret126dPct,
     ret252dPct,
     annualizedVolPct,
+    pillars,
+    compounderScore,
+    isRealMarketDip,
+    isCoreEligible,
+    aboveEma200,
     atrPct,
     strategyVerdicts,
     primaryLabel,
@@ -1075,7 +1197,7 @@ export function analyzeAssetOpportunity(params: {
     priceExplanation = `Hoy cotiza ${absDist}% arriba del nivel buscado (${ev.anchorLabel}: ${fmtPx(ev.targetBuyPrice)}). Guardamos caja para comprar más barato cuando el mercado ofrezca una corrección de ${profile.idealDipMinPct}%–${profile.idealDipMaxPct}%.`;
   }
 
-  const holdGuidance = `Enfoque Buy & Hold: sin venta automática por techo fijo. Solo vendemos o rotamos si surge una oportunidad claramente superior en otra empresa o euforia extrema (toma parcial del 25%).`;
+  const holdGuidance = `Buy & Hold institucional de baja rotación: mantenemos líderes de calidad (${profile.qualityTier}) mientras su tendencia estructural siga sana. Revisión trimestral (máx. 1 rotación si una empresa se debilita bajo EMA 200 y otra superior la supera por +20 pts).`;
 
   const sellPlan =
     ev.resistances[0] !== undefined
@@ -1093,9 +1215,14 @@ export function analyzeAssetOpportunity(params: {
     companyName: profile.companyName,
     sector: profile.sector,
     qualityTier: profile.qualityTier,
+    investorRole: profile.investorRole,
+    growthDrivers: profile.growthDrivers,
+    keyRisk: profile.keyRisk,
     capabilitySummary: profile.capabilitySummary,
     idealDipMinPct: profile.idealDipMinPct,
     idealDipMaxPct: profile.idealDipMaxPct,
+    pillars: ev.pillars,
+    compounderScore: ev.compounderScore,
     market,
     assetClass,
     currentPrice: roundPrice(currentPrice),

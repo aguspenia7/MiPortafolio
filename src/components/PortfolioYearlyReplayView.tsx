@@ -37,8 +37,8 @@ function fmtSignedPct(v: number): string {
 }
 
 const EXIT_REASON_LABEL: Record<string, string> = {
-  ROTATION: "Rotación a mejor oportunidad",
-  PARTIAL_TRIM: "Toma parcial (25%)",
+  ROTATION: "Rotación trimestral (+20 pts)",
+  PARTIAL_TRIM: "Recorte sobrepeso (20%)",
   STRUCTURAL_EXIT: "Salida por deterioro",
   YEAR_END: "En cartera al 31/12",
   END_OF_DATA: "En cartera hoy",
@@ -183,11 +183,12 @@ export function PortfolioYearlyReplayView({
         <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[var(--positive)]" />
         <div>
           <strong className="text-[var(--text-primary)]">
-            Buy &amp; Hold Inteligente día por día (cero look-ahead bias):
+            Buy &amp; Hold institucional de baja rotación (cero look-ahead bias):
           </strong>{" "}
           al evaluar {activeReport.year}, se descartó físicamente cualquier vela posterior al
-          31/12/{activeReport.year}. Compra y acumula caídas reales de buenas empresas, deja correr
-          ganadores sin venderlos temprano y rota únicamente si aparece una oportunidad superior.
+          31/12/{activeReport.year}. Invierte el núcleo en los líderes de mayor calidad y tendencia
+          6–12M, protege una reserva táctica de efectivo para caídas reales (no ruido) y solo revisa
+          rotaciones una vez por trimestre.
         </div>
       </div>
 

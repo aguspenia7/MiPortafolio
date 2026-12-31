@@ -52,20 +52,20 @@ export function MethodologyModal({ open, onClose }: MethodologyModalProps) {
         <div className="space-y-6 overflow-y-auto p-6 text-xs">
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             <Pillar
-              title="Buy & Hold Inteligente (Sin Longs ni Shorts)"
-              body="Compramos acciones y bonos reales sin apalancamiento ni techos fijos que corten ganadores temprano. Si comprás NVDA en una caída, la dejamos crecer durante todo el año."
+              title="Buy & Hold Institucional (Baja Rotación)"
+              body="Compramos empresas de alta calidad sin longs, shorts ni techos fijos que corten ganadores temprano. Las grandes ganancias vienen de mantener compounders a través de correcciones normales."
             />
             <Pillar
-              title="Acumulación en Caídas + Calidad"
-              body="Evaluamos de qué es capaz cada empresa (calidad A+/A/B y su rango típico de corrección desde máximos de 52 semanas) para acumular hasta 3 tandas cuando aparece un descuento real."
+              title="Estudio en 4 Pilares Causales"
+              body="Cada activo se puntúa sin mirar el futuro en: Calidad de negocio (foso y eficiencia de volatilidad), Tendencia 6–12M (EMA 200), Precio de entrada (descuento real desde máx. 52s) y Consistencia."
             />
             <Pillar
-              title="Rotación por Mejor Oportunidad"
-              body="Conservamos reserva táctica de liquidez para aprovechar caídas. Si surge una oportunidad excepcional y falta efectivo, rotamos desde un bono refugio o una posición estancada."
+              title="Núcleo + Reserva Táctica Protegida"
+              body="Entre 70% y 88% se construye escalonadamente en los mejores líderes. Entre 12% y 30% queda en efectivo táctico que no se gasta en ruido diario: solo se despliega en caídas reales o drawdowns ≥ 10%."
             />
             <Pillar
-              title="Cero Look-Ahead Bias"
-              body="En 2025, 2024 y multi-año, el motor descarta físicamente toda vela futura antes de calcular indicadores. Cada decisión usa únicamente la información disponible ese día."
+              title="Revisión Trimestral y Cero Look-Ahead Bias"
+              body="Sin salidas de pánico por -20% ni rotación cada 20 días. Solo se revisa una vez por trimestre (máx. 1 cambio si una posición débil bajo EMA 200 queda +20 pts abajo de un líder A+/A sano)."
             />
           </div>
 

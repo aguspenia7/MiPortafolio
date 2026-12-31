@@ -252,4 +252,96 @@ describe("Multi-year causal portfolio simulator", () => {
       expect(t.exitDate.startsWith("2024-")).toBe(true);
     }
   });
+
+  it("handles a realistic 8-stock Big Tech spring -22% correction + rally without churning or panic selling", () => {
+    const startSec = Math.floor(Date.UTC(2024, 0, 1) / 1000);
+    const makeTechPath = (
+      startPx: number,
+      springDropPct: number,
+      rallyPct: number,
+      weakLaggard = false,
+      phase = 0,
+    ): Candle[] => {
+      const out: Candle[] = [];
+      for (let i = 0; i < 730; i++) {
+        // Day 0..365: 2024 warmup; Day 366..729: 2025 test year
+        let close: number;
+        if (i < 366) {
+          const drift = weakLaggard ? 0.01 : 0.28;
+          close = startPx * (1 + (i / 366) * drift) + Math.sin((i + phase) / 12) * startPx * 0.025;
+        } else if (i < 425) {
+          // Mild early-year chop around 2024 highs
+          const pre = out[365].close;
+          close = pre * (1 + ((i - 365) / 60) * 0.03) + Math.sin((i + phase) / 5) * pre * 0.012;
+        } else if (i < 475) {
+          // Spring -22% correction (like March–April 2025!)
+          const peak = out[424].close;
+          const frac = (i - 424) / 50;
+          close = peak * (1 - springDropPct * frac);
+        } else {
+          // Strong recovery & rally (+55% for leaders, stagnant/down for weak laggards)
+          const trough = out[474].close;
+          const frac = (i - 474) / 255;
+          close = weakLaggard
+            ? trough * (1 - 0.10 * frac)
+            : trough * (1 + rallyPct * frac) + Math.sin((i + phase) / 14) * trough * 0.015;
+        }
+        const open = i > 0 ? out[i - 1].close : close - 0.5;
+        out.push({
+          time: startSec + i * 86_400,
+          open,
+          high: Math.max(open, close) * 1.008,
+          low: Math.min(open, close) * 0.992,
+          close: Math.max(5, close),
+          volume: 30_000_000,
+        });
+      }
+      return out;
+    };
+
+    const bigTechAssets = [
+      { symbol: "MSFT", market: "USA" as const, candles: makeTechPath(360, 0.20, 0.52, false, 1) },
+      { symbol: "AAPL", market: "USA" as const, candles: makeTechPath(180, 0.21, 0.45, false, 3) },
+      { symbol: "GOOGL", market: "USA" as const, candles: makeTechPath(140, 0.23, 0.60, false, 5) },
+      { symbol: "AMZN", market: "USA" as const, candles: makeTechPath(160, 0.22, 0.56, false, 7) },
+      { symbol: "META", market: "USA" as const, candles: makeTechPath(380, 0.24, 0.62, false, 9) },
+      { symbol: "NOW", market: "USA" as const, candles: makeTechPath(700, 0.22, 0.54, false, 11) },
+      { symbol: "ORCL", market: "USA" as const, candles: makeTechPath(115, 0.25, -0.05, true, 13) },
+      { symbol: "IBM", market: "USA" as const, candles: makeTechPath(160, 0.24, -0.05, true, 15) },
+    ];
+
+    const [rep2025] = simulateCalendarYears({
+      assets: bigTechAssets,
+      years: [2025],
+      initialCapital: 10000,
+      investorStrategy: "MINERVINI_TREND",
+      riskProfile: "MODERADO",
+      minCashReservePct: 18,
+      allocationPct: 15,
+      maxOpenPositions: 8,
+      feePct: 0.1,
+    });
+
+    const s = rep2025.simulation.strategy;
+    const bh = rep2025.simulation.buyAndHold;
+
+    console.log(
+      `[8-Stock BigTech 2025] Strategy=${s.netReturnPct}% vs B&H=${bh.netReturnPct}% (alpha=${rep2025.simulation.alphaPct} pp) | Trades=${s.totalTrades} | MaxDD=-${s.maxDrawdownPct}% vs -${bh.maxDrawdownPct}% | AvgCash=${s.avgCashPct}%`,
+    );
+
+    // Must be clearly positive and beat Buy & Hold in the correction + rally scenario
+    expect(s.netReturnPct).toBeGreaterThan(10);
+    expect(s.netReturnPct).toBeGreaterThan(bh.netReturnPct);
+    expect(rep2025.simulation.alphaPct).toBeGreaterThan(0);
+    // Low turnover — no 35-trade churning!
+    expect(s.totalTrades).toBeLessThanOrEqual(14);
+    // Better downside protection than equal-weight Buy & Hold
+    expect(s.maxDrawdownPct).toBeLessThanOrEqual(bh.maxDrawdownPct + 1);
+    // Must NEVER dump winners via panic STRUCTURAL_EXIT during the -22% dip
+    expect(rep2025.simulation.trades.some((t) => t.exitReason === "STRUCTURAL_EXIT")).toBe(false);
+    // Tactical cash preserved pre-dip (day 1 > 50%), then deployed into the correction
+    expect(rep2025.simulation.equityCurve[0].cashPct).toBeGreaterThan(50);
+    const minCashAfterDip = Math.min(...rep2025.simulation.equityCurve.map((p) => p.cashPct));
+    expect(minCashAfterDip).toBeLessThan(12);
+  });
 });

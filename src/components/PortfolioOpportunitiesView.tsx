@@ -461,16 +461,41 @@ export function OpportunityInspectorCard({
 
       {/* Company Capability + Plain Spanish Buy & Hold Explanation */}
       <div className="mt-5 space-y-2.5 rounded-lg bg-[var(--bg-subtle)] p-3.5 text-xs leading-relaxed text-[var(--text-secondary)]">
-        <p className="font-medium text-[var(--text-primary)]">{opp.headline}</p>
+        <div className="flex items-center justify-between gap-2">
+          <p className="font-medium text-[var(--text-primary)]">{opp.headline}</p>
+        </div>
         <p>{opp.priceExplanation}</p>
+
         <div className="border-t border-[var(--border-subtle)] pt-2.5">
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-            Por qué vale la pena ({opp.companyName})
+          <div className="flex flex-wrap items-center justify-between gap-1">
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              Por qué vale la pena ({opp.companyName})
+            </span>
+            <span className="rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-primary)]">
+              {opp.investorRole}
+            </span>
           </div>
           <p className="mt-1 text-[11px] text-[var(--text-secondary)]">
             {opp.capabilitySummary}
           </p>
+          {opp.growthDrivers && opp.growthDrivers.length > 0 && (
+            <ul className="mt-2 space-y-1 text-[11px] text-[var(--text-secondary)]">
+              {opp.growthDrivers.map((drv, idx) => (
+                <li key={idx} className="flex items-start gap-1.5">
+                  <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-[var(--positive)]" />
+                  <span>{drv}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {opp.keyRisk && (
+            <p className="mt-2 text-[10.5px] text-[var(--text-muted)]">
+              <span className="font-medium text-[var(--text-secondary)]">Riesgo clave:</span>{" "}
+              {opp.keyRisk}
+            </p>
+          )}
         </div>
+
         <div className="border-t border-[var(--border-subtle)] pt-2 text-[11px] text-[var(--text-muted)]">
           Caída desde máx. 52s:{" "}
           <span className="font-mono font-medium text-[var(--text-primary)]">
@@ -479,6 +504,60 @@ export function OpportunityInspectorCard({
           {" · "}Rango ideal: -{opp.idealDipMinPct}% a -{opp.idealDipMaxPct}%
         </div>
       </div>
+
+      {/* 4-Pillar Institutional Compounder Study */}
+      {opp.pillars && (
+        <div className="mt-5">
+          <div className="mb-2.5 flex items-center justify-between text-[11px]">
+            <span className="font-semibold text-[var(--text-primary)]">
+              Estudio en 4 pilares
+            </span>
+            <span className="font-mono text-[var(--text-muted)]">
+              Compounder {opp.compounderScore}/100
+            </span>
+          </div>
+          <div className="space-y-2">
+            {(
+              [
+                ["Calidad de negocio", opp.pillars.qualityScore],
+                ["Tendencia 6–12M", opp.pillars.momentumScore],
+                ["Precio de entrada", opp.pillars.entryPriceScore],
+                ["Consistencia", opp.pillars.consistencyScore],
+              ] as const
+            ).map(([label, val]) => {
+              const strong = val >= 68;
+              return (
+                <div key={label} className="space-y-1">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="text-[var(--text-secondary)]">{label}</span>
+                    <span
+                      className={`font-mono font-medium tabular-nums ${
+                        strong ? "text-[var(--positive)]" : "text-[var(--text-primary)]"
+                      }`}
+                    >
+                      {val}
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
+                    <div
+                      className="h-full rounded-full transition-all"
+                      style={{
+                        width: `${Math.min(100, Math.max(4, val))}%`,
+                        backgroundColor: strong
+                          ? "var(--positive)"
+                          : val >= 50
+                            ? "var(--brand-accent)"
+                            : "var(--text-muted)",
+                        opacity: strong ? 0.9 : 0.65,
+                      }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Professional Investor Alignment Bars (Mockup A/B signature element) */}
       <div className="mt-5">
