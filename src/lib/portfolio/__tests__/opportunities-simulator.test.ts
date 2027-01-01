@@ -496,6 +496,66 @@ describe("Multi-year causal portfolio simulator", () => {
     const minCashPct = Math.min(...rep2025.simulation.equityCurve.map((p) => p.cashPct));
     expect(minCashPct).toBeGreaterThanOrEqual(10);
   });
+
+  it("scales order minimums proportionally so small starter accounts (e.g. $200) actually invest", () => {
+    const startSec = Math.floor(Date.UTC(2024, 0, 1) / 1000);
+    const makePath = (start: number, driftPerDay: number, phase = 0): Candle[] => {
+      const out: Candle[] = [];
+      let base = start;
+      for (let i = 0; i < 730; i++) {
+        base = Math.max(10, base * (1 + driftPerDay));
+        const wave = Math.sin((i + phase) / 7) * 0.018 + Math.cos((i + phase) / 3) * 0.009;
+        const px = Math.max(10, base * (1 + wave));
+        const prev = i > 0 ? out[i - 1].close : px;
+        out.push({
+          time: startSec + i * 86_400,
+          open: prev,
+          high: Math.max(prev, px) * 1.006,
+          low: Math.min(prev, px) * 0.994,
+          close: px,
+          volume: 10_000_000,
+        });
+      }
+      return out;
+    };
+
+    const assets = [
+      { symbol: "NVDA", market: "USA" as const, candles: makePath(120, 0.0011, 1) },
+      { symbol: "AMD", market: "USA" as const, candles: makePath(150, 0.0005, 3) },
+      { symbol: "AVGO", market: "USA" as const, candles: makePath(160, 0.0008, 5) },
+      { symbol: "TSM", market: "USA" as const, candles: makePath(140, 0.0007, 7) },
+      { symbol: "ASML", market: "USA" as const, candles: makePath(800, 0.0004, 9) },
+      { symbol: "MU", market: "USA" as const, candles: makePath(100, 0.0006, 11) },
+    ];
+
+    const [smallRep] = simulateCalendarYears({
+      assets,
+      years: [2025],
+      initialCapital: 200,
+      investorStrategy: "MINERVINI_TREND",
+      riskProfile: "AGRESIVO",
+      minCashReservePct: 15,
+      allocationPct: 18,
+      maxOpenPositions: 6,
+      feePct: 0.1,
+    });
+
+    const [largeRep] = simulateCalendarYears({
+      assets,
+      years: [2025],
+      initialCapital: 10000,
+      investorStrategy: "MINERVINI_TREND",
+      riskProfile: "AGRESIVO",
+      minCashReservePct: 15,
+      allocationPct: 18,
+      maxOpenPositions: 6,
+      feePct: 0.1,
+    });
+
+    expect(smallRep.simulation.strategy.totalTrades).toBeGreaterThan(0);
+    expect(smallRep.simulation.strategy.avgCashPct).toBeLessThan(90);
+    expect(Math.abs(smallRep.simulation.strategy.netReturnPct - largeRep.simulation.strategy.netReturnPct)).toBeLessThan(1.0);
+  });
 });
 
 describe("Dividend living calculator (Vivir de Dividendos)", () => {

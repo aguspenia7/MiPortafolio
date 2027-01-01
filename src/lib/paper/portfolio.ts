@@ -668,7 +668,8 @@ export async function openPaperPosition(
       const allocatedUsd =
         Math.round(Math.min(maxUsableCash, targetMargin) * 100) / 100;
 
-      if (allocatedUsd < 20) {
+      const minAllocatedUsd = Math.max(1, Math.min(20, currentEquity * 0.005));
+      if (allocatedUsd < minAllocatedUsd) {
         throw new Error(
           input.enforceCashReserve
             ? `Reserva mínima de liquidez (${account.minCashReservePct}%) alcanzada — no se abre la posición para proteger el efectivo.`

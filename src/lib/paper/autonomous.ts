@@ -340,13 +340,14 @@ export function decidePortfolioActions(input: {
   const opens: PlannedOpen[] = [];
   const pickedSymbols = new Set<string>();
   const targetTicketUsd = equityUsd * (allocationPct / 100);
+  const minLegacyOrderUsd = Math.max(1, Math.min(50, equityUsd * 0.005));
   // Gradual deployment: never spend everything at once (max 2 buys per cycle)
   let cycleBuysBudget = Math.min(2, remainingSlots);
 
   const tryReserveCash = (): boolean => {
-    if (deployableCash < 50) return false;
+    if (deployableCash < minLegacyOrderUsd) return false;
     const alloc = Math.min(deployableCash, targetTicketUsd);
-    if (alloc < 50) return false;
+    if (alloc < minLegacyOrderUsd) return false;
     deployableCash -= alloc;
     cashBalance -= alloc;
     return true;
@@ -386,7 +387,7 @@ export function decidePortfolioActions(input: {
   }
 
   // 4) Layer B — Disciplined Pullback Opportunity Zone (NEVER chases overbought rallies)
-  if (cycleBuysBudget > 0 && remainingSlots > 0 && deployableCash >= 50) {
+  if (cycleBuysBudget > 0 && remainingSlots > 0 && deployableCash >= minLegacyOrderUsd) {
     const candidates: Array<{ reg: AssetRegimeSnapshot; score: number }> = [];
 
     for (const reg of Object.values(regimes)) {
@@ -463,7 +464,7 @@ export function decidePortfolioActions(input: {
   let summary = "";
   if (parts.length > 0) {
     summary = `${parts.join(" · ")} · Liquidez restante: ${preservedCashPct.toFixed(0)}%.`;
-  } else if (deployableCash < 50 && remainingOpen.length > 0) {
+  } else if (deployableCash < minLegacyOrderUsd && remainingOpen.length > 0) {
     summary = `HOLD: Reserva de liquidez protegida (${preservedCashPct.toFixed(0)}% USD, piso ${minCashReservePct}%). Manteniendo ${remainingOpen.length} posición(es).`;
   } else if (remainingOpen.length === 0) {
     summary = `HOLD: Sin oportunidades en precio objetivo — preservando ${preservedCashPct.toFixed(0)}% en liquidez USD.`;
@@ -799,6 +800,7 @@ export function decideInstitutionalLiveActions(input: {
 
   const reserveFloorUsd = equityUsd * (tacticalReservePct / 100);
   const emergencyFloorUsd = equityUsd * (emergencyFloorPct / 100);
+  const minOrderUsd = Math.max(1, Math.min(80, equityUsd * 0.008));
   const portfolioDdPct =
     peakEquityUsd > 0 ? ((peakEquityUsd - equityUsd) / peakEquityUsd) * 100 : 0;
 
@@ -920,7 +922,7 @@ export function decideInstitutionalLiveActions(input: {
           ) * 100,
         ) / 100;
 
-        if (swapUsd >= 80) {
+        if (swapUsd >= minOrderUsd) {
           opens.push({
             symbol: winner.symbol,
             market: winner.market,
@@ -976,7 +978,7 @@ export function decideInstitutionalLiveActions(input: {
         return b.evaluation.compounderScore - a.evaluation.compounderScore;
       });
 
-    if (dipCandidates.length > 0 && simulatedCash > emergencyFloorUsd + 80) {
+    if (dipCandidates.length > 0 && simulatedCash > emergencyFloorUsd + minOrderUsd) {
       const top = dipCandidates[0];
       const topAc = top.assetClass ?? "STOCK";
       const isAltInConservative =
@@ -998,7 +1000,7 @@ export function decideInstitutionalLiveActions(input: {
           ) * 100,
         ) / 100;
 
-      if (allocUsd >= 80) {
+      if (allocUsd >= minOrderUsd) {
         opens.push({
           symbol: top.symbol,
           market: top.market,
@@ -1020,7 +1022,7 @@ export function decideInstitutionalLiveActions(input: {
   const daysSinceCoreBuy = lastCoreBuyAtMs ? (nowMs - lastCoreBuyAtMs) / DAY_MS : 999;
   if (
     opens.length === 0 &&
-    simulatedCash > reserveFloorUsd + 80 &&
+    simulatedCash > reserveFloorUsd + minOrderUsd &&
     daysSinceCoreBuy >= 2
   ) {
     const rankedPool = evals
@@ -1122,7 +1124,7 @@ export function decideInstitutionalLiveActions(input: {
             ) * 100,
           ) / 100;
 
-        if (allocUsd >= 80) {
+        if (allocUsd >= minOrderUsd) {
           const existing = openBySym.get(bestTarget.evInput.symbol.toUpperCase());
           opens.push({
             symbol: bestTarget.evInput.symbol,

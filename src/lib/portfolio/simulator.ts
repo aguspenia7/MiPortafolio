@@ -451,6 +451,10 @@ export function simulatePortfolioOpportunities(
 
   let cash = initialCapital;
   let finalCashUsd = initialCapital;
+  // Scale-invariant minimum ticket sizes: keeps exact $50/$80 floors for $10k+ accounts
+  // while letting small starter accounts ($100–$1,000) execute proportionally without staying 100% cash.
+  const minOrderUsd = Math.max(1, Math.min(80, initialCapital * 0.008));
+  const minBuyHardUsd = Math.max(0.5, Math.min(50, initialCapital * 0.005));
   let finalOpenPositions: SimulatedOpenPositionSnapshot[] = [];
   const openMap = new Map<string, OpenSimPosition>();
   const lastKnownClose = new Map<string, number>();
@@ -494,7 +498,7 @@ export function simulatePortfolioOpportunities(
     reason: string,
     compounderScore: number,
   ) => {
-    if (allocUsd < 50 || price <= 0 || cash < allocUsd) return;
+    if (allocUsd < minBuyHardUsd || price <= 0 || cash < allocUsd) return;
     const netNotional = allocUsd / (1 + feeRate);
     const entryFee = allocUsd - netNotional;
     const newShares = netNotional / price;
@@ -730,7 +734,7 @@ export function simulatePortfolioOpportunities(
 
             const minCashFloorUsd = computeEquity() * (emergencyFloorPct / 100);
             const swapUsd = round2(Math.max(0, cash - minCashFloorUsd));
-            if (swapUsd >= 80 && wPx > 0) {
+            if (swapUsd >= minOrderUsd && wPx > 0) {
               buyIntoPosition(
                 winner,
                 dayTs,
@@ -807,7 +811,7 @@ export function simulatePortfolioOpportunities(
       let deployedDipToday = false;
       if (realDipCandidates.length > 0) {
         const availableFromReserve = Math.max(0, cash - emergencyFloorUsd);
-        if (availableFromReserve >= 80) {
+        if (availableFromReserve >= minOrderUsd) {
           const top = realDipCandidates[0];
           const isAltInConservative =
             isConservative &&
@@ -824,7 +828,7 @@ export function simulatePortfolioOpportunities(
           const targetTicket = currentEquity * (tranchePct / 100);
           const allocUsd = round2(Math.min(availableFromReserve, roomUsd, targetTicket));
 
-          if (allocUsd >= 80) {
+          if (allocUsd >= minOrderUsd) {
             const px = lastKnownClose.get(top.asset.symbol) ?? 0;
             const rawPx = lastKnownRawClose.get(top.asset.symbol) ?? px;
             const reason = existing
@@ -837,7 +841,7 @@ export function simulatePortfolioOpportunities(
       }
 
       // (B) CALM CORE BUILD: fill top `coreHoldingsCount` leaders up to Core budget (~70%-88%), 1 entry every 2 trading days
-      if (!deployedDipToday && cash > reserveFloorUsd + 80 && d - lastCoreBuyDayIdx >= 2) {
+      if (!deployedDipToday && cash > reserveFloorUsd + minOrderUsd && d - lastCoreBuyDayIdx >= 2) {
         const availableCoreCash = Math.max(0, cash - reserveFloorUsd);
 
         // Rank core leaders by compounderScore; prefer eligible (compounderScore>=58 && RSI<=68)
@@ -904,7 +908,7 @@ export function simulatePortfolioOpportunities(
               currentEquity * (maxStepPct / 100),
             );
             const allocUsd = round2(stepUsd);
-            if (allocUsd >= 80) {
+            if (allocUsd >= minOrderUsd) {
               const px = lastKnownClose.get(bestTarget.asset.symbol) ?? 0;
               const rawPx = lastKnownRawClose.get(bestTarget.asset.symbol) ?? px;
               const existing = openMap.get(bestTarget.asset.symbol);
