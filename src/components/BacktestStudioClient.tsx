@@ -39,7 +39,7 @@ import {
   isValidExperienceLevel,
 } from "@/lib/ui/experience";
 
-type AppView = "PORTFOLIOS" | "PORTFOLIO" | "DIVIDENDS" | "RADAR";
+type AppView = "PORTFOLIOS" | "LIVE_2027" | "PORTFOLIO" | "DIVIDENDS" | "RADAR";
 
 export function BacktestStudioClient() {
   const [view, setView] = useState<AppView>("PORTFOLIOS");
@@ -554,7 +554,7 @@ export function BacktestStudioClient() {
         onCloseMobile={() => setMobileMenuOpen(false)}
         onNavigate={(next) => {
           setView(next);
-          if (next === "PORTFOLIOS") void fetchLeaderboard(false);
+          if (next === "PORTFOLIOS" || next === "LIVE_2027") void fetchLeaderboard(false);
           if (next === "PORTFOLIO") void syncPortfolio(false, selectedAccountId);
         }}
         onOpenBuilder={() => setShowBuilderModal(true)}
@@ -583,7 +583,11 @@ export function BacktestStudioClient() {
                 value={searchQuery}
                 onChange={(e) => {
                   setSearchQuery(e.target.value);
-                  if (view !== "PORTFOLIOS" && e.target.value.trim().length > 0) {
+                  if (
+                    view !== "PORTFOLIOS" &&
+                    view !== "LIVE_2027" &&
+                    e.target.value.trim().length > 0
+                  ) {
                     setView("PORTFOLIOS");
                   }
                 }}
@@ -643,6 +647,29 @@ export function BacktestStudioClient() {
         <main className="flex-1">
           {view === "PORTFOLIOS" && (
             <PortfoliosHubPanel
+              mode="HISTORICAL"
+              leaderboard={leaderboard}
+              searchQuery={searchQuery}
+              rebalancing={rebalancingAll}
+              backfillingAnnual={backfillingAnnual}
+              experienceLevel={experienceLevel}
+              currencyMode={currencyMode}
+              argMacro={argMacro}
+              onSelectPortfolio={handleSelectPortfolio}
+              onOpenBuilder={() => setShowBuilderModal(true)}
+              onOpenDividends={() => setView("DIVIDENDS")}
+              onOpenLive2027={() => {
+                setView("LIVE_2027");
+                void fetchLeaderboard(false);
+              }}
+              onRebalanceNow={handleRebalanceAll}
+              onDeleteCustom={handleDeleteCustom}
+            />
+          )}
+
+          {view === "LIVE_2027" && (
+            <PortfoliosHubPanel
+              mode="LIVE_2027"
               leaderboard={leaderboard}
               searchQuery={searchQuery}
               rebalancing={rebalancingAll}

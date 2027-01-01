@@ -6,6 +6,7 @@ import {
   ArrowUpRight,
   Loader2,
   Plus,
+  Radio,
   RefreshCw,
   ShieldCheck,
   SlidersHorizontal,
@@ -32,6 +33,7 @@ import type { ExperienceLevel } from "@/lib/ui/experience";
 import { AssetLogoStack } from "./AssetLogo";
 
 interface PortfoliosHubPanelProps {
+  mode?: "HISTORICAL" | "LIVE_2027";
   leaderboard: PortfoliosLeaderboardResponse | null;
   searchQuery?: string;
   rebalancing: boolean;
@@ -42,8 +44,78 @@ interface PortfoliosHubPanelProps {
   onSelectPortfolio: (accountId: string, opts?: { openHistoryYear?: number }) => void;
   onOpenBuilder: () => void;
   onOpenDividends?: () => void;
+  onOpenLive2027?: () => void;
   onRebalanceNow: () => Promise<void>;
   onDeleteCustom: (accountId: string) => Promise<void>;
+}
+
+interface HistoricalTrackRecord {
+  firstYear: number;
+  lastYear: number;
+  yearCount: number;
+  startUsd: number;
+  endUsd: number;
+  cumUsdPct: number;
+  avgAnnualUsdPct: number;
+  startArs: number;
+  endArs: number;
+  cumArsPct: number;
+  sparkPoints: number[];
+  positiveYears: number;
+}
+
+function computeHistoricalTrackRecord(
+  p: PortfolioLeaderboardCard,
+  argMacro: ArgentinaMacroData | null,
+  isArs: boolean,
+): HistoricalTrackRecord | null {
+  if (!p.annualSnapshots || p.annualSnapshots.length === 0) return null;
+  const snaps = [...p.annualSnapshots].sort((a, b) => a.year - b.year);
+  const firstYear = snaps[0].year;
+  const lastYear = snaps[snaps.length - 1].year;
+  const startUsd = 10_000;
+
+  let curUsd = startUsd;
+  const usdPoints: number[] = [startUsd];
+  const arsPoints: number[] = [];
+
+  const liveCcl = argMacro?.live.ccl ?? 1;
+  const startCcl = isArs && argMacro ? argMacro.annualMacro[firstYear]?.cclStart ?? liveCcl : 1;
+  const endCcl = isArs && argMacro ? argMacro.annualMacro[lastYear]?.cclEnd ?? liveCcl : 1;
+  const startArs = startUsd * startCcl;
+  arsPoints.push(startArs);
+
+  let positiveYears = 0;
+  let sumRet = 0;
+  for (const s of snaps) {
+    sumRet += s.returnPct;
+    if (s.returnPct >= 0) positiveYears += 1;
+    curUsd = curUsd * (1 + s.returnPct / 100);
+    usdPoints.push(curUsd);
+    const yrEndCcl = isArs && argMacro ? argMacro.annualMacro[s.year]?.cclEnd ?? endCcl : 1;
+    arsPoints.push(curUsd * yrEndCcl);
+  }
+
+  const endUsd = curUsd;
+  const cumUsdPct = ((endUsd / startUsd) - 1) * 100;
+  const avgAnnualUsdPct = sumRet / snaps.length;
+  const endArs = endUsd * endCcl;
+  const cumArsPct = startArs > 0 ? ((endArs / startArs) - 1) * 100 : cumUsdPct;
+
+  return {
+    firstYear,
+    lastYear,
+    yearCount: snaps.length,
+    startUsd,
+    endUsd,
+    cumUsdPct,
+    avgAnnualUsdPct,
+    startArs,
+    endArs,
+    cumArsPct,
+    sparkPoints: isArs ? arsPoints : usdPoints,
+    positiveYears,
+  };
 }
 
 type HubTab =
@@ -104,6 +176,7 @@ function MiniSparkline({ values, positive }: { values: number[]; positive: boole
 }
 
 export function PortfoliosHubPanel({
+  mode = "HISTORICAL",
   leaderboard,
   searchQuery = "",
   rebalancing,
@@ -114,6 +187,7 @@ export function PortfoliosHubPanel({
   onSelectPortfolio,
   onOpenBuilder,
   onOpenDividends,
+  onOpenLive2027,
   onRebalanceNow,
   onDeleteCustom,
 }: PortfoliosHubPanelProps) {
@@ -121,10 +195,12 @@ export function PortfoliosHubPanel({
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const isSimple = experienceLevel === "BEGINNER";
   const isArs = currencyMode === "ARS" && argMacro !== null;
+  const isLive2027 = mode === "LIVE_2027";
 
   React.useEffect(() => {
     if (isSimple && tab === "HISTORY") setTab("ALL");
-  }, [isSimple, tab]);
+    if (isLive2027 && (tab === "CUSTOM" || tab === "HISTORY")) setTab("ALL");
+  }, [isSimple, isLive2027, tab]);
 
   if (!leaderboard) {
     return (
@@ -136,6 +212,8 @@ export function PortfoliosHubPanel({
   }
 
   const { cycle, portfolios, annualHistory } = leaderboard;
+  const basePortfolios = isLive2027 ? portfolios.filter((p) => p.isPreset) : portfolios;
+  const totalOpenToday = basePortfolios.reduce((sum, p) => sum + (p.summary.openCount ?? 0), 0);
   const q = searchQuery.trim().toLowerCase();
 
   const matchesSearch = (p: PortfolioLeaderboardCard) => {
@@ -150,16 +228,16 @@ export function PortfoliosHubPanel({
     );
   };
 
-  const cedearsList = portfolios.filter(
+  const cedearsList = basePortfolios.filter(
     (p) => (p.category === "CEDEARS" || isPortfolioCedearFriendly(p.symbols)) && matchesSearch(p),
   );
-  const argentinaList = portfolios.filter(
+  const argentinaList = basePortfolios.filter(
     (p) => p.category === "ARGENTINA" && matchesSearch(p),
   );
-  const conservativeList = portfolios.filter(
+  const conservativeList = basePortfolios.filter(
     (p) => (p.riskProfile === "CONSERVADOR" || p.category === "BONDS") && matchesSearch(p),
   );
-  const qualityList = portfolios.filter(
+  const qualityList = basePortfolios.filter(
     (p) =>
       (p.category === "DIVIDENDS" ||
         p.category === "SP500_BONDS" ||
@@ -168,7 +246,7 @@ export function PortfoliosHubPanel({
         p.investorStrategy === "DALIO_ALL_WEATHER") &&
       matchesSearch(p),
   );
-  const growthList = portfolios.filter(
+  const growthList = basePortfolios.filter(
     (p) =>
       (p.category === "TECH" ||
         p.category === "AI" ||
@@ -176,10 +254,10 @@ export function PortfoliosHubPanel({
         p.riskProfile === "AGRESIVO") &&
       matchesSearch(p),
   );
-  const customs = portfolios.filter((p) => !p.isPreset && matchesSearch(p));
-  const allFiltered = portfolios.filter(matchesSearch);
+  const customs = basePortfolios.filter((p) => !p.isPreset && matchesSearch(p));
+  const allFiltered = basePortfolios.filter(matchesSearch);
 
-  const visibleList: PortfolioLeaderboardCard[] =
+  const rawVisibleList: PortfolioLeaderboardCard[] =
     tab === "CEDEARS"
       ? cedearsList
       : tab === "ARGENTINA"
@@ -194,6 +272,27 @@ export function PortfoliosHubPanel({
                 ? customs
                 : allFiltered;
 
+  const trackById = new Map<string, HistoricalTrackRecord | null>();
+  for (const p of rawVisibleList) {
+    trackById.set(p.id, computeHistoricalTrackRecord(p, argMacro, isArs));
+  }
+
+  const visibleList = [...rawVisibleList].sort((a, b) => {
+    const tA = trackById.get(a.id);
+    const tB = trackById.get(b.id);
+    if (isLive2027) {
+      if (b.summary.totalReturnPct !== a.summary.totalReturnPct) {
+        return b.summary.totalReturnPct - a.summary.totalReturnPct;
+      }
+      if (b.summary.openCount !== a.summary.openCount) {
+        return b.summary.openCount - a.summary.openCount;
+      }
+    }
+    const rA = tA?.cumUsdPct ?? a.summary.totalReturnPct;
+    const rB = tB?.cumUsdPct ?? b.summary.totalReturnPct;
+    return rB - rA;
+  });
+
   const handleDelete = async (e: React.MouseEvent, id: string, name: string) => {
     e.stopPropagation();
     if (!window.confirm(`¿Eliminar la cartera "${name}"?`)) return;
@@ -207,117 +306,178 @@ export function PortfoliosHubPanel({
 
   return (
     <div className="mx-auto flex w-full max-w-7xl flex-col gap-7 px-4 py-6 lg:px-8 lg:py-8">
-      {/* Welcoming Editorial Hero + 3 Value Pillars (hidden while searching) */}
-      {q.length === 0 && (
-        <div className="flex flex-col gap-4">
-          <section className="relative overflow-hidden rounded-2xl border border-black/10 bg-[#0b0d10] text-white shadow-[0_18px_40px_-18px_rgba(11,13,16,0.38)] dark:border-white/10">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src="/images/hero-cordoba-real.jpg"
-              alt=""
-              aria-hidden="true"
-              className="absolute inset-0 h-full w-full object-cover object-center opacity-85"
-            />
-            <div className="absolute inset-0 bg-gradient-to-r from-[#0b0d10]/88 via-[#0b0d10]/55 to-[#0b0d10]/15" />
-            <div className="absolute inset-0 bg-gradient-to-t from-[#0b0d10]/70 via-transparent to-[#0b0d10]/30" />
-
-            <div className="relative z-10 max-w-2xl px-6 py-10 sm:px-10 sm:py-12 lg:py-14">
-              <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/[0.08] px-3 py-1 text-[11px] font-medium text-zinc-200 backdrop-blur-sm">
-                <span className="h-1.5 w-1.5 rounded-full bg-sky-400" />
-                {isArs
-                  ? "Invertí desde Argentina · Pesos y Dólares"
-                  : "MiPortafolio · Gestión Inteligente de Carteras"}
+      {/* Welcoming Editorial Hero + 3 Value Pillars (Historical Hub) OR Live 2027 Banner */}
+      {isLive2027 ? (
+        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-6 shadow-[0_1px_2px_rgba(11,13,16,0.04)]">
+          <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
+            <div className="max-w-2xl">
+              <div className="inline-flex items-center gap-2 rounded-full border border-emerald-500/25 bg-[var(--positive-soft)] px-3 py-1 text-[11px] font-medium text-[var(--positive)]">
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--positive)]" />
+                Seguimiento en vivo · Ciclo {cycle.year}
               </div>
-
-              <h1 className="mt-4 text-3xl font-bold leading-[1.12] tracking-tight text-white sm:text-4xl">
-                {isArs
-                  ? "Hacé crecer tus pesos. Construí tu patrimonio en dólares."
-                  : "Buscamos el mayor rendimiento de tu plata."}
+              <h1 className="mt-3 text-2xl font-bold tracking-tight text-[var(--text-primary)] sm:text-3xl">
+                Carteras 2027 en Vivo
               </h1>
-
-              <p className="mt-3.5 max-w-xl text-sm leading-relaxed text-zinc-300 sm:text-[15px]">
-                {isArs
-                  ? "Estudiamos las mejores empresas del mundo y de Argentina para hacer crecer las carteras de los argentinos con disciplina profesional, comprando en oportunidades reales."
-                  : "Estudiamos cada empresa, bono y ETF para comprar en oportunidades reales, cuidar tu capital y generar el mayor retorno posible en cada cartera."}
-              </p>
-
-              <div className="mt-7 flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() =>
-                    document
-                      .getElementById("carteras-grid")
-                      ?.scrollIntoView({ behavior: "smooth" })
-                  }
-                  className="inline-flex h-10 items-center gap-2 rounded-lg bg-white px-4 text-xs font-semibold text-[#0b0d10] shadow-sm transition hover:bg-zinc-200"
-                >
-                  Explorar carteras
-                  <ArrowDown className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={onOpenBuilder}
-                  className="inline-flex h-10 items-center gap-2 rounded-lg border border-white/20 bg-white/10 px-4 text-xs font-semibold text-white backdrop-blur-sm transition hover:bg-white/15"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  Armar mi cartera
-                </button>
-                {onOpenDividends && (
-                  <button
-                    type="button"
-                    onClick={onOpenDividends}
-                    className="inline-flex h-10 items-center gap-1 px-2 text-xs font-medium text-zinc-200 transition hover:text-white"
-                  >
-                    Vivir de dividendos
-                    <ArrowUpRight className="h-3.5 w-3.5" />
-                  </button>
-                )}
-              </div>
-            </div>
-          </section>
-
-          <div className="grid grid-cols-1 gap-3.5 md:grid-cols-3">
-            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4.5 shadow-[0_1px_2px_rgba(11,13,16,0.03)]">
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--bg-subtle)] text-[var(--text-primary)]">
-                <ShieldCheck className="h-4 w-4" />
-              </div>
-              <h3 className="mt-3 text-sm font-semibold text-[var(--text-primary)]">
-                Tu plata siempre cuidada
-              </h3>
-              <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
-                Nunca quedás 100% expuesto el primer día. Mantenemos efectivo de reserva esperando
+              <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">
+                Todas las carteras modelo arrancaron el 01/01/{cycle.year} con{" "}
+                <strong className="font-semibold text-[var(--text-primary)]">
+                  {isArs && argMacro
+                    ? `${formatArs(10_000 * argMacro.live.ccl)} (US$ 10,000)`
+                    : "US$ 10,000"}
+                </strong>{" "}
+                en efectivo y se van actualizando automáticamente a medida que detectan
                 oportunidades reales de compra.
               </p>
             </div>
 
-            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4.5 shadow-[0_1px_2px_rgba(11,13,16,0.03)]">
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--bg-subtle)] text-[var(--text-primary)]">
-                <TrendingUp className="h-4 w-4" />
-              </div>
-              <h3 className="mt-3 text-sm font-semibold text-[var(--text-primary)]">
-                {isArs ? "Invertí en pesos, crecé en dólares" : "Estrategias probadas"}
-              </h3>
-              <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
-                {isArs
-                  ? "Seguí carteras con CEDEARs y acciones líderes argentinas pensadas para proteger y multiplicar tu patrimonio."
-                  : "Combinamos estrategias de Buffett, Dalio, Minervini y Antonacci con control de riesgo y dividendos incluidos."}
-              </p>
-            </div>
+            <button
+              type="button"
+              onClick={() => void onRebalanceNow()}
+              disabled={rebalancing}
+              className="inline-flex h-10 shrink-0 items-center gap-2 self-start rounded-lg bg-[var(--cta-bg)] px-4 text-xs font-semibold text-[var(--cta-text)] transition hover:bg-[var(--cta-hover)] disabled:opacity-50 lg:self-center"
+            >
+              {rebalancing ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <RefreshCw className="h-3.5 w-3.5" />
+              )}
+              Actualizar ahora
+            </button>
+          </div>
 
-            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4.5 shadow-[0_1px_2px_rgba(11,13,16,0.03)]">
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--bg-subtle)] text-[var(--text-primary)]">
-                <SlidersHorizontal className="h-4 w-4" />
+          <div className="mt-6 grid grid-cols-1 gap-3 border-t border-[var(--border-subtle)] pt-5 sm:grid-cols-3">
+            <div>
+              <div className="text-[11px] text-[var(--text-muted)]">Carteras modelo activas</div>
+              <div className="mt-0.5 font-mono text-xl font-semibold tabular-nums text-[var(--text-primary)]">
+                {basePortfolios.length}
               </div>
-              <h3 className="mt-3 text-sm font-semibold text-[var(--text-primary)]">
-                Adaptado a tu experiencia
-              </h3>
-              <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
-                Elegí modo Simple, Moderado o Pro desde el panel izquierdo para ver exactamente el
-                nivel de detalle que preferís.
-              </p>
+            </div>
+            <div>
+              <div className="text-[11px] text-[var(--text-muted)]">Posiciones abiertas hoy</div>
+              <div className="mt-0.5 font-mono text-xl font-semibold tabular-nums text-[var(--text-primary)]">
+                {totalOpenToday}
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] text-[var(--text-muted)]">Progreso del ciclo {cycle.year}</div>
+              <div className="mt-0.5 font-mono text-xl font-semibold tabular-nums text-[var(--text-primary)]">
+                Día {cycle.dayOfYear} / {cycle.totalDaysInYear}
+              </div>
             </div>
           </div>
-        </div>
+        </section>
+      ) : (
+        q.length === 0 && (
+          <div className="flex flex-col gap-4">
+            <section className="relative overflow-hidden rounded-2xl border border-black/10 bg-[#0b0d10] text-white shadow-[0_18px_40px_-18px_rgba(11,13,16,0.38)] dark:border-white/10">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/images/hero-cordoba-real.jpg"
+                alt=""
+                aria-hidden="true"
+                className="absolute inset-0 h-full w-full object-cover object-center opacity-85"
+              />
+              <div className="absolute inset-0 bg-gradient-to-r from-[#0b0d10]/88 via-[#0b0d10]/55 to-[#0b0d10]/15" />
+              <div className="absolute inset-0 bg-gradient-to-t from-[#0b0d10]/70 via-transparent to-[#0b0d10]/30" />
+
+              <div className="relative z-10 max-w-2xl px-6 py-10 sm:px-10 sm:py-12 lg:py-14">
+                <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/[0.08] px-3 py-1 text-[11px] font-medium text-zinc-200 backdrop-blur-sm">
+                  <span className="h-1.5 w-1.5 rounded-full bg-sky-400" />
+                  {isArs
+                    ? "Invertí desde Argentina · Pesos y Dólares"
+                    : "MiPortafolio · Gestión Inteligente de Carteras"}
+                </div>
+
+                <h1 className="mt-4 text-3xl font-bold leading-[1.12] tracking-tight text-white sm:text-4xl">
+                  {isArs
+                    ? "Hacé crecer tus pesos. Construí tu patrimonio en dólares."
+                    : "Buscamos el mayor rendimiento de tu plata."}
+                </h1>
+
+                <p className="mt-3.5 max-w-xl text-sm leading-relaxed text-zinc-300 sm:text-[15px]">
+                  {isArs
+                    ? "Estudiamos las mejores empresas del mundo y de Argentina para hacer crecer las carteras de los argentinos con disciplina profesional, comprando en oportunidades reales."
+                    : "Estudiamos cada empresa, bono y ETF para comprar en oportunidades reales, cuidar tu capital y generar el mayor retorno posible en cada cartera."}
+                </p>
+
+                <div className="mt-7 flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      document
+                        .getElementById("carteras-grid")
+                        ?.scrollIntoView({ behavior: "smooth" })
+                    }
+                    className="inline-flex h-10 items-center gap-2 rounded-lg bg-white px-4 text-xs font-semibold text-[#0b0d10] shadow-sm transition hover:bg-zinc-200"
+                  >
+                    Explorar carteras
+                    <ArrowDown className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onOpenBuilder}
+                    className="inline-flex h-10 items-center gap-2 rounded-lg border border-white/20 bg-white/10 px-4 text-xs font-semibold text-white backdrop-blur-sm transition hover:bg-white/15"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Armar mi cartera
+                  </button>
+                  {onOpenDividends && (
+                    <button
+                      type="button"
+                      onClick={onOpenDividends}
+                      className="inline-flex h-10 items-center gap-1 px-2 text-xs font-medium text-zinc-200 transition hover:text-white"
+                    >
+                      Vivir de dividendos
+                      <ArrowUpRight className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            </section>
+
+            <div className="grid grid-cols-1 gap-3.5 md:grid-cols-3">
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4.5 shadow-[0_1px_2px_rgba(11,13,16,0.03)]">
+                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--bg-subtle)] text-[var(--text-primary)]">
+                  <ShieldCheck className="h-4 w-4" />
+                </div>
+                <h3 className="mt-3 text-sm font-semibold text-[var(--text-primary)]">
+                  Tu plata siempre cuidada
+                </h3>
+                <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
+                  Nunca quedás 100% expuesto el primer día. Mantenemos efectivo de reserva esperando
+                  oportunidades reales de compra.
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4.5 shadow-[0_1px_2px_rgba(11,13,16,0.03)]">
+                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--bg-subtle)] text-[var(--text-primary)]">
+                  <TrendingUp className="h-4 w-4" />
+                </div>
+                <h3 className="mt-3 text-sm font-semibold text-[var(--text-primary)]">
+                  {isArs ? "Invertí en pesos, crecé en dólares" : "Estrategias probadas"}
+                </h3>
+                <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
+                  {isArs
+                    ? "Seguí carteras con CEDEARs y acciones líderes argentinas pensadas para proteger y multiplicar tu patrimonio."
+                    : "Combinamos estrategias de Buffett, Dalio, Minervini y Antonacci con control de riesgo y dividendos incluidos."}
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4.5 shadow-[0_1px_2px_rgba(11,13,16,0.03)]">
+                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--bg-subtle)] text-[var(--text-primary)]">
+                  <SlidersHorizontal className="h-4 w-4" />
+                </div>
+                <h3 className="mt-3 text-sm font-semibold text-[var(--text-primary)]">
+                  Adaptado a tu experiencia
+                </h3>
+                <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
+                  Elegí modo Simple, Moderado o Pro desde el panel izquierdo para ver exactamente el
+                  nivel de detalle que preferís.
+                </p>
+              </div>
+            </div>
+          </div>
+        )
       )}
 
       {/* Section Header above Filter Tabs */}
@@ -327,28 +487,42 @@ export function PortfoliosHubPanel({
       >
         <div>
           <h2 className="text-lg font-bold tracking-tight text-[var(--text-primary)]">
-            Carteras listas para seguir
+            {isLive2027 ? "Seguimiento por categoría" : "Carteras listas para seguir"}
           </h2>
           <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
-            Elegí una cartera según tu perfil y mirá cómo evolucionó año a año.
+            {isLive2027
+              ? "Ranking en tiempo real del ciclo 2027 comparando cada cartera modelo."
+              : "Rendimiento histórico comprobado (2024–2026) siguiendo oportunidades reales, con dividendos incluidos."}
           </p>
         </div>
 
-        <div className="flex shrink-0 flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => void onRebalanceNow()}
-            disabled={rebalancing}
-            className="inline-flex h-9 items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3.5 text-xs font-medium text-[var(--text-primary)] shadow-[0_1px_2px_rgba(11,13,16,0.03)] transition hover:border-[var(--border-strong)] disabled:opacity-50"
-          >
-            {rebalancing ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <RefreshCw className="h-3.5 w-3.5" />
+        {!isLive2027 && (
+          <div className="flex shrink-0 flex-wrap items-center gap-2.5">
+            {onOpenLive2027 && (
+              <button
+                type="button"
+                onClick={onOpenLive2027}
+                className="inline-flex h-9 items-center gap-2 rounded-lg border border-emerald-500/25 bg-[var(--positive-soft)] px-3.5 text-xs font-semibold text-[var(--positive)] transition hover:border-emerald-500/50"
+              >
+                <Radio className="h-3.5 w-3.5" />
+                Carteras 2027 en vivo
+              </button>
             )}
-            Actualizar
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={() => void onRebalanceNow()}
+              disabled={rebalancing}
+              className="inline-flex h-9 items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3.5 text-xs font-medium text-[var(--text-primary)] shadow-[0_1px_2px_rgba(11,13,16,0.03)] transition hover:border-[var(--border-strong)] disabled:opacity-50"
+            >
+              {rebalancing ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <RefreshCw className="h-3.5 w-3.5" />
+              )}
+              Actualizar
+            </button>
+          </div>
+        )}
       </section>
 
       {/* Clean Underline Filter Bar */}
@@ -372,10 +546,12 @@ export function PortfoliosHubPanel({
           <TabLink active={tab === "GROWTH"} onClick={() => setTab("GROWTH")}>
             Crecimiento &amp; Tech
           </TabLink>
-          <TabLink active={tab === "CUSTOM"} onClick={() => setTab("CUSTOM")}>
-            Mis Carteras ({customs.length})
-          </TabLink>
-          {!isSimple && (
+          {!isLive2027 && (
+            <TabLink active={tab === "CUSTOM"} onClick={() => setTab("CUSTOM")}>
+              Mis Carteras ({customs.length})
+            </TabLink>
+          )}
+          {!isSimple && !isLive2027 && (
             <TabLink active={tab === "HISTORY"} onClick={() => setTab("HISTORY")}>
               Historial Anual
             </TabLink>
@@ -383,12 +559,9 @@ export function PortfoliosHubPanel({
         </div>
 
         <span className="hidden text-xs text-[var(--text-muted)] xl:inline">
-          {portfolios.length} carteras ·{" "}
-          {cycle.year < 2027
-            ? isArs && argMacro
-              ? `En 2027 arrancan con US$ 10k (≈ ${formatArs(10000 * argMacro.live.ccl)})`
-              : `Ciclo ${cycle.year} (desde 01/01) · En 2027 arrancan todas en $10,000`
-            : `Ciclo ${cycle.year} en vivo`}
+          {isLive2027
+            ? `${basePortfolios.length} carteras modelo · Ciclo ${cycle.year} en vivo`
+            : `${basePortfolios.length} carteras · Ordenadas por retorno acumulado`}
         </span>
       </div>
 
@@ -541,82 +714,202 @@ export function PortfoliosHubPanel({
 
                   {/* Hero return + explicit starting capital + sparkline */}
                   {(() => {
+                    const track = trackById.get(p.id) ?? null;
+                    const useHistorical = !isLive2027 && track !== null;
+                    const cedearOk = isPortfolioCedearFriendly(p.symbols);
+
+                    if (useHistorical && track) {
+                      const histUp = track.cumUsdPct >= 0;
+                      const histArsUp = track.cumArsPct >= 0;
+                      const consistencyPct =
+                        track.yearCount > 0 ? (track.positiveYears / track.yearCount) * 100 : 0;
+
+                      return (
+                        <>
+                          <div className="mt-5 flex items-end justify-between gap-3">
+                            <div className="min-w-0">
+                              <div className="mb-1 text-[10.5px] font-medium text-[var(--text-muted)]">
+                                {isArs
+                                  ? `Si invertías en ${track.firstYear}: ${formatArs(track.startArs)} (US$ 10,000)`
+                                  : `Si invertías US$ 10,000 en ${track.firstYear}`}
+                              </div>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <div className="font-mono text-2xl font-semibold tracking-tight tabular-nums text-[var(--text-primary)]">
+                                  {isArs ? formatArs(track.endArs) : fmtUsd(track.endUsd)}
+                                </div>
+                                {isArs && cedearOk && (
+                                  <span className="rounded bg-[var(--brand-accent-soft)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--brand-accent)]">
+                                    {p.category === "ARGENTINA" ? "BYMA" : "CEDEARs"}
+                                  </span>
+                                )}
+                              </div>
+                              {isArs ? (
+                                <div className="mt-0.5 font-mono text-[11px] tabular-nums">
+                                  <div
+                                    className={
+                                      histArsUp
+                                        ? "font-medium text-[var(--positive)]"
+                                        : "font-medium text-[var(--negative)]"
+                                    }
+                                  >
+                                    {histArsUp ? "+" : ""}
+                                    {track.cumArsPct.toFixed(1)}% en pesos ·{" "}
+                                    <span
+                                      className={
+                                        histUp
+                                          ? "text-[var(--positive)]"
+                                          : "text-[var(--negative)]"
+                                      }
+                                    >
+                                      {histUp ? "+" : ""}
+                                      {track.cumUsdPct.toFixed(1)}% USD ({track.firstYear}–
+                                      {track.lastYear})
+                                    </span>
+                                  </div>
+                                </div>
+                              ) : (
+                                <div
+                                  className={`mt-0.5 font-mono text-xs font-medium tabular-nums ${
+                                    histUp ? "text-[var(--positive)]" : "text-[var(--negative)]"
+                                  }`}
+                                >
+                                  {histUp ? "+" : ""}
+                                  {track.cumUsdPct.toFixed(1)}% acumulado ({track.firstYear}–
+                                  {track.lastYear})
+                                </div>
+                              )}
+                            </div>
+
+                            <MiniSparkline
+                              values={track.sparkPoints}
+                              positive={isArs ? histArsUp : histUp}
+                            />
+                          </div>
+
+                          {/* Historical average & cash discipline bar */}
+                          <div className="mt-5">
+                            <div className="mb-1.5 flex items-center justify-between text-[11px] tabular-nums">
+                              <span className="text-[var(--text-secondary)]">
+                                Promedio anual:{" "}
+                                <strong
+                                  className={
+                                    track.avgAnnualUsdPct >= 0
+                                      ? "font-semibold text-[var(--positive)]"
+                                      : "font-semibold text-[var(--negative)]"
+                                  }
+                                >
+                                  {track.avgAnnualUsdPct >= 0 ? "+" : ""}
+                                  {track.avgAnnualUsdPct.toFixed(1)}% USD
+                                </strong>
+                              </span>
+                              {!isSimple && (
+                                <span className="text-[var(--text-muted)]">
+                                  Reserva mín. {p.minCashReservePct}% efectivo
+                                </span>
+                              )}
+                            </div>
+                            <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
+                              <div
+                                className="h-full rounded-full bg-[var(--positive)] transition-all"
+                                style={{ width: `${consistencyPct}%` }}
+                              />
+                            </div>
+                          </div>
+                        </>
+                      );
+                    }
+
                     const ccl = isArs && argMacro ? argMacro.live.ccl : 1;
                     const yrMacro = isArs && argMacro ? argMacro.annualMacro[p.cycleYear] : null;
                     const startCcl = yrMacro?.cclStart ?? ccl;
                     const startArs = p.summary.initialBalance * startCcl;
-                    const arsFactor = (1 + p.summary.totalReturnPct / 100) * (yrMacro ? 1 + yrMacro.cclChangePct / 100 : 1);
+                    const arsFactor =
+                      (1 + p.summary.totalReturnPct / 100) *
+                      (yrMacro ? 1 + yrMacro.cclChangePct / 100 : 1);
                     const arsRetPct = (arsFactor - 1) * 100;
-                    const cedearOk = isPortfolioCedearFriendly(p.symbols);
 
                     return (
-                      <div className="mt-5 flex items-end justify-between gap-3">
-                        <div className="min-w-0">
-                          <div className="mb-1 text-[10.5px] font-medium text-[var(--text-muted)]">
-                            {isArs
-                              ? `Arrancó con ${formatArs(startArs)} (US$ ${p.summary.initialBalance.toLocaleString("en-US")})`
-                              : `Arrancó con US$ ${p.summary.initialBalance.toLocaleString("en-US")}`}
-                          </div>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <div className="font-mono text-2xl font-semibold tracking-tight tabular-nums text-[var(--text-primary)]">
-                              {isArs ? formatArs(p.summary.equityUsd * ccl) : fmtUsd(p.summary.equityUsd)}
+                      <>
+                        <div className="mt-5 flex items-end justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="mb-1 text-[10.5px] font-medium text-[var(--text-muted)]">
+                              {isArs
+                                ? `Arrancó el 01/01/${p.cycleYear} con ${formatArs(startArs)} (US$ ${p.summary.initialBalance.toLocaleString("en-US")})`
+                                : `Arrancó el 01/01/${p.cycleYear} con US$ ${p.summary.initialBalance.toLocaleString("en-US")}`}
                             </div>
-                            {isArs && cedearOk && (
-                              <span className="rounded bg-[var(--brand-accent-soft)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--brand-accent)]">
-                                {p.category === "ARGENTINA" ? "BYMA" : "CEDEARs"}
+                            <div className="flex flex-wrap items-center gap-2">
+                              <div className="font-mono text-2xl font-semibold tracking-tight tabular-nums text-[var(--text-primary)]">
+                                {isArs
+                                  ? formatArs(p.summary.equityUsd * ccl)
+                                  : fmtUsd(p.summary.equityUsd)}
+                              </div>
+                              {isArs && cedearOk && (
+                                <span className="rounded bg-[var(--brand-accent-soft)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--brand-accent)]">
+                                  {p.category === "ARGENTINA" ? "BYMA" : "CEDEARs"}
+                                </span>
+                              )}
+                            </div>
+                            {isArs ? (
+                              <div className="mt-0.5 font-mono text-[11px] tabular-nums">
+                                <div
+                                  className={
+                                    arsRetPct >= 0
+                                      ? "font-medium text-[var(--positive)]"
+                                      : "font-medium text-[var(--negative)]"
+                                  }
+                                >
+                                  {arsRetPct >= 0 ? "+" : ""}
+                                  {arsRetPct.toFixed(1)}% en pesos ·{" "}
+                                  <span
+                                    className={
+                                      isUp ? "text-[var(--positive)]" : "text-[var(--negative)]"
+                                    }
+                                  >
+                                    {isUp ? "+" : ""}
+                                    {p.summary.totalReturnPct.toFixed(1)}% USD
+                                  </span>
+                                </div>
+                              </div>
+                            ) : (
+                              <div
+                                className={`mt-0.5 font-mono text-xs font-medium tabular-nums ${
+                                  isUp ? "text-[var(--positive)]" : "text-[var(--negative)]"
+                                }`}
+                              >
+                                {isUp ? "+" : ""}
+                                {p.summary.totalReturnPct.toFixed(2)}% en {p.cycleYear}
+                                {p.cycleYear < 2027 ? " (desde 01/01)" : " (en vivo)"}
+                              </div>
+                            )}
+                          </div>
+
+                          <MiniSparkline values={p.sparkline} positive={isArs ? arsRetPct >= 0 : isUp} />
+                        </div>
+
+                        {/* Thin minimalist liquidity bar */}
+                        <div className="mt-5">
+                          <div className="mb-1.5 flex items-center justify-between text-[11px] tabular-nums">
+                            <span className="text-[var(--text-secondary)]">
+                              {isSimple
+                                ? `Efectivo disponible: ${cashPct.toFixed(0)}%`
+                                : `${p.summary.openCount} activas · Liquidez ${cashPct.toFixed(0)}%`}
+                            </span>
+                            {!isSimple && (
+                              <span className="text-[var(--text-muted)]">
+                                Piso mín. {p.minCashReservePct}%
                               </span>
                             )}
                           </div>
-                          {isArs ? (
-                            <div className="mt-0.5 font-mono text-[11px] tabular-nums">
-                              <div className={arsRetPct >= 0 ? "font-medium text-[var(--positive)]" : "font-medium text-[var(--negative)]"}>
-                                {arsRetPct >= 0 ? "+" : ""}
-                                {arsRetPct.toFixed(1)}% en pesos ·{" "}
-                                <span className={isUp ? "text-[var(--positive)]" : "text-[var(--negative)]"}>
-                                  {isUp ? "+" : ""}
-                                  {p.summary.totalReturnPct.toFixed(1)}% USD
-                                </span>
-                              </div>
-                            </div>
-                          ) : (
+                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
                             <div
-                              className={`mt-0.5 font-mono text-xs font-medium tabular-nums ${
-                                isUp ? "text-[var(--positive)]" : "text-[var(--negative)]"
-                              }`}
-                            >
-                              {isUp ? "+" : ""}
-                              {p.summary.totalReturnPct.toFixed(2)}% en {p.cycleYear}
-                              {p.cycleYear < 2027 ? " (desde 01/01)" : " (en vivo)"}
-                            </div>
-                          )}
+                              className="h-full rounded-full bg-[var(--liquidity)] transition-all"
+                              style={{ width: `${cashPct}%` }}
+                            />
+                          </div>
                         </div>
-
-                        <MiniSparkline values={p.sparkline} positive={isArs ? arsRetPct >= 0 : isUp} />
-                      </div>
+                      </>
                     );
                   })()}
-
-                  {/* Thin minimalist liquidity bar */}
-                  <div className="mt-5">
-                    <div className="mb-1.5 flex items-center justify-between text-[11px] tabular-nums">
-                      <span className="text-[var(--text-secondary)]">
-                        {isSimple
-                          ? `Efectivo disponible: ${cashPct.toFixed(0)}%`
-                          : `${p.summary.openCount} activas · Liquidez ${cashPct.toFixed(0)}%`}
-                      </span>
-                      {!isSimple && (
-                        <span className="text-[var(--text-muted)]">
-                          Piso mín. {p.minCashReservePct}%
-                        </span>
-                      )}
-                    </div>
-                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
-                      <div
-                        className="h-full rounded-full bg-[var(--liquidity)] transition-all"
-                        style={{ width: `${cashPct}%` }}
-                      />
-                    </div>
-                  </div>
 
                   {/* Simulated 3-Year Strip (2026 YTD, 2025 & 2024) */}
                   <div className="mt-4 rounded-lg border border-[var(--border-subtle)]/80 bg-[var(--bg-subtle)] px-3 py-2.5">
@@ -711,8 +1004,10 @@ export function PortfoliosHubPanel({
                       {p.symbols.length === 0 ? "Global" : p.symbols.slice(0, 3).join(" · ")}
                     </span>
                   </div>
-                  <span className="shrink-0 font-medium text-[var(--text-primary)]">
-                    {fmtRelativeTime(p.lastDecisionAt)}
+                  <span className="shrink-0 font-mono text-[10.5px] font-medium text-[var(--text-secondary)]">
+                    {!isLive2027 && p.isPreset
+                      ? `${p.cycleYear}: ${p.summary.totalReturnPct >= 0 ? "+" : ""}${p.summary.totalReturnPct.toFixed(1)}%`
+                      : fmtRelativeTime(p.lastDecisionAt)}
                   </span>
                 </div>
               </div>

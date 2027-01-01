@@ -7,13 +7,14 @@ import {
   Coins,
   LayoutGrid,
   Plus,
+  Radio,
   Settings,
   X,
 } from "lucide-react";
 import type { ArgentinaMacroData, CurrencyMode } from "@/lib/argentina/cedears";
 import { EXPERIENCE_LEVELS, ExperienceLevel } from "@/lib/ui/experience";
 
-export type AppNavView = "PORTFOLIOS" | "PORTFOLIO" | "DIVIDENDS" | "RADAR";
+export type AppNavView = "PORTFOLIOS" | "LIVE_2027" | "PORTFOLIO" | "DIVIDENDS" | "RADAR";
 
 interface AppSidebarProps {
   view: AppNavView;
@@ -114,6 +115,13 @@ export function AppSidebar({
           icon={<LayoutGrid className="h-4 w-4" />}
           label="Carteras"
           onClick={() => navTo("PORTFOLIOS")}
+        />
+        <SidebarItem
+          active={view === "LIVE_2027"}
+          icon={<Radio className="h-4 w-4" />}
+          label="Carteras 2027"
+          badge="En vivo"
+          onClick={() => navTo("LIVE_2027")}
         />
         <SidebarItem
           active={view === "PORTFOLIO"}
@@ -250,7 +258,7 @@ function SidebarItem({
   active: boolean;
   icon: React.ReactNode;
   label: string;
-  badge?: number;
+  badge?: number | string;
   onClick: () => void;
 }) {
   return (
