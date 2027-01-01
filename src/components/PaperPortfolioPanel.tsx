@@ -318,7 +318,7 @@ export function PaperPortfolioPanel({
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `quantradar-${account.id}-trades.csv`;
+    a.download = `miportafolio-${account.id}-trades.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -690,7 +690,7 @@ export function PaperPortfolioPanel({
                       <Line
                         type="monotone"
                         dataKey="strategyEquity"
-                        name="Estrategia QuantRadar"
+                        name="Estrategia MiPortafolio"
                         stroke="var(--brand-accent)"
                         strokeWidth={2}
                         dot={false}

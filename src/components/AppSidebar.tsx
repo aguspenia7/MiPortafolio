@@ -62,22 +62,19 @@ export function AppSidebar({
             className="h-5 w-5 shrink-0 text-white"
             aria-hidden="true"
           >
-            <circle cx="12" cy="12" r="8.5" stroke="currentColor" strokeWidth="1.6" />
-            <circle cx="12" cy="12" r="4.5" stroke="currentColor" strokeWidth="1.5" opacity="0.6" />
-            <line
-              x1="12"
-              y1="12"
-              x2="18.2"
-              y2="5.8"
+            <rect x="3" y="3" width="18" height="18" rx="5" stroke="currentColor" strokeWidth="1.6" />
+            <polyline
+              points="7 14.5 10.5 11 13 13 17 8.5"
               stroke="currentColor"
               strokeWidth="1.75"
               strokeLinecap="round"
+              strokeLinejoin="round"
             />
-            <circle cx="12" cy="12" r="1.5" fill="currentColor" />
+            <circle cx="17" cy="8.5" r="1.4" fill="currentColor" />
           </svg>
           <div>
             <div className="text-[14px] font-bold leading-none tracking-tight text-white">
-              QuantRadar
+              MiPortafolio
             </div>
             <div className="mt-0.5 text-[10px] font-medium text-zinc-400">
               {currencyMode === "ARS" ? "Argentina · Pesos" : "Internacional · USD"}

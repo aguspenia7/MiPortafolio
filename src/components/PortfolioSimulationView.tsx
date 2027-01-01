@@ -246,7 +246,7 @@ export function PortfolioSimulationView({
               <Line
                 type="monotone"
                 dataKey="strategyEquity"
-                name="Estrategia QuantRadar"
+                name="Estrategia MiPortafolio"
                 stroke="var(--brand-accent)"
                 strokeWidth={2}
                 dot={false}

@@ -37,7 +37,7 @@ export function MethodologyModal({ open, onClose }: MethodologyModalProps) {
               Metodología y Criterios de Evaluación
             </h3>
             <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
-              Cómo QuantRadar estudia acciones y bonos, protege la liquidez y simula resultados históricos
+              Cómo MiPortafolio estudia acciones y bonos, protege la liquidez y simula resultados históricos
             </p>
           </div>
           <button

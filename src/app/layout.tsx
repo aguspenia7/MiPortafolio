@@ -17,7 +17,7 @@ const ibmPlexMono = IBM_Plex_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "QuantRadar — El mayor rendimiento de tu plata",
+  title: "MiPortafolio — El mayor rendimiento de tu plata",
   description:
     "Cuidamos tu plata y buscamos el mayor rendimiento posible en cada cartera. Invertí en dólares o desde Argentina con CEDEARs en pesos, superando la inflación con oportunidades reales.",
 };

@@ -226,7 +226,7 @@ export function PortfoliosHubPanel({
                 <span className="h-1.5 w-1.5 rounded-full bg-sky-400" />
                 {isArs
                   ? "Invertí desde Argentina · Pesos y Dólares"
-                  : "QuantRadar · Gestión Inteligente de Carteras"}
+                  : "MiPortafolio · Gestión Inteligente de Carteras"}
               </div>
 
               <h1 className="mt-4 text-3xl font-bold leading-[1.12] tracking-tight text-white sm:text-4xl">
