@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
-import { Check, Loader2, Play, Plus, X } from "lucide-react";
+import React, { useEffect, useMemo, useState } from "react";
+import { ArrowRight, Check, CheckCircle2, Loader2, Play, Plus, X } from "lucide-react";
 import {
   ArgentinaMacroData,
   CurrencyMode,
@@ -16,9 +16,10 @@ import {
   RISK_PROFILE_DEFAULTS,
   RiskProfile,
 } from "@/lib/paper/presets";
-import type { PortfolioSimulationResult } from "@/lib/portfolio/simulator";
+import type { PortfolioStudyAndSimulationResult } from "@/lib/portfolio/analyze-service";
 import type { ExperienceLevel } from "@/lib/ui/experience";
 import { AssetLogo } from "./AssetLogo";
+import { CreationStudyReport } from "./CreationStudyReport";
 
 interface PortfolioBuilderModalProps {
   open: boolean;
@@ -68,9 +69,29 @@ export function PortfolioBuilderModal({
   const [initialBalance, setInitialBalance] = useState(10000);
   const [minCashReservePct, setMinCashReservePct] = useState(25);
   const [submitting, setSubmitting] = useState(false);
+  const [finishing, setFinishing] = useState(false);
   const [previewLoading, setPreviewLoading] = useState(false);
-  const [previewSim, setPreviewSim] = useState<PortfolioSimulationResult | null>(null);
+  const [previewStudy, setPreviewStudy] =
+    useState<PortfolioStudyAndSimulationResult | null>(null);
+  const [createdView, setCreatedView] = useState<{
+    meta: {
+      id: string;
+      name: string;
+      openPositionsCount: number;
+      lastDecisionSummary: string | null;
+    };
+    study: PortfolioStudyAndSimulationResult | null;
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) {
+      setCreatedView(null);
+      setPreviewStudy(null);
+      setError(null);
+      setFinishing(false);
+    }
+  }, [open]);
 
   const inferredCategory: PortfolioCategory = useMemo(() => {
     if (selectedThemes.length === 1) {
@@ -91,7 +112,7 @@ export function PortfolioBuilderModal({
   const toggleTheme = (themeId: string) => {
     const theme = PORTFOLIO_THEMES.find((t) => t.id === themeId);
     if (!theme) return;
-    setPreviewSim(null);
+    setPreviewStudy(null);
 
     const alreadySelected = selectedThemes.includes(themeId);
     const nextThemes = alreadySelected
@@ -132,7 +153,7 @@ export function PortfolioBuilderModal({
     setRiskProfile(profile);
     const def = RISK_PROFILE_DEFAULTS[profile];
     setMinCashReservePct(def.minCashReservePct);
-    setPreviewSim(null);
+    setPreviewStudy(null);
   };
 
   const handleAddCustomTicker = () => {
@@ -144,7 +165,7 @@ export function PortfolioBuilderModal({
     }
     if (!symbols.includes(clean)) {
       setSymbols((prev) => [...prev, clean]);
-      setPreviewSim(null);
+      setPreviewStudy(null);
     }
     setCustomTicker("");
     setError(null);
@@ -152,7 +173,7 @@ export function PortfolioBuilderModal({
 
   const handleRemoveSymbol = (sym: string) => {
     setSymbols((prev) => prev.filter((s) => s !== sym));
-    setPreviewSim(null);
+    setPreviewStudy(null);
   };
 
   const handlePreviewSimulation = async () => {
@@ -183,7 +204,7 @@ export function PortfolioBuilderModal({
         setError(json.error || "No se pudo simular la cartera.");
         return;
       }
-      setPreviewSim(json.simulation as PortfolioSimulationResult);
+      setPreviewStudy(json as PortfolioStudyAndSimulationResult);
     } catch {
       setError("Error de red ejecutando la simulación.");
     } finally {
@@ -229,13 +250,20 @@ export function PortfolioBuilderModal({
         return;
       }
 
-      await onCreated({
+      const meta = {
         id: json.portfolio.account.id,
         name: json.portfolio.account.name,
         openPositionsCount: json.portfolio.summary.openCount,
         lastDecisionSummary: json.portfolio.account.lastDecisionSummary,
-      });
-      onClose();
+      };
+      const study = (json.study ?? null) as PortfolioStudyAndSimulationResult | null;
+
+      if (study && (study.annualBacktests.length > 0 || study.opportunities.length > 0)) {
+        setCreatedView({ meta, study });
+      } else {
+        await onCreated(meta);
+        onClose();
+      }
     } catch {
       setError("Error de red al crear la cartera.");
     } finally {
@@ -243,13 +271,107 @@ export function PortfolioBuilderModal({
     }
   };
 
+  const handleFinishAndOpen = async () => {
+    if (!createdView) {
+      onClose();
+      return;
+    }
+    setFinishing(true);
+    try {
+      await onCreated(createdView.meta);
+      onClose();
+    } finally {
+      setFinishing(false);
+    }
+  };
+
+  if (createdView && createdView.study) {
+    return (
+      <div
+        className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
+        onClick={() => void handleFinishAndOpen()}
+      >
+        <div
+          className="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-2xl"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {/* Post-Creation Header */}
+          <div className="flex items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-6 py-4">
+            <div className="flex items-start gap-3">
+              <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--positive-soft)] text-[var(--positive)]">
+                <CheckCircle2 className="h-4.5 w-4.5" />
+              </div>
+              <div>
+                <h2 className="text-base font-semibold tracking-tight text-[var(--text-primary)]">
+                  Cartera creada: {createdView.meta.name}
+                </h2>
+                <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+                  Así habría rendido tu selección buscando oportunidades reales año por año (sin conocer el futuro).
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleFinishAndOpen()}
+              disabled={finishing}
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--border-subtle)] text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          {/* Report Body */}
+          <div className="flex-1 overflow-y-auto p-6">
+            <CreationStudyReport
+              portfolioName={createdView.meta.name}
+              initialCapitalUsd={Math.max(100, Number(initialBalance) || 10000)}
+              study={createdView.study}
+              currencyMode={currencyMode}
+              argMacro={argMacro}
+              experienceLevel={experienceLevel}
+            />
+          </div>
+
+          {/* Footer */}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] px-6 py-4">
+            <span className="text-[11px] text-[var(--text-muted)]">
+              {createdView.meta.openPositionsCount > 0
+                ? `${createdView.meta.openPositionsCount} posición(es) abierta(s) en oportunidades reales.`
+                : "Iniciada en efectivo esperando el mejor precio de entrada."}
+            </span>
+            <button
+              type="button"
+              onClick={() => void handleFinishAndOpen()}
+              disabled={finishing}
+              className="inline-flex h-10 items-center gap-2 rounded-lg bg-[var(--cta-bg)] px-5 text-xs font-semibold text-[var(--cta-text)] transition hover:bg-[var(--cta-hover)] disabled:opacity-60"
+            >
+              {finishing ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  Abriendo...
+                </>
+              ) : (
+                <>
+                  Abrir mi cartera
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
       onClick={onClose}
     >
       <div
-        className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-2xl"
+        className={`flex max-h-[92vh] w-full flex-col overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-2xl transition-all ${
+          previewStudy ? "max-w-4xl" : "max-w-3xl"
+        }`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -334,7 +456,7 @@ export function PortfolioBuilderModal({
                       type="button"
                       onClick={() => {
                         setInvestorStrategy(strat.id);
-                        setPreviewSim(null);
+                        setPreviewStudy(null);
                       }}
                       className={`rounded-lg border p-3 text-left transition ${
                         active
@@ -518,7 +640,7 @@ export function PortfolioBuilderModal({
                       value={minCashReservePct}
                       onChange={(e) => {
                         setMinCashReservePct(Number(e.target.value));
-                        setPreviewSim(null);
+                        setPreviewStudy(null);
                       }}
                       className="w-40 accent-[var(--brand-accent)]"
                     />
@@ -531,54 +653,49 @@ export function PortfolioBuilderModal({
               )}
 
               <div
-                className={`flex flex-wrap items-center justify-between gap-3 ${
+                className={`flex flex-col gap-3 ${
                   isSimple ? "" : "mt-3 border-t border-[var(--border-subtle)] pt-3"
                 }`}
               >
-                <button
-                  type="button"
-                  disabled={previewLoading || symbols.length === 0}
-                  onClick={() => void handlePreviewSimulation()}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-card)] px-3 text-xs font-semibold text-[var(--text-primary)] transition hover:bg-[var(--bg-hover)] disabled:opacity-50"
-                >
-                  {previewLoading ? (
-                    <>
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      Simulando 2 años...
-                    </>
-                  ) : (
-                    <>
-                      <Play className="h-3 w-3" />
-                      Previsualizar Simulación 2A
-                    </>
-                  )}
-                </button>
-
-                {previewSim && (
-                  <div className="flex flex-wrap items-center gap-3 font-mono text-xs tabular-nums">
-                    <span
-                      className={`font-semibold ${
-                        previewSim.strategy.netReturnPct >= 0
-                          ? "text-[var(--positive)]"
-                          : "text-[var(--negative)]"
-                      }`}
-                    >
-                      Estrategia: {previewSim.strategy.netReturnPct >= 0 ? "+" : ""}
-                      {previewSim.strategy.netReturnPct.toFixed(1)}%
-                    </span>
-                    <span className="text-[var(--text-secondary)]">
-                      B&amp;H: {previewSim.buyAndHold.netReturnPct >= 0 ? "+" : ""}
-                      {previewSim.buyAndHold.netReturnPct.toFixed(1)}%
-                    </span>
-                    {previewSim.strategy.dividendReturnPct >= 0.1 && (
-                      <span className="text-[var(--positive)]">
-                        +{previewSim.strategy.dividendReturnPct.toFixed(1)}% div.
-                      </span>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <button
+                    type="button"
+                    disabled={previewLoading || symbols.length === 0}
+                    onClick={() => void handlePreviewSimulation()}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-card)] px-3 text-xs font-semibold text-[var(--text-primary)] transition hover:bg-[var(--bg-hover)] disabled:opacity-50"
+                  >
+                    {previewLoading ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        Analizando oportunidades año por año...
+                      </>
+                    ) : (
+                      <>
+                        <Play className="h-3 w-3" />
+                        Simular años anteriores (2024–2026)
+                      </>
                     )}
-                    <span className="text-[var(--text-muted)]">
-                      DD -{previewSim.strategy.maxDrawdownPct.toFixed(1)}% · Caja{" "}
-                      {previewSim.strategy.avgCashPct.toFixed(0)}%
+                  </button>
+
+                  {previewStudy && (
+                    <span className="text-[11px] font-medium text-[var(--text-muted)]">
+                      {previewStudy.annualBacktests.length} año(s) simulados ·{" "}
+                      {previewStudy.opportunities.length} activos analizados
                     </span>
+                  )}
+                </div>
+
+                {previewStudy && (
+                  <div className="pt-1">
+                    <CreationStudyReport
+                      portfolioName={name.trim() || "Tu cartera"}
+                      initialCapitalUsd={Math.max(100, Number(initialBalance) || 10000)}
+                      study={previewStudy}
+                      currencyMode={currencyMode}
+                      argMacro={argMacro}
+                      experienceLevel={experienceLevel}
+                      compact
+                    />
                   </div>
                 )}
               </div>

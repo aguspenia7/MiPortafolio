@@ -14,7 +14,10 @@ import {
   PortfolioCategory,
   RiskProfile,
 } from "@/lib/paper/presets";
-import { runPortfolioStudyAndSimulation } from "@/lib/portfolio/analyze-service";
+import {
+  PortfolioStudyAndSimulationResult,
+  runPortfolioStudyAndSimulation,
+} from "@/lib/portfolio/analyze-service";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -108,6 +111,7 @@ export async function POST(req: NextRequest) {
     // Evaluate full 3-year institutional study (2026 YTD, 2025, 2024) on creation
     const currentYear = new Date().getUTCFullYear();
     let didHydrateYtd = false;
+    let studyResult: PortfolioStudyAndSimulationResult | null = null;
     let summaryText =
       currentYear >= LIVE_START_YEAR
         ? `Ciclo ${currentYear} iniciado con $${created.initialBalance.toLocaleString("en-US")} — evaluando oportunidades institucionales.`
@@ -124,6 +128,7 @@ export async function POST(req: NextRequest) {
         maxOpenPositions: created.maxOpenPositions,
         years: 2,
       });
+      studyResult = study;
 
       if (study.annualBacktests.length > 0) {
         await saveSimulatedAnnualResults(created.id, study.annualBacktests);
@@ -161,7 +166,7 @@ export async function POST(req: NextRequest) {
     const portfolio = await syncPaperPortfolio({ accountId: created.id, syncPrices: false });
     const leaderboard = await syncAllPortfolios({ syncPrices: false });
 
-    return NextResponse.json({ portfolio, leaderboard }, { status: 201 });
+    return NextResponse.json({ portfolio, leaderboard, study: studyResult }, { status: 201 });
   } catch (err) {
     const message =
       err instanceof Error ? err.message : "No se pudo crear la cartera.";
