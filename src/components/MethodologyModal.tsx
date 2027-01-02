@@ -3,14 +3,14 @@
 import React, { useEffect } from "react";
 import { X } from "lucide-react";
 import { INVESTOR_STRATEGY_LIST } from "@/lib/paper/presets";
-import { RADAR_PATTERNS } from "@/lib/radar/patterns";
 
 interface MethodologyModalProps {
   open: boolean;
   onClose: () => void;
+  onOpenLegal?: () => void;
 }
 
-export function MethodologyModal({ open, onClose }: MethodologyModalProps) {
+export function MethodologyModal({ open, onClose, onOpenLegal }: MethodologyModalProps) {
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -37,12 +37,13 @@ export function MethodologyModal({ open, onClose }: MethodologyModalProps) {
               Metodología y Criterios de Evaluación
             </h3>
             <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
-              Cómo MiPortafolio estudia acciones y bonos, protege la liquidez y simula resultados históricos
+              Cómo MiPortafolio estudia acciones y bonos, protege la liquidez y ejecuta seguimiento real
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
+            aria-label="Cerrar metodología"
             className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
           >
             <X className="h-4 w-4" />
@@ -52,20 +53,28 @@ export function MethodologyModal({ open, onClose }: MethodologyModalProps) {
         <div className="space-y-6 overflow-y-auto p-6 text-xs">
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             <Pillar
-              title="Buy & Hold Institucional (Baja Rotación)"
-              body="Compramos empresas de alta calidad sin longs, shorts ni techos fijos que corten ganadores temprano. Las grandes ganancias vienen de mantener compounders a través de correcciones normales."
+              title="1. Buy & Hold Institucional (Baja Rotación)"
+              body="Compramos empresas de alta calidad sin longs, shorts ni techos fijos que corten ganadores temprano. Las mayores ganancias vienen de mantener compounders a través de correcciones normales."
             />
             <Pillar
-              title="Estudio en 4 Pilares Causales"
-              body="Cada activo se puntúa sin mirar el futuro en: Calidad de negocio (foso y eficiencia de volatilidad), Tendencia 6–12M (EMA 200), Precio de entrada (descuento real desde máx. 52s) y Consistencia."
+              title="2. Estudio Causal en 4 Pilares (Cero Look-Ahead)"
+              body="Cada día se evalúa solo con los datos disponibles hasta esa fecha en: calidad de negocio, tendencia 6–12M (EMA 200), precio de entrada (descuento desde máx. 52s) y consistencia."
             />
             <Pillar
-              title="Núcleo + Reserva Táctica Protegida"
-              body="Entre 70% y 88% se construye escalonadamente en los mejores líderes. Entre 12% y 30% queda en efectivo táctico que no se gasta en ruido diario: solo se despliega en caídas reales o drawdowns ≥ 10%."
+              title="3. Liquidez Táctica + Aportes Mensuales (DCA)"
+              body="La reserva táctica no se gasta en ruido diario: se despliega en oportunidades reales o caídas ≥ 10%. También podés simular aportes mensuales automáticos para ver cómo dirigir cada depósito."
             />
             <Pillar
-              title="Revisión Trimestral y Cero Look-Ahead Bias"
-              body="Sin salidas de pánico por -20% ni rotación cada 20 días. Solo se revisa una vez por trimestre (máx. 1 cambio si una posición débil bajo EMA 200 queda +20 pts abajo de un líder A+/A sano)."
+              title="4. Horario Regular Estricto y Precios Reales"
+              body="Las operaciones sobre acciones, ETFs, ADRs y bonos de EE.UU. solo se ejecutan en sesión regular NYSE/NASDAQ (09:30–16:00 ET) usando Yahoo Finance regularMarketPrice, sin pre-market ni after-hours. En Modo Pro los fundamentales se leen en vivo del mercado."
+            />
+            <Pillar
+              title="5. Argentina: Paridad CEDEAR BYMA y Dólar CCL Real"
+              body="Toda cifra en pesos utiliza el tipo de cambio CCL histórico real de cada período y los ratios oficiales de CEDEARs de BYMA, mostrando siempre la equivalencia exacta en dólares (US$)."
+            />
+            <Pillar
+              title="6. Notificaciones Automáticas en Vivo"
+              body="Cada cartera modelo y cada cartera personalizada registra un feed unificado de compras, ventas y rotaciones ejecutadas automáticamente, con precio, cantidad y motivo."
             />
           </div>
 
@@ -96,32 +105,23 @@ export function MethodologyModal({ open, onClose }: MethodologyModalProps) {
             </div>
           </div>
 
-          <div>
-            <h4 className="mb-3 text-sm font-semibold text-[var(--text-primary)]">
-              Catálogo de Patrones Históricos ({RADAR_PATTERNS.length})
-            </h4>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              {RADAR_PATTERNS.map((p) => (
-                <div
-                  key={p.id}
-                  className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-3"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-medium text-[var(--text-primary)]">{p.name}</span>
-                    <span
-                      className={`font-mono text-[10px] font-semibold ${
-                        p.side === "LONG" ? "text-[var(--positive)]" : "text-[var(--negative)]"
-                      }`}
-                    >
-                      {p.side}
-                    </span>
-                  </div>
-                  <p className="mt-1 text-[11px] leading-snug text-[var(--text-secondary)]">
-                    {p.description}
-                  </p>
-                </div>
-              ))}
-            </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-4 py-3 text-[11px] text-[var(--text-secondary)]">
+            <span>
+              Herramienta educativa y de simulación cuantitativa. No constituye asesoramiento
+              financiero personalizado ni custodia fondos.
+            </span>
+            {onOpenLegal && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenLegal();
+                }}
+                className="font-semibold text-[var(--text-primary)] underline underline-offset-2 hover:text-[var(--positive)]"
+              >
+                Ver Aviso Legal y CNV
+              </button>
+            )}
           </div>
         </div>
       </div>

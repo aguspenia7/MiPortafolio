@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect } from "react";
-import { Check, Globe, HelpCircle, Moon, Sun, X } from "lucide-react";
+import { Check, Globe, HelpCircle, Moon, Scale, Sun, X } from "lucide-react";
 import type { CurrencyMode } from "@/lib/argentina/cedears";
 import { EXPERIENCE_LEVELS, ExperienceLevel } from "@/lib/ui/experience";
 
@@ -14,6 +14,7 @@ interface SettingsModalProps {
   onChangeExperience: (next: ExperienceLevel) => void;
   onToggleTheme: () => void;
   onOpenMethodology: () => void;
+  onOpenLegal?: () => void;
   onClose: () => void;
 }
 
@@ -26,6 +27,7 @@ export function SettingsModal({
   onChangeExperience,
   onToggleTheme,
   onOpenMethodology,
+  onOpenLegal,
   onClose,
 }: SettingsModalProps) {
   useEffect(() => {
@@ -172,17 +174,32 @@ export function SettingsModal({
               {isDark ? "Cambiar a tema claro" : "Cambiar a tema oscuro"}
             </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onOpenMethodology();
-              }}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3.5 font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
-            >
-              <HelpCircle className="h-3.5 w-3.5" />
-              Metodología
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenMethodology();
+                }}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3.5 font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+              >
+                <HelpCircle className="h-3.5 w-3.5" />
+                Metodología
+              </button>
+              {onOpenLegal && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenLegal();
+                  }}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3.5 font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                >
+                  <Scale className="h-3.5 w-3.5" />
+                  Aviso Legal y CNV
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </div>

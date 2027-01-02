@@ -13,6 +13,7 @@ import {
 import { AppSidebar } from "@/components/AppSidebar";
 import { ChartAuditModal } from "@/components/ChartAuditModal";
 import { DividendCalculatorPanel } from "@/components/DividendCalculatorPanel";
+import { LegalDisclaimerModal } from "@/components/LegalDisclaimerModal";
 import { LiveNotificationsPanel } from "@/components/LiveNotificationsPanel";
 import { MethodologyModal } from "@/components/MethodologyModal";
 import { MyPortfoliosPanel } from "@/components/MyPortfoliosPanel";
@@ -91,6 +92,7 @@ export function BacktestStudioClient() {
   const [toast, setToast] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showMethodology, setShowMethodology] = useState(false);
+  const [showLegalModal, setShowLegalModal] = useState(false);
 
   const [auditModal, setAuditModal] = useState<{
     open: boolean;
@@ -720,8 +722,18 @@ export function BacktestStudioClient() {
                     ? "Buscar empresa, CEDEAR o cartera..."
                     : "Buscar acción, bono o cartera..."
                 }
-                className="h-9 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] pl-9 pr-3 text-xs text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none transition focus:border-[var(--border-strong)] focus:bg-[var(--bg-card)]"
+                className="h-9 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] pl-9 pr-8 text-xs text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none transition focus:border-[var(--border-strong)] focus:bg-[var(--bg-card)]"
               />
+              {searchQuery.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  aria-label="Limpiar búsqueda"
+                  className="absolute right-2 top-1/2 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded text-[var(--text-muted)] transition hover:bg-[var(--bg-card)] hover:text-[var(--text-primary)]"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
             </form>
           </div>
 
@@ -829,6 +841,7 @@ export function BacktestStudioClient() {
               }}
               onRebalanceNow={handleRebalanceAll}
               onDeleteCustom={handleDeleteCustom}
+              onClearSearch={() => setSearchQuery("")}
             />
           )}
 
@@ -851,6 +864,7 @@ export function BacktestStudioClient() {
               onOpenDividends={() => setView("DIVIDENDS")}
               onRebalanceNow={handleRebalanceAll}
               onDeleteCustom={handleDeleteCustom}
+              onClearSearch={() => setSearchQuery("")}
             />
           )}
 
@@ -971,6 +985,46 @@ export function BacktestStudioClient() {
             />
           )}
         </main>
+
+        <footer className="mt-12 border-t border-[var(--border-subtle)] bg-[var(--bg-card)]/60">
+          <div className="mx-auto flex w-full max-w-7xl flex-col gap-3 px-4 py-5 text-[11px] text-[var(--text-muted)] sm:flex-row sm:items-center sm:justify-between lg:px-8">
+            <div className="space-y-0.5">
+              <div className="font-medium text-[var(--text-secondary)]">
+                © 2027 MiPortafolio · Córdoba, Argentina
+              </div>
+              <p className="max-w-xl leading-snug">
+                Herramienta informativa y de simulación cuantitativa. No constituye asesoramiento
+                financiero personalizado ni custodia fondos.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+              <button
+                type="button"
+                onClick={() => setShowMethodology(true)}
+                className="transition hover:text-[var(--text-primary)]"
+              >
+                Metodología
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowLegalModal(true)}
+                className="transition hover:text-[var(--text-primary)]"
+              >
+                Aviso Legal y CNV
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowSettingsModal(true)}
+                className="transition hover:text-[var(--text-primary)]"
+              >
+                Configuración
+              </button>
+              <span className="font-mono text-[10.5px] text-[var(--text-muted)]">
+                NYSE/NASDAQ 09:30–16:00 ET
+              </span>
+            </div>
+          </div>
+        </footer>
       </div>
 
       <SettingsModal
@@ -982,6 +1036,7 @@ export function BacktestStudioClient() {
         onChangeExperience={handleChangeExperience}
         onToggleTheme={toggleTheme}
         onOpenMethodology={() => setShowMethodology(true)}
+        onOpenLegal={() => setShowLegalModal(true)}
         onClose={() => setShowSettingsModal(false)}
       />
 
@@ -1020,6 +1075,12 @@ export function BacktestStudioClient() {
       <MethodologyModal
         open={showMethodology}
         onClose={() => setShowMethodology(false)}
+        onOpenLegal={() => setShowLegalModal(true)}
+      />
+
+      <LegalDisclaimerModal
+        open={showLegalModal}
+        onClose={() => setShowLegalModal(false)}
       />
     </div>
   );

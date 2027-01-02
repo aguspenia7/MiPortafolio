@@ -476,7 +476,7 @@ export const PRESET_PORTFOLIOS: PresetPortfolioDef[] = [
     id: "preset-cedears-conservador",
     name: "CEDEARs Argentina · Conservadora",
     description:
-      "100% operable en pesos desde Argentina (SPY, KO, PG, JNJ, BRK-B, GLD, DIA). Busca cubrirte del dólar, ganarle a la inflación y sumar dividendos en USD.",
+      "100% operable en pesos desde Argentina (SPY, KO, PG, JNJ, BRK-B, GLD, DIA). Busca proteger tu capital en dólares y sumar dividendos en USD.",
     category: "CEDEARS",
     riskProfile: "CONSERVADOR",
     investorStrategy: "BUFFETT_VALUE",

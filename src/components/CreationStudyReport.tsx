@@ -7,6 +7,7 @@ import {
   CurrencyMode,
   computeCedearPriceArs,
   formatArs,
+  formatUsdExact,
   getCedearSpec,
 } from "@/lib/argentina/cedears";
 import type { PortfolioStudyAndSimulationResult } from "@/lib/portfolio/analyze-service";
@@ -26,14 +27,11 @@ interface CreationStudyReportProps {
 }
 
 function fmtUsd(v: number): string {
-  return `$${Math.abs(v).toLocaleString("en-US", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })}`;
+  return formatUsdExact(v);
 }
 
 function fmtSignedUsd(v: number): string {
-  return `${v >= 0 ? "+" : "-"}${fmtUsd(v)}`;
+  return `${v >= 0 ? "+" : "-"}${formatUsdExact(Math.abs(v))}`;
 }
 
 const EXIT_REASON_LABELS: Record<SimulatedPortfolioTrade["exitReason"], string> = {
@@ -190,6 +188,11 @@ export function CreationStudyReport({
             <div className="mt-1 font-mono text-sm font-semibold tabular-nums text-[var(--text-primary)] sm:text-base">
               {isArs ? formatArs(compounded.endArs) : fmtUsd(compounded.endUsd)}
             </div>
+            {isArs && (
+              <div className="font-mono text-[10.5px] text-[var(--text-secondary)]">
+                ({formatUsdExact(compounded.endUsd)})
+              </div>
+            )}
             <div
               className={`mt-0.5 font-mono text-[11px] font-medium tabular-nums ${
                 (isArs ? compounded.cumArsPct : compounded.cumUsdPct) >= 0
@@ -317,6 +320,11 @@ export function CreationStudyReport({
                   <div className="mt-1.5 font-mono text-sm font-semibold tabular-nums text-[var(--text-primary)]">
                     {isArs ? formatArs(endArs) : fmtUsd(s.finalEquity)}
                   </div>
+                  {isArs && (
+                    <div className="font-mono text-[10.5px] text-[var(--text-secondary)]">
+                      ({formatUsdExact(s.finalEquity)})
+                    </div>
+                  )}
 
                   <div
                     className={`mt-0.5 font-mono text-[11px] font-semibold tabular-nums ${
@@ -432,8 +440,8 @@ export function CreationStudyReport({
                         {t.pnlPct.toFixed(1)}%)
                       </span>
                       <span className="text-[10px] text-[var(--text-muted)]">
-                        ${t.entryPrice.toFixed(2)} → ${t.exitPrice.toFixed(2)}
-                        {t.dividendUsd >= 0.05 ? ` · +$${t.dividendUsd.toFixed(2)} div` : ""}
+                        US$ {t.entryPrice.toFixed(2)} → US$ {t.exitPrice.toFixed(2)}
+                        {t.dividendUsd >= 0.05 ? ` · +US$ ${t.dividendUsd.toFixed(2)} div` : ""}
                       </span>
                     </div>
                   </div>
@@ -499,13 +507,13 @@ export function CreationStudyReport({
                     <span className="font-semibold text-[var(--text-primary)]">
                       Hoy:{" "}
                       {arsPrice !== null
-                        ? formatArs(arsPrice)
+                        ? `${formatArs(arsPrice)} (US$ ${op.currentPrice.toFixed(2)})`
                         : fmtUsd(op.currentPrice)}
                     </span>
                     <span className="text-[10.5px] text-[var(--text-muted)]">
                       Buscamos:{" "}
                       {targetArsPrice !== null
-                        ? formatArs(targetArsPrice)
+                        ? `${formatArs(targetArsPrice)} (US$ ${op.targetBuyPrice.toFixed(2)})`
                         : fmtUsd(op.targetBuyPrice)}
                     </span>
                   </div>

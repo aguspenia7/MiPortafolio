@@ -61,6 +61,7 @@ interface PortfoliosHubPanelProps {
   onOpenLive2027?: () => void;
   onRebalanceNow: () => Promise<void>;
   onDeleteCustom: (accountId: string) => Promise<void>;
+  onClearSearch?: () => void;
 }
 
 interface HistoricalTrackRecord {
@@ -207,6 +208,7 @@ export function PortfoliosHubPanel({
   onOpenLive2027,
   onRebalanceNow,
   onDeleteCustom,
+  onClearSearch,
 }: PortfoliosHubPanelProps) {
   const [tab, setTab] = useState<HubTab>("ALL");
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -221,9 +223,34 @@ export function PortfoliosHubPanel({
 
   if (!leaderboard) {
     return (
-      <div className="mx-auto flex max-w-7xl items-center justify-center py-28 text-xs text-[var(--text-secondary)]">
-        <Loader2 className="mr-2 h-4 w-4 animate-spin text-[var(--text-muted)]" />
-        Cargando carteras modelo...
+      <div className="mx-auto flex w-full max-w-7xl animate-pulse flex-col gap-6 px-4 py-6 lg:px-8 lg:py-8">
+        <div className="h-[260px] w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)]" />
+        <div className="flex items-center justify-between gap-4 pt-2">
+          <div className="space-y-2">
+            <div className="h-5 w-48 rounded bg-[var(--bg-subtle)]" />
+            <div className="h-3 w-72 rounded bg-[var(--bg-subtle)]" />
+          </div>
+          <div className="h-9 w-36 rounded-lg bg-[var(--bg-subtle)]" />
+        </div>
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <div
+              key={i}
+              className="flex h-[240px] flex-col justify-between rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5"
+            >
+              <div className="space-y-3">
+                <div className="h-3 w-28 rounded bg-[var(--bg-subtle)]" />
+                <div className="h-4 w-44 rounded bg-[var(--bg-subtle)]" />
+                <div className="h-3 w-full rounded bg-[var(--bg-subtle)]" />
+                <div className="mt-4 h-16 w-full rounded-xl bg-[var(--bg-subtle)]" />
+              </div>
+              <div className="flex items-center justify-between border-t border-[var(--border-subtle)] pt-3">
+                <div className="h-5 w-24 rounded-full bg-[var(--bg-subtle)]" />
+                <div className="h-3 w-20 rounded bg-[var(--bg-subtle)]" />
+              </div>
+            </div>
+          ))}
+        </div>
       </div>
     );
   }
@@ -699,16 +726,28 @@ export function PortfoliosHubPanel({
               : "Todavía no armaste una cartera personalizada."}
           </p>
           <p className="mt-1 text-xs text-[var(--text-secondary)]">
-            Elegí tus bonos, acciones o ETFs favoritos y simulá 2 años antes de crearla.
+            {q
+              ? "Probá con otro nombre, símbolo o limpiá el filtro para ver todas las carteras."
+              : "Elegí tus bonos, acciones o ETFs favoritos y simulá 2 años antes de crearla."}
           </p>
-          <button
-            type="button"
-            onClick={onOpenBuilder}
-            className="mt-4 inline-flex h-9 items-center gap-1.5 rounded-lg bg-[var(--cta-bg)] px-4 text-xs font-semibold text-[var(--cta-text)] hover:bg-[var(--cta-hover)]"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            Armar mi Cartera
-          </button>
+          {q && onClearSearch ? (
+            <button
+              type="button"
+              onClick={onClearSearch}
+              className="mt-4 inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-card)] px-4 text-xs font-semibold text-[var(--text-primary)] transition hover:bg-[var(--bg-hover)]"
+            >
+              Limpiar búsqueda
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onOpenBuilder}
+              className="mt-4 inline-flex h-9 items-center gap-1.5 rounded-lg bg-[var(--cta-bg)] px-4 text-xs font-semibold text-[var(--cta-text)] hover:bg-[var(--cta-hover)]"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Armar mi Cartera
+            </button>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">

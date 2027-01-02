@@ -308,9 +308,26 @@ export function PaperPortfolioPanel({
 
   if (!portfolio) {
     return (
-      <div className="mx-auto flex max-w-7xl items-center justify-center py-28 text-xs text-[var(--text-secondary)]">
-        <Loader2 className="mr-2 h-4 w-4 animate-spin text-[var(--text-muted)]" />
-        Cargando tu cartera...
+      <div className="mx-auto flex w-full max-w-7xl animate-pulse flex-col gap-6 px-4 py-6 lg:px-8 lg:py-8">
+        <div className="flex items-center justify-between gap-3">
+          <div className="h-5 w-40 rounded-md bg-[var(--bg-subtle)]" />
+          <div className="flex gap-2">
+            <div className="h-9 w-36 rounded-lg bg-[var(--bg-subtle)]" />
+            <div className="h-9 w-28 rounded-lg bg-[var(--bg-subtle)]" />
+          </div>
+        </div>
+        <div className="flex gap-6 border-b border-[var(--border-subtle)] pb-3">
+          <div className="h-4 w-28 rounded bg-[var(--bg-subtle)]" />
+          <div className="h-4 w-24 rounded bg-[var(--bg-subtle)]" />
+          <div className="h-4 w-32 rounded bg-[var(--bg-subtle)]" />
+        </div>
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          <div className="space-y-4 lg:col-span-8">
+            <div className="h-28 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)]" />
+            <div className="h-[320px] rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)]" />
+          </div>
+          <div className="h-[380px] rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] lg:col-span-4" />
+        </div>
       </div>
     );
   }
@@ -333,12 +350,26 @@ export function PaperPortfolioPanel({
     opportunities.find((o) => o.symbol === selectedSymbol) ?? opportunities[0] ?? null;
 
   const liveIsUp = summary.totalReturnUsd >= 0;
+  const liveScale = isArs && ccl > 0 ? ccl : 1;
+  const liveBaseValue = Number((account.initialBalance * liveScale).toFixed(2));
   const liveChartData =
     snapshots.length >= 2
-      ? snapshots.map((s) => ({ time: s.time, equity: Number(s.equityUsd.toFixed(2)) }))
+      ? snapshots.map((s) => ({
+          time: s.time,
+          equityUsd: Number(s.equityUsd.toFixed(2)),
+          equityDisplay: Number((s.equityUsd * liveScale).toFixed(2)),
+        }))
       : [
-          { time: Math.floor(Date.now() / 1000) - 3600, equity: account.initialBalance },
-          { time: Math.floor(Date.now() / 1000), equity: Number(summary.equityUsd.toFixed(2)) },
+          {
+            time: Math.floor(Date.now() / 1000) - 3600,
+            equityUsd: account.initialBalance,
+            equityDisplay: liveBaseValue,
+          },
+          {
+            time: Math.floor(Date.now() / 1000),
+            equityUsd: Number(summary.equityUsd.toFixed(2)),
+            equityDisplay: Number((summary.equityUsd * liveScale).toFixed(2)),
+          },
         ];
 
   const handleClose = async (id: string, sellPct = 100) => {
@@ -416,32 +447,6 @@ export function PaperPortfolioPanel({
               {backLabel}
             </button>
           )}
-          {!account.isPreset && onEditPortfolio && (
-            <button
-              type="button"
-              onClick={onEditPortfolio}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-xs font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)]"
-            >
-              <Pencil className="h-3.5 w-3.5" />
-              Editar
-            </button>
-          )}
-
-          {!account.isPreset && onDeletePortfolio && (
-            <button
-              type="button"
-              onClick={() => {
-                if (window.confirm(`¿Eliminar la cartera "${account.name}"? Esta acción no se puede deshacer.`)) {
-                  void onDeletePortfolio();
-                }
-              }}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-xs font-medium text-[var(--negative)] transition hover:border-[var(--negative)]/40 hover:bg-[var(--negative-soft)]"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              Eliminar
-            </button>
-          )}
-
           {!isSimple && (
             <>
               <span className="text-[var(--border-strong)]">/</span>
@@ -625,7 +630,7 @@ export function PaperPortfolioPanel({
                   className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-xs font-medium text-[var(--negative)] hover:border-[var(--negative)]/40"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
-                  Reiniciar a $10,000
+                  Reiniciar a US$ 10,000
                 </button>
               ) : (
                 <div className="flex items-center gap-2">
@@ -1092,33 +1097,7 @@ export function PaperPortfolioPanel({
                   </p>
                 </div>
 
-                {!account.isPreset && onEditPortfolio && (
-            <button
-              type="button"
-              onClick={onEditPortfolio}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-xs font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)]"
-            >
-              <Pencil className="h-3.5 w-3.5" />
-              Editar
-            </button>
-          )}
-
-          {!account.isPreset && onDeletePortfolio && (
-            <button
-              type="button"
-              onClick={() => {
-                if (window.confirm(`¿Eliminar la cartera "${account.name}"? Esta acción no se puede deshacer.`)) {
-                  void onDeletePortfolio();
-                }
-              }}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-xs font-medium text-[var(--negative)] transition hover:border-[var(--negative)]/40 hover:bg-[var(--negative-soft)]"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              Eliminar
-            </button>
-          )}
-
-          {!isSimple && (
+                {!isSimple && (
                   <div className="flex flex-wrap items-center gap-2">
                     <div className="flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-0.5">
                     {([1, 2, 3] as const).map((y) => (
@@ -1176,22 +1155,37 @@ export function PaperPortfolioPanel({
                   {fundingMode === "MONTHLY" && (
                     <MiniMetric
                       label="Total aportado"
-                      value={fmtUsd(simulation.totalContributedUsd)}
-                      sub={`${simulation.monthlyPlanHistory.length} meses`}
+                      value={
+                        isArs && ccl > 0
+                          ? formatArs(simulation.totalContributedUsd * ccl)
+                          : formatUsdExact(simulation.totalContributedUsd, 0)
+                      }
+                      sub={
+                        isArs && ccl > 0
+                          ? `(${formatUsdExact(simulation.totalContributedUsd, 0)}) · ${simulation.monthlyPlanHistory.length} meses`
+                          : `${simulation.monthlyPlanHistory.length} meses`
+                      }
                     />
                   )}
                   <MiniMetric
                     label={fundingMode === "MONTHLY" ? "Tendrías hoy" : "Estrategia"}
                     value={
                       fundingMode === "MONTHLY"
-                        ? `${fmtUsd(simulation.strategy.finalEquity)} (${simulation.strategy.netReturnPct >= 0 ? "+" : ""}${simulation.strategy.netReturnPct.toFixed(1)}%)`
+                        ? isArs && ccl > 0
+                          ? formatArs(simulation.strategy.finalEquity * ccl)
+                          : `${formatUsdExact(simulation.strategy.finalEquity)} (${simulation.strategy.netReturnPct >= 0 ? "+" : ""}${simulation.strategy.netReturnPct.toFixed(1)}%)`
                         : `${simulation.strategy.netReturnPct >= 0 ? "+" : ""}${simulation.strategy.netReturnPct.toFixed(1)}%`
+                    }
+                    sub={
+                      fundingMode === "MONTHLY" && isArs && ccl > 0
+                        ? `(${formatUsdExact(simulation.strategy.finalEquity)}) · ${simulation.strategy.netReturnPct >= 0 ? "+" : ""}${simulation.strategy.netReturnPct.toFixed(1)}% USD`
+                        : undefined
                     }
                     positive={simulation.strategy.netReturnPct >= 0}
                   />
                   <MiniMetric
                     label={fundingMode === "MONTHLY" ? "Si comprabas ciego" : "Buy & Hold"}
-                    value={`${simulation.buyAndHold.netReturnPct >= 0 ? "+" : ""}${simulation.buyAndHold.netReturnPct.toFixed(1)}%`}
+                    value={`${simulation.buyAndHold.netReturnPct >= 0 ? "+" : ""}${simulation.buyAndHold.netReturnPct.toFixed(1)}% USD`}
                   />
                   {fundingMode === "LUMP_SUM" && (
                     <>
@@ -1203,7 +1197,7 @@ export function PaperPortfolioPanel({
                       <MiniMetric
                         label="Caja promedio"
                         value={`${simulation.strategy.avgCashPct.toFixed(0)}% USD`}
-                        sub={`${simulation.strategy.totalTrades} trades`}
+                        sub={`${simulation.strategy.totalTrades} operaciones`}
                       />
                     </>
                   )}
@@ -1471,35 +1465,12 @@ export function PaperPortfolioPanel({
                   ? "Evolución de tu cartera en vivo"
                   : "Evolución del Seguimiento en Vivo"}
               </h3>
-              {!account.isPreset && onEditPortfolio && (
-            <button
-              type="button"
-              onClick={onEditPortfolio}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-xs font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)]"
-            >
-              <Pencil className="h-3.5 w-3.5" />
-              Editar
-            </button>
-          )}
-
-          {!account.isPreset && onDeletePortfolio && (
-            <button
-              type="button"
-              onClick={() => {
-                if (window.confirm(`¿Eliminar la cartera "${account.name}"? Esta acción no se puede deshacer.`)) {
-                  void onDeletePortfolio();
-                }
-              }}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-xs font-medium text-[var(--negative)] transition hover:border-[var(--negative)]/40 hover:bg-[var(--negative-soft)]"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              Eliminar
-            </button>
-          )}
-
-          {!isSimple && (
+              {!isSimple && (
                 <span className="font-mono text-xs text-[var(--text-muted)]">
-                  Base: {fmtUsd(account.initialBalance)}
+                  Base:{" "}
+                  {isArs && ccl > 0
+                    ? `${formatArs(liveBaseValue)} (${formatUsdExact(account.initialBalance, 0)})`
+                    : formatUsdExact(account.initialBalance, 0)}
                 </span>
               )}
             </div>
@@ -1537,33 +1508,66 @@ export function PaperPortfolioPanel({
                     tickLine={false}
                     axisLine={false}
                     domain={["auto", "auto"]}
-                    tickFormatter={(v: number) => `$${v.toLocaleString("en-US")}`}
-                    width={62}
+                    tickFormatter={(v: number) =>
+                      isArs
+                        ? Math.abs(v) >= 1_000_000
+                          ? `AR$${(v / 1_000_000).toFixed(1)}M`
+                          : Math.abs(v) >= 1_000
+                            ? `AR$${(v / 1_000).toFixed(0)}k`
+                            : `AR$${v.toFixed(0)}`
+                        : `US$${v.toLocaleString("en-US", { maximumFractionDigits: 0 })}`
+                    }
+                    width={72}
                   />
                   <ReferenceLine
-                    y={account.initialBalance}
+                    y={liveBaseValue}
                     stroke="var(--border-strong)"
                     strokeDasharray="4 4"
                   />
                   <Tooltip
                     content={({ active, payload }) => {
                       if (!active || !payload?.length) return null;
-                      const pt = payload[0].payload as { time: number; equity: number };
+                      const pt = payload[0].payload as {
+                        time: number;
+                        equityUsd: number;
+                        equityDisplay: number;
+                      };
+                      const diffDisplay = pt.equityDisplay - liveBaseValue;
+                      const diffUsd = pt.equityUsd - account.initialBalance;
+                      const sign = diffUsd >= 0 ? "+" : "-";
                       return (
                         <div className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg-card)] px-3 py-2 font-mono text-[11px] shadow-md">
                           <div className="text-[10px] text-[var(--text-muted)]">
                             {fmtShortDate(pt.time)}
                           </div>
-                          <div className="mt-0.5 font-semibold text-[var(--text-primary)]">
-                            {fmtUsd(pt.equity)} ({fmtSignedUsd(pt.equity - account.initialBalance)})
-                          </div>
+                          {isArs && ccl > 0 ? (
+                            <div className="mt-0.5 space-y-0.5">
+                              <div className="font-semibold text-[var(--text-primary)]">
+                                {formatArs(pt.equityDisplay)} ({formatUsdExact(pt.equityUsd)})
+                              </div>
+                              <div
+                                className={`text-[10.5px] ${
+                                  diffUsd >= 0 ? "text-[var(--positive)]" : "text-[var(--negative)]"
+                                }`}
+                              >
+                                {diffDisplay >= 0 ? "+" : "-"}
+                                {formatArs(Math.abs(diffDisplay))} ({sign}
+                                {formatUsdExact(Math.abs(diffUsd))})
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="mt-0.5 font-semibold text-[var(--text-primary)]">
+                              {formatUsdExact(pt.equityUsd)} ({sign}
+                              {formatUsdExact(Math.abs(diffUsd))})
+                            </div>
+                          )}
                         </div>
                       );
                     }}
                   />
                   <Area
                     type="monotone"
-                    dataKey="equity"
+                    dataKey="equityDisplay"
                     stroke={liveIsUp ? "var(--positive)" : "var(--negative)"}
                     strokeWidth={2}
                     fill="url(#liveEqGrad)"
@@ -1699,32 +1703,6 @@ export function PaperPortfolioPanel({
           </div>
 
           {/* Decision Log — Intermedio & Pro */}
-          {!account.isPreset && onEditPortfolio && (
-            <button
-              type="button"
-              onClick={onEditPortfolio}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-xs font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)]"
-            >
-              <Pencil className="h-3.5 w-3.5" />
-              Editar
-            </button>
-          )}
-
-          {!account.isPreset && onDeletePortfolio && (
-            <button
-              type="button"
-              onClick={() => {
-                if (window.confirm(`¿Eliminar la cartera "${account.name}"? Esta acción no se puede deshacer.`)) {
-                  void onDeletePortfolio();
-                }
-              }}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-xs font-medium text-[var(--negative)] transition hover:border-[var(--negative)]/40 hover:bg-[var(--negative-soft)]"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              Eliminar
-            </button>
-          )}
-
           {!isSimple && (
             <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5">
               <h3 className="mb-3 text-sm font-semibold text-[var(--text-primary)]">
@@ -1770,33 +1748,7 @@ export function PaperPortfolioPanel({
                 <h3 className="text-sm font-semibold text-[var(--text-primary)]">
                   Operaciones Cerradas ({closedPositions.length})
                 </h3>
-                {!account.isPreset && onEditPortfolio && (
-            <button
-              type="button"
-              onClick={onEditPortfolio}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-xs font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)]"
-            >
-              <Pencil className="h-3.5 w-3.5" />
-              Editar
-            </button>
-          )}
-
-          {!account.isPreset && onDeletePortfolio && (
-            <button
-              type="button"
-              onClick={() => {
-                if (window.confirm(`¿Eliminar la cartera "${account.name}"? Esta acción no se puede deshacer.`)) {
-                  void onDeletePortfolio();
-                }
-              }}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-xs font-medium text-[var(--negative)] transition hover:border-[var(--negative)]/40 hover:bg-[var(--negative-soft)]"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              Eliminar
-            </button>
-          )}
-
-          {!isSimple && (
+                {!isSimple && (
                   <button
                     type="button"
                     onClick={handleExportClosedCsv}
