@@ -94,8 +94,7 @@ export function SettingsModal({
                   )}
                 </div>
                 <p className="mt-1 text-[11px] leading-snug text-[var(--text-secondary)]">
-                  Todo en pesos (CCL real), CEDEARs, acciones argentinas y comparación contra
-                  inflación INDEC.
+                  Todo en pesos (CCL real), CEDEARs con paridad BYMA y acciones argentinas.
                 </p>
               </button>
 

@@ -135,7 +135,7 @@ export function PortfolioSimulationView({
         </div>
       </div>
 
-      {/* Argentina ARS / Inflation / Real USD Banner */}
+      {/* Argentina ARS & USD Banner */}
       {isArs && argMacro && (() => {
         const perf = computeArsPerformance({
           usdReturnPct: strategy.netReturnPct,
@@ -144,7 +144,7 @@ export function PortfolioSimulationView({
           macro: argMacro,
         });
         return (
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <KpiCard
               label="Retorno en Pesos (ARS)"
               value={fmtSignedPct(perf.arsReturnPct)}
@@ -152,16 +152,10 @@ export function PortfolioSimulationView({
               sub={`CCL ${fmtSignedPct(perf.cclChangePct)} (${simulation.fromDate} → ${simulation.toDate})`}
             />
             <KpiCard
-              label={`vs Inflación INDEC (+${perf.inflationPct.toFixed(1)}%)`}
-              value={fmtSignedPct(perf.realVsInflationPct)}
-              valueCls={perf.realVsInflationPct >= 0 ? "text-[var(--positive)]" : "text-[var(--negative)]"}
-              sub={perf.realVsInflationPct >= 0 ? "Retorno real sobre inflación" : "Debajo de inflación"}
-            />
-            <KpiCard
-              label="Retorno Real en Dólares"
+              label="Retorno en Dólares (USD)"
               value={`${fmtSignedPct(perf.usdReturnPct)} USD`}
               valueCls={perf.usdReturnPct >= 0 ? "text-[var(--positive)]" : "text-[var(--negative)]"}
-              sub={`En USD constantes (CCL)`}
+              sub={`Valuado al Dólar CCL real`}
             />
           </div>
         );

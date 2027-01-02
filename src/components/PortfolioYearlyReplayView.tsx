@@ -256,7 +256,7 @@ export function PortfolioYearlyReplayView({
         })}
       </div>
 
-      {/* Argentina Pesos vs Inflación vs Dólar CCL Banner when ARS mode is active */}
+      {/* Argentina Pesos & Dólares Banner when ARS mode is active */}
       {isArs && argMacro && (() => {
         const perf = computeArsPerformance({
           usdReturnPct: sim.strategy.netReturnPct,
@@ -265,7 +265,7 @@ export function PortfolioYearlyReplayView({
           macro: argMacro,
         });
         return (
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
               <div className="text-[11px] font-medium text-[var(--text-muted)]">
                 Rendimiento en Pesos ({activeReport.year})
@@ -285,23 +285,7 @@ export function PortfolioYearlyReplayView({
             </div>
             <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
               <div className="text-[11px] font-medium text-[var(--text-muted)]">
-                vs Inflación INDEC (+{perf.inflationPct.toFixed(1)}%)
-              </div>
-              <div
-                className={`mt-1 font-mono text-2xl font-semibold tabular-nums ${
-                  perf.realVsInflationPct >= 0 ? "text-[var(--positive)]" : "text-[var(--negative)]"
-                }`}
-              >
-                {perf.realVsInflationPct >= 0 ? "+" : ""}
-                {perf.realVsInflationPct.toFixed(1)}%
-              </div>
-              <div className="mt-0.5 text-[10.5px] text-[var(--text-secondary)]">
-                {perf.realVsInflationPct >= 0 ? "Ganaste real sobre la inflación" : "Quedó abajo de la inflación"}
-              </div>
-            </div>
-            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
-              <div className="text-[11px] font-medium text-[var(--text-muted)]">
-                Rendimiento Real en Dólares
+                Rendimiento en Dólares ({activeReport.year})
               </div>
               <div
                 className={`mt-1 font-mono text-2xl font-semibold tabular-nums ${

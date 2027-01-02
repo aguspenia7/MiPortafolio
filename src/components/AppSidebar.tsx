@@ -166,18 +166,10 @@ export function AppSidebar({
                   ${argMacro.live.mep.toLocaleString("es-AR", { maximumFractionDigits: 0 })}
                 </span>
               </div>
-              {argMacro.annualMacro[2026] && (
-                <div className="flex items-center justify-between border-t border-white/10 pt-1.5">
-                  <span className="font-sans text-zinc-400">Inflación 2026</span>
-                  <span className="font-semibold text-amber-400">
-                    +{argMacro.annualMacro[2026].inflationPct.toFixed(1)}%
-                  </span>
-                </div>
-              )}
             </div>
           ) : (
             <div className="mt-1.5 text-[11px] text-zinc-400">
-              Cargando CCL e inflación…
+              Cargando CCL y MEP…
             </div>
           )}
         </div>
