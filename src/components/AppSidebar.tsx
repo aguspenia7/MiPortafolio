@@ -3,6 +3,7 @@
 import React from "react";
 import {
   Activity,
+  Bell,
   Briefcase,
   Coins,
   LayoutGrid,
@@ -14,7 +15,14 @@ import {
 import type { ArgentinaMacroData, CurrencyMode } from "@/lib/argentina/cedears";
 import { EXPERIENCE_LEVELS, ExperienceLevel } from "@/lib/ui/experience";
 
-export type AppNavView = "PORTFOLIOS" | "LIVE_2027" | "PORTFOLIO" | "DIVIDENDS" | "RADAR";
+export type AppNavView =
+  | "PORTFOLIOS"
+  | "LIVE_2027"
+  | "MY_PORTFOLIOS"
+  | "NOTIFICATIONS"
+  | "PORTFOLIO"
+  | "DIVIDENDS"
+  | "RADAR";
 
 interface AppSidebarProps {
   view: AppNavView;
@@ -22,6 +30,9 @@ interface AppSidebarProps {
   experienceLevel: ExperienceLevel;
   argMacro: ArgentinaMacroData | null;
   radarBadge?: number;
+  myPortfoliosCount?: number;
+  unreadNotificationsCount?: number;
+  activePortfolioIsPreset?: boolean;
   mobileOpen: boolean;
   onCloseMobile: () => void;
   onNavigate: (view: AppNavView) => void;
@@ -36,6 +47,9 @@ export function AppSidebar({
   experienceLevel,
   argMacro,
   radarBadge,
+  myPortfoliosCount,
+  unreadNotificationsCount,
+  activePortfolioIsPreset = true,
   mobileOpen,
   onCloseMobile,
   onNavigate,
@@ -124,10 +138,22 @@ export function AppSidebar({
           onClick={() => navTo("LIVE_2027")}
         />
         <SidebarItem
-          active={view === "PORTFOLIO"}
+          active={view === "MY_PORTFOLIOS" || (view === "PORTFOLIO" && !activePortfolioIsPreset)}
           icon={<Briefcase className="h-4 w-4" />}
-          label="Mi Cartera"
-          onClick={() => navTo("PORTFOLIO")}
+          label="Mis Carteras"
+          badge={myPortfoliosCount && myPortfoliosCount > 0 ? myPortfoliosCount : undefined}
+          onClick={() => navTo("MY_PORTFOLIOS")}
+        />
+        <SidebarItem
+          active={view === "NOTIFICATIONS"}
+          icon={<Bell className="h-4 w-4" />}
+          label="Notificaciones"
+          badge={
+            unreadNotificationsCount && unreadNotificationsCount > 0
+              ? unreadNotificationsCount
+              : undefined
+          }
+          onClick={() => navTo("NOTIFICATIONS")}
         />
         <SidebarItem
           active={view === "DIVIDENDS"}

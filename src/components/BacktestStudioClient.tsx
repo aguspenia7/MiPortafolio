@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
+  Bell,
   CheckCircle2,
   Menu,
   Search,
@@ -12,9 +13,15 @@ import {
 import { AppSidebar } from "@/components/AppSidebar";
 import { ChartAuditModal } from "@/components/ChartAuditModal";
 import { DividendCalculatorPanel } from "@/components/DividendCalculatorPanel";
+import { LiveNotificationsPanel } from "@/components/LiveNotificationsPanel";
 import { MethodologyModal } from "@/components/MethodologyModal";
-import { PaperPortfolioPanel } from "@/components/PaperPortfolioPanel";
+import { MyPortfoliosPanel } from "@/components/MyPortfoliosPanel";
+import { PaperPortfolioPanel, WorkspaceTab } from "@/components/PaperPortfolioPanel";
 import { PortfolioBuilderModal } from "@/components/PortfolioBuilderModal";
+import {
+  EditablePortfolioTarget,
+  PortfolioEditModal,
+} from "@/components/PortfolioEditModal";
 import { PortfoliosHubPanel } from "@/components/PortfoliosHubPanel";
 import { SettingsModal } from "@/components/SettingsModal";
 import { SignalRadarPanel } from "@/components/SignalRadarPanel";
@@ -25,6 +32,7 @@ import {
   CurrencyMode,
   isValidCurrencyMode,
 } from "@/lib/argentina/cedears";
+import type { PortfolioNotificationItem } from "@/lib/paper/notifications";
 import type {
   PaperPortfolioState,
   PortfoliosLeaderboardResponse,
@@ -39,13 +47,27 @@ import {
   isValidExperienceLevel,
 } from "@/lib/ui/experience";
 
-type AppView = "PORTFOLIOS" | "LIVE_2027" | "PORTFOLIO" | "DIVIDENDS" | "RADAR";
+type AppView =
+  | "PORTFOLIOS"
+  | "LIVE_2027"
+  | "MY_PORTFOLIOS"
+  | "NOTIFICATIONS"
+  | "PORTFOLIO"
+  | "DIVIDENDS"
+  | "RADAR";
+
+const LAST_SEEN_NOTIF_KEY = "miportafolio-last-seen-notif";
 
 export function BacktestStudioClient() {
   const [view, setView] = useState<AppView>("PORTFOLIOS");
+  const [returnView, setReturnView] = useState<"PORTFOLIOS" | "LIVE_2027" | "MY_PORTFOLIOS">("PORTFOLIOS");
   const [selectedAccountId, setSelectedAccountId] = useState("preset-balanced-6040");
   const [portfolio, setPortfolio] = useState<PaperPortfolioState | null>(null);
   const [leaderboard, setLeaderboard] = useState<PortfoliosLeaderboardResponse | null>(null);
+  const [notifications, setNotifications] = useState<PortfolioNotificationItem[]>([]);
+  const [byAccountTradeCount, setByAccountTradeCount] = useState<Record<string, number>>({});
+  const [notificationsLoading, setNotificationsLoading] = useState(false);
+  const [lastSeenNotifAt, setLastSeenNotifAt] = useState<string | null>(null);
   const [activeSignals, setActiveSignals] = useState<RadarSignal[]>([]);
   const [rebalancingAll, setRebalancingAll] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -57,6 +79,8 @@ export function BacktestStudioClient() {
   const macroFetchedRef = React.useRef(false);
   const [backfillingAnnual, setBackfillingAnnual] = useState(false);
   const [focusYear, setFocusYear] = useState<number | null>(null);
+  const [initialPortfolioTab, setInitialPortfolioTab] = useState<WorkspaceTab | null>(null);
+  const [editingPortfolio, setEditingPortfolio] = useState<EditablePortfolioTarget | null>(null);
   const backfillTriggeredRef = React.useRef(false);
 
   const [showBuilderModal, setShowBuilderModal] = useState(false);
@@ -95,6 +119,10 @@ export function BacktestStudioClient() {
       const savedCur = localStorage.getItem(CURRENCY_STORAGE_KEY);
       if (isValidCurrencyMode(savedCur)) {
         setCurrencyMode(savedCur);
+      }
+      const savedNotif = localStorage.getItem(LAST_SEEN_NOTIF_KEY);
+      if (savedNotif) {
+        setLastSeenNotifAt(savedNotif);
       }
     } catch {
       // ignore storage failure
@@ -219,10 +247,53 @@ export function BacktestStudioClient() {
     [selectedAccountId],
   );
 
+  const fetchNotifications = useCallback(async () => {
+    setNotificationsLoading(true);
+    try {
+      const res = await fetch("/api/notifications?limit=120");
+      if (res.ok) {
+        const json = await res.json();
+        setNotifications((json.notifications ?? []) as PortfolioNotificationItem[]);
+        setByAccountTradeCount((json.byAccountTradeCount ?? {}) as Record<string, number>);
+      }
+    } catch {
+      // ignore transient error
+    } finally {
+      setNotificationsLoading(false);
+    }
+  }, []);
+
+  const markNotificationsSeen = useCallback(() => {
+    const nowIso = new Date().toISOString();
+    setLastSeenNotifAt(nowIso);
+    try {
+      localStorage.setItem(LAST_SEEN_NOTIF_KEY, nowIso);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const unreadNotificationsCount = useMemo(() => {
+    const trades = notifications.filter(
+      (n) => n.kind === "BUY" || n.kind === "SELL" || n.kind === "ROTATE",
+    );
+    if (!lastSeenNotifAt) {
+      const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+      return trades.filter((n) => new Date(n.createdAt).getTime() >= cutoff).length;
+    }
+    const seenMs = new Date(lastSeenNotifAt).getTime();
+    return trades.filter((n) => new Date(n.createdAt).getTime() > seenMs).length;
+  }, [notifications, lastSeenNotifAt]);
+
+  const myPortfoliosCount = useMemo(
+    () => (leaderboard?.portfolios ?? []).filter((p) => !p.isPreset).length,
+    [leaderboard],
+  );
+
   useEffect(() => {
     let cancelled = false;
     const poll = async () => {
-      await fetchLeaderboard(false);
+      await Promise.all([fetchLeaderboard(false), fetchNotifications()]);
       if (!cancelled) await syncPortfolio(false, selectedAccountId);
     };
     void poll();
@@ -230,21 +301,29 @@ export function BacktestStudioClient() {
       if (view === "PORTFOLIO") {
         void syncPortfolio(false, selectedAccountId);
       }
+      void fetchNotifications();
     }, 60_000);
     return () => {
       cancelled = true;
       clearInterval(id);
     };
-  }, [syncPortfolio, fetchLeaderboard, selectedAccountId, view]);
+  }, [syncPortfolio, fetchLeaderboard, fetchNotifications, selectedAccountId, view]);
 
   const handleSelectPortfolio = useCallback(
-    (accountId: string, opts?: { openHistoryYear?: number }) => {
+    (
+      accountId: string,
+      opts?: { openHistoryYear?: number; initialTab?: WorkspaceTab },
+    ) => {
+      if (view === "PORTFOLIOS" || view === "LIVE_2027" || view === "MY_PORTFOLIOS") {
+        setReturnView(view);
+      }
       setSelectedAccountId(accountId);
       setFocusYear(opts?.openHistoryYear ?? null);
+      setInitialPortfolioTab(opts?.initialTab ?? null);
       setView("PORTFOLIO");
       void syncPortfolio(false, accountId);
     },
-    [syncPortfolio],
+    [syncPortfolio, view],
   );
 
   const openSymbols = useMemo(() => {
@@ -431,6 +510,7 @@ export function BacktestStudioClient() {
       }
       setLeaderboard(json.leaderboard as PortfoliosLeaderboardResponse);
       void syncPortfolio(false, selectedAccountId);
+      void fetchNotifications();
       showToast(
         `Estudio listo (${(json.elapsedMs / 1000).toFixed(1)}s) · ${json.autoOpenedCount} compra(s) en oportunidad real.`,
       );
@@ -439,7 +519,7 @@ export function BacktestStudioClient() {
     } finally {
       setRebalancingAll(false);
     }
-  }, [selectedAccountId, syncPortfolio, showToast]);
+  }, [selectedAccountId, syncPortfolio, fetchNotifications, showToast]);
 
   const handleDeleteCustom = useCallback(
     async (accountId: string) => {
@@ -454,11 +534,12 @@ export function BacktestStudioClient() {
       if (selectedAccountId === accountId) {
         setSelectedAccountId("preset-balanced-6040");
         void syncPortfolio(false, "preset-balanced-6040");
+        if (view === "PORTFOLIO") setView("MY_PORTFOLIOS");
       }
-      await fetchLeaderboard(false);
+      await Promise.all([fetchLeaderboard(false), fetchNotifications()]);
       showToast("Cartera eliminada.");
     },
-    [selectedAccountId, syncPortfolio, fetchLeaderboard, showToast],
+    [selectedAccountId, syncPortfolio, fetchLeaderboard, fetchNotifications, view, showToast],
   );
 
   const handlePortfolioCreated = useCallback(
@@ -468,9 +549,14 @@ export function BacktestStudioClient() {
       openPositionsCount: number;
       lastDecisionSummary: string | null;
     }) => {
+      setReturnView("MY_PORTFOLIOS");
       setSelectedAccountId(meta.id);
-      await syncPortfolio(false, meta.id);
-      await fetchLeaderboard(false);
+      setInitialPortfolioTab("PLAN");
+      await Promise.all([
+        syncPortfolio(false, meta.id),
+        fetchLeaderboard(false),
+        fetchNotifications(),
+      ]);
       setView("PORTFOLIO");
       showToast(
         meta.openPositionsCount > 0
@@ -478,7 +564,16 @@ export function BacktestStudioClient() {
           : `Cartera "${meta.name}" creada con 100% en liquidez esperando precios objetivo.`,
       );
     },
-    [fetchLeaderboard, syncPortfolio, showToast],
+    [fetchLeaderboard, fetchNotifications, syncPortfolio, showToast],
+  );
+
+  const handlePortfolioEdited = useCallback(
+    async (updated: PaperPortfolioState) => {
+      setPortfolio(updated);
+      await Promise.all([fetchLeaderboard(false), fetchNotifications()]);
+      showToast(`Cartera "${updated.account.name}" actualizada.`);
+    },
+    [fetchLeaderboard, fetchNotifications, showToast],
   );
 
   const handleViewChart = useCallback(
@@ -550,11 +645,20 @@ export function BacktestStudioClient() {
         experienceLevel={experienceLevel}
         argMacro={argMacro}
         radarBadge={activeSignals.length}
+        myPortfoliosCount={myPortfoliosCount}
+        unreadNotificationsCount={unreadNotificationsCount}
+        activePortfolioIsPreset={portfolio?.account.isPreset ?? true}
         mobileOpen={mobileMenuOpen}
         onCloseMobile={() => setMobileMenuOpen(false)}
         onNavigate={(next) => {
           setView(next);
-          if (next === "PORTFOLIOS" || next === "LIVE_2027") void fetchLeaderboard(false);
+          if (next === "PORTFOLIOS" || next === "LIVE_2027" || next === "MY_PORTFOLIOS") {
+            void fetchLeaderboard(false);
+          }
+          if (next === "NOTIFICATIONS") {
+            markNotificationsSeen();
+            void fetchNotifications();
+          }
           if (next === "PORTFOLIO") void syncPortfolio(false, selectedAccountId);
         }}
         onOpenBuilder={() => setShowBuilderModal(true)}
@@ -601,18 +705,39 @@ export function BacktestStudioClient() {
             </form>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setShowSettingsModal(true)}
-            className="inline-flex h-9 shrink-0 items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-xs font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)]"
-            title="Cambiar país/moneda, nivel de detalle o tema"
-          >
-            <span className="font-mono text-[11px] font-semibold">
-              {currencyMode === "ARS" ? "AR$ · ARS" : "US$ · USD"}
-            </span>
-            <span className="hidden h-3.5 w-px bg-[var(--border-subtle)] sm:inline-block" />
-            <Settings className="h-3.5 w-3.5 text-[var(--text-muted)]" />
-          </button>
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setView("NOTIFICATIONS");
+                markNotificationsSeen();
+                void fetchNotifications();
+              }}
+              className="relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-primary)] transition hover:border-[var(--border-strong)]"
+              title="Notificaciones de compras y ventas en vivo"
+              aria-label="Notificaciones"
+            >
+              <Bell className="h-4 w-4 text-[var(--text-secondary)]" />
+              {unreadNotificationsCount > 0 && (
+                <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--positive)] px-1 font-mono text-[9.5px] font-bold text-white">
+                  {unreadNotificationsCount > 9 ? "9+" : unreadNotificationsCount}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowSettingsModal(true)}
+              className="inline-flex h-9 shrink-0 items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-xs font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)]"
+              title="Cambiar país/moneda, nivel de detalle o tema"
+            >
+              <span className="font-mono text-[11px] font-semibold">
+                {currencyMode === "ARS" ? "AR$ · ARS" : "US$ · USD"}
+              </span>
+              <span className="hidden h-3.5 w-px bg-[var(--border-subtle)] sm:inline-block" />
+              <Settings className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+            </button>
+          </div>
         </header>
 
         {/* Subtle Toast Notifications */}
@@ -677,11 +802,59 @@ export function BacktestStudioClient() {
               experienceLevel={experienceLevel}
               currencyMode={currencyMode}
               argMacro={argMacro}
+              byAccountTradeCount={byAccountTradeCount}
               onSelectPortfolio={handleSelectPortfolio}
+              onOpenNotifications={(accountId) =>
+                handleSelectPortfolio(accountId, { initialTab: "NOTIFICATIONS" })
+              }
               onOpenBuilder={() => setShowBuilderModal(true)}
               onOpenDividends={() => setView("DIVIDENDS")}
               onRebalanceNow={handleRebalanceAll}
               onDeleteCustom={handleDeleteCustom}
+            />
+          )}
+
+          {view === "MY_PORTFOLIOS" && (
+            <MyPortfoliosPanel
+              portfolios={leaderboard?.portfolios ?? []}
+              byAccountTradeCount={byAccountTradeCount}
+              rebalancing={rebalancingAll}
+              experienceLevel={experienceLevel}
+              currencyMode={currencyMode}
+              argMacro={argMacro}
+              onCreateNew={() => setShowBuilderModal(true)}
+              onOpenPortfolio={(accountId, opts) =>
+                handleSelectPortfolio(accountId, { initialTab: opts?.initialTab })
+              }
+              onEditPortfolio={(p) =>
+                setEditingPortfolio({
+                  id: p.id,
+                  name: p.name,
+                  description: p.description,
+                  symbols: p.symbols,
+                  riskProfile: p.riskProfile,
+                  investorStrategy: p.investorStrategy,
+                  minCashReservePct: p.minCashReservePct,
+                  monthlyContributionUsd: p.monthlyContributionUsd,
+                })
+              }
+              onDeletePortfolio={handleDeleteCustom}
+              onRefreshAll={handleRebalanceAll}
+            />
+          )}
+
+          {view === "NOTIFICATIONS" && (
+            <LiveNotificationsPanel
+              notifications={notifications}
+              portfolios={leaderboard?.portfolios ?? []}
+              loading={notificationsLoading}
+              currencyMode={currencyMode}
+              argMacro={argMacro}
+              experienceLevel={experienceLevel}
+              onRefresh={fetchNotifications}
+              onOpenPortfolio={(accountId) =>
+                handleSelectPortfolio(accountId, { initialTab: "NOTIFICATIONS" })
+              }
             />
           )}
 
@@ -702,12 +875,40 @@ export function BacktestStudioClient() {
               experienceLevel={experienceLevel}
               currencyMode={currencyMode}
               argMacro={argMacro}
-              onSyncNow={() => syncPortfolio(true, selectedAccountId)}
+              onSyncNow={() => {
+                void fetchNotifications();
+                return syncPortfolio(true, selectedAccountId);
+              }}
               onSelectPortfolio={handleSelectPortfolio}
+              backLabel={
+                returnView === "MY_PORTFOLIOS"
+                  ? "Mis Carteras"
+                  : returnView === "LIVE_2027"
+                    ? "Carteras 2027"
+                    : "Carteras"
+              }
               onBackToHub={() => {
-                setView("PORTFOLIOS");
+                setView(returnView);
                 void fetchLeaderboard(false);
               }}
+              onEditPortfolio={() => {
+                if (!portfolio || portfolio.account.isPreset) return;
+                setEditingPortfolio({
+                  id: portfolio.account.id,
+                  name: portfolio.account.name,
+                  description: portfolio.account.description,
+                  symbols: portfolio.account.symbols,
+                  riskProfile: portfolio.account.riskProfile,
+                  investorStrategy: portfolio.account.investorStrategy,
+                  minCashReservePct: portfolio.account.minCashReservePct,
+                  monthlyContributionUsd: portfolio.account.monthlyContributionUsd,
+                });
+              }}
+              onDeletePortfolio={
+                portfolio && !portfolio.account.isPreset
+                  ? () => handleDeleteCustom(portfolio.account.id)
+                  : undefined
+              }
               onUpdateSettings={handleUpdateSettings}
               onBuyOpportunity={handleBuyOpportunity}
               onClosePosition={handleClosePosition}
@@ -715,6 +916,8 @@ export function BacktestStudioClient() {
               onViewChart={handleViewChart}
               initialFocusYear={focusYear}
               onConsumeFocusYear={() => setFocusYear(null)}
+              initialSubTab={initialPortfolioTab}
+              onConsumeInitialSubTab={() => setInitialPortfolioTab(null)}
             />
           )}
 
@@ -753,6 +956,16 @@ export function BacktestStudioClient() {
           setShowBuilderModal(false);
           setView("DIVIDENDS");
         }}
+      />
+
+      <PortfolioEditModal
+        open={editingPortfolio !== null}
+        portfolio={editingPortfolio}
+        experienceLevel={experienceLevel}
+        currencyMode={currencyMode}
+        argMacro={argMacro}
+        onClose={() => setEditingPortfolio(null)}
+        onSaved={handlePortfolioEdited}
       />
 
       <ChartAuditModal

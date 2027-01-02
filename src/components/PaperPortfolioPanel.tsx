@@ -1,15 +1,17 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
   CalendarClock,
   Download,
   Loader2,
+  Pencil,
   RefreshCw,
   RotateCcw,
   Settings2,
   ShieldCheck,
+  Trash2,
   Wallet,
 } from "lucide-react";
 import {
@@ -33,6 +35,7 @@ import {
   formatUsdExact,
 } from "@/lib/argentina/cedears";
 import { getAssetProfile } from "@/lib/portfolio/fundamentals";
+import { buildPortfolioNotifications } from "@/lib/paper/notifications";
 import type {
   PaperPortfolioState,
   PortfolioLeaderboardCard,
@@ -58,6 +61,7 @@ import {
 } from "./PortfolioOpportunitiesView";
 import { PortfolioSimulationView } from "./PortfolioSimulationView";
 import { PortfolioYearlyReplayView } from "./PortfolioYearlyReplayView";
+import { PortfolioNotificationsList } from "./PortfolioNotificationsList";
 import { MonthlyPlanAdvisorCard } from "./MonthlyPlanAdvisorCard";
 import {
   PortfolioOperationsList,
@@ -98,9 +102,14 @@ interface PaperPortfolioPanelProps {
   }) => Promise<void>;
   initialFocusYear?: number | null;
   onConsumeFocusYear?: () => void;
+  initialSubTab?: WorkspaceTab | null;
+  onConsumeInitialSubTab?: () => void;
+  onEditPortfolio?: () => void;
+  onDeletePortfolio?: () => Promise<void>;
+  backLabel?: string;
 }
 
-type WorkspaceTab = "PLAN" | "ANNUAL" | "SIMULATION" | "LIVE";
+export type WorkspaceTab = "PLAN" | "ANNUAL" | "SIMULATION" | "LIVE" | "NOTIFICATIONS";
 
 function fmtUsd(v: number): string {
   return `$${Math.abs(v).toLocaleString("en-US", {
@@ -159,6 +168,11 @@ export function PaperPortfolioPanel({
   onViewChart,
   initialFocusYear = null,
   onConsumeFocusYear,
+  initialSubTab = null,
+  onConsumeInitialSubTab,
+  onEditPortfolio,
+  onDeletePortfolio,
+  backLabel = "Carteras",
 }: PaperPortfolioPanelProps) {
   const [subTab, setSubTab] = useState<WorkspaceTab>("PLAN");
   const [selectedReplayYear, setSelectedReplayYear] = useState<number | null>(null);
@@ -197,6 +211,33 @@ export function PaperPortfolioPanel({
       onConsumeFocusYear?.();
     }
   }, [initialFocusYear, onConsumeFocusYear]);
+
+  useEffect(() => {
+    if (initialSubTab) {
+      setSubTab(initialSubTab);
+      onConsumeInitialSubTab?.();
+    }
+  }, [initialSubTab, onConsumeInitialSubTab]);
+
+  const portfolioNotifications = useMemo(() => {
+    if (!portfolio) return [];
+    return buildPortfolioNotifications({
+      accountId: portfolio.account.id,
+      accountName: portfolio.account.name,
+      isPreset: portfolio.account.isPreset,
+      openPositions: portfolio.openPositions,
+      closedPositions: portfolio.closedPositions,
+      decisions: portfolio.decisions ?? [],
+    });
+  }, [portfolio]);
+
+  const tradeAlertsCount = useMemo(
+    () =>
+      portfolioNotifications.filter(
+        (n) => n.kind === "BUY" || n.kind === "SELL" || n.kind === "ROTATE",
+      ).length,
+    [portfolioNotifications],
+  );
 
   const accountId = portfolio?.account.id ?? "";
   const accountMonthlyCfg = portfolio?.account.monthlyContributionUsd ?? 0;
@@ -372,9 +413,35 @@ export function PaperPortfolioPanel({
               className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)] transition hover:text-[var(--text-primary)]"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
-              Carteras
+              {backLabel}
             </button>
           )}
+          {!account.isPreset && onEditPortfolio && (
+            <button
+              type="button"
+              onClick={onEditPortfolio}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-xs font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)]"
+            >
+              <Pencil className="h-3.5 w-3.5" />
+              Editar
+            </button>
+          )}
+
+          {!account.isPreset && onDeletePortfolio && (
+            <button
+              type="button"
+              onClick={() => {
+                if (window.confirm(`¿Eliminar la cartera "${account.name}"? Esta acción no se puede deshacer.`)) {
+                  void onDeletePortfolio();
+                }
+              }}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-xs font-medium text-[var(--negative)] transition hover:border-[var(--negative)]/40 hover:bg-[var(--negative-soft)]"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Eliminar
+            </button>
+          )}
+
           {!isSimple && (
             <>
               <span className="text-[var(--border-strong)]">/</span>
@@ -398,6 +465,32 @@ export function PaperPortfolioPanel({
                 </option>
               ))}
             </select>
+          )}
+
+          {!account.isPreset && onEditPortfolio && (
+            <button
+              type="button"
+              onClick={onEditPortfolio}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-xs font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)]"
+            >
+              <Pencil className="h-3.5 w-3.5" />
+              Editar
+            </button>
+          )}
+
+          {!account.isPreset && onDeletePortfolio && (
+            <button
+              type="button"
+              onClick={() => {
+                if (window.confirm(`¿Eliminar la cartera "${account.name}"? Esta acción no se puede deshacer.`)) {
+                  void onDeletePortfolio();
+                }
+              }}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-xs font-medium text-[var(--negative)] transition hover:border-[var(--negative)]/40 hover:bg-[var(--negative-soft)]"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Eliminar
+            </button>
           )}
 
           {!isSimple && (
@@ -579,6 +672,16 @@ export function PaperPortfolioPanel({
           {isSimple
             ? "Mis Inversiones"
             : `Posiciones & Historial (${openPositions.length})`}
+        </SubTab>
+        <SubTab active={subTab === "NOTIFICATIONS"} onClick={() => setSubTab("NOTIFICATIONS")}>
+          <span className="inline-flex items-center gap-1.5">
+            Notificaciones
+            {tradeAlertsCount > 0 && (
+              <span className="rounded-full bg-[var(--positive-soft)] px-1.5 py-0.5 font-mono text-[9.5px] font-bold text-[var(--positive)]">
+                {tradeAlertsCount}
+              </span>
+            )}
+          </span>
         </SubTab>
       </div>
 
@@ -989,7 +1092,33 @@ export function PaperPortfolioPanel({
                   </p>
                 </div>
 
-                {!isSimple && (
+                {!account.isPreset && onEditPortfolio && (
+            <button
+              type="button"
+              onClick={onEditPortfolio}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-xs font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)]"
+            >
+              <Pencil className="h-3.5 w-3.5" />
+              Editar
+            </button>
+          )}
+
+          {!account.isPreset && onDeletePortfolio && (
+            <button
+              type="button"
+              onClick={() => {
+                if (window.confirm(`¿Eliminar la cartera "${account.name}"? Esta acción no se puede deshacer.`)) {
+                  void onDeletePortfolio();
+                }
+              }}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-xs font-medium text-[var(--negative)] transition hover:border-[var(--negative)]/40 hover:bg-[var(--negative-soft)]"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Eliminar
+            </button>
+          )}
+
+          {!isSimple && (
                   <div className="flex flex-wrap items-center gap-2">
                     <div className="flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-0.5">
                     {([1, 2, 3] as const).map((y) => (
@@ -1297,6 +1426,37 @@ export function PaperPortfolioPanel({
         />
       )}
 
+      {/* Per-portfolio live notifications tab */}
+      {subTab === "NOTIFICATIONS" && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-5 py-4">
+            <div>
+              <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+                Notificaciones en vivo · {account.name}
+              </h3>
+              <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+                Cada compra, venta o rotación automática ejecutada en esta cartera con fecha, cantidad y monto exacto.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void onSyncNow()}
+              disabled={syncing}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3 text-xs font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)] disabled:opacity-50"
+            >
+              {syncing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+              Actualizar
+            </button>
+          </div>
+          <PortfolioNotificationsList
+            notifications={portfolioNotifications}
+            currencyMode={currencyMode}
+            argMacro={argMacro}
+            experienceLevel={experienceLevel}
+          />
+        </div>
+      )}
+
       {/* Live Positions, Decision Log & Closed Trades */}
       {subTab === "LIVE" && (
         <div className="flex flex-col gap-5">
@@ -1307,7 +1467,33 @@ export function PaperPortfolioPanel({
                   ? "Evolución de tu cartera en vivo"
                   : "Evolución del Seguimiento en Vivo"}
               </h3>
-              {!isSimple && (
+              {!account.isPreset && onEditPortfolio && (
+            <button
+              type="button"
+              onClick={onEditPortfolio}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-xs font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)]"
+            >
+              <Pencil className="h-3.5 w-3.5" />
+              Editar
+            </button>
+          )}
+
+          {!account.isPreset && onDeletePortfolio && (
+            <button
+              type="button"
+              onClick={() => {
+                if (window.confirm(`¿Eliminar la cartera "${account.name}"? Esta acción no se puede deshacer.`)) {
+                  void onDeletePortfolio();
+                }
+              }}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-xs font-medium text-[var(--negative)] transition hover:border-[var(--negative)]/40 hover:bg-[var(--negative-soft)]"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Eliminar
+            </button>
+          )}
+
+          {!isSimple && (
                 <span className="font-mono text-xs text-[var(--text-muted)]">
                   Base: {fmtUsd(account.initialBalance)}
                 </span>
@@ -1509,6 +1695,32 @@ export function PaperPortfolioPanel({
           </div>
 
           {/* Decision Log — Intermedio & Pro */}
+          {!account.isPreset && onEditPortfolio && (
+            <button
+              type="button"
+              onClick={onEditPortfolio}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-xs font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)]"
+            >
+              <Pencil className="h-3.5 w-3.5" />
+              Editar
+            </button>
+          )}
+
+          {!account.isPreset && onDeletePortfolio && (
+            <button
+              type="button"
+              onClick={() => {
+                if (window.confirm(`¿Eliminar la cartera "${account.name}"? Esta acción no se puede deshacer.`)) {
+                  void onDeletePortfolio();
+                }
+              }}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-xs font-medium text-[var(--negative)] transition hover:border-[var(--negative)]/40 hover:bg-[var(--negative-soft)]"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Eliminar
+            </button>
+          )}
+
           {!isSimple && (
             <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5">
               <h3 className="mb-3 text-sm font-semibold text-[var(--text-primary)]">
@@ -1554,7 +1766,33 @@ export function PaperPortfolioPanel({
                 <h3 className="text-sm font-semibold text-[var(--text-primary)]">
                   Operaciones Cerradas ({closedPositions.length})
                 </h3>
-                {!isSimple && (
+                {!account.isPreset && onEditPortfolio && (
+            <button
+              type="button"
+              onClick={onEditPortfolio}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-xs font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)]"
+            >
+              <Pencil className="h-3.5 w-3.5" />
+              Editar
+            </button>
+          )}
+
+          {!account.isPreset && onDeletePortfolio && (
+            <button
+              type="button"
+              onClick={() => {
+                if (window.confirm(`¿Eliminar la cartera "${account.name}"? Esta acción no se puede deshacer.`)) {
+                  void onDeletePortfolio();
+                }
+              }}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-xs font-medium text-[var(--negative)] transition hover:border-[var(--negative)]/40 hover:bg-[var(--negative-soft)]"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Eliminar
+            </button>
+          )}
+
+          {!isSimple && (
                   <button
                     type="button"
                     onClick={handleExportClosedCsv}

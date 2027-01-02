@@ -220,6 +220,7 @@ export interface PaperPortfolioState {
     side: string;
     leverage: number;
     priceVenue: string;
+    quantity: number;
     entryPrice: number;
     exitPrice: number;
     stopLoss: number;
@@ -1269,6 +1270,7 @@ export async function syncPaperPortfolio(options: {
       side: c.side,
       leverage: c.leverage,
       priceVenue: c.priceVenue,
+      quantity: c.quantity,
       entryPrice: c.entryPrice,
       exitPrice: c.exitPrice ?? c.currentPrice,
       stopLoss: c.stopLoss,
@@ -1774,6 +1776,7 @@ export async function updatePaperSettings(
     riskProfile?: RiskProfile;
     investorStrategy?: InvestorStrategyId;
     minCashReservePct?: number;
+    monthlyContributionUsd?: number;
     symbols?: string[];
   },
   accountId = DEFAULT_ACCOUNT_ID,
@@ -1833,6 +1836,9 @@ export async function updatePaperSettings(
         : {}),
       ...(patch.minCashReservePct !== undefined
         ? { minCashReservePct: patch.minCashReservePct }
+        : {}),
+      ...(patch.monthlyContributionUsd !== undefined
+        ? { monthlyContributionUsd: Math.max(0, patch.monthlyContributionUsd) }
         : {}),
       ...(cleanSymbols !== undefined ? { symbolsJson: JSON.stringify(cleanSymbols) } : {}),
     },

@@ -31,6 +31,7 @@ const patchSchema = z.object({
     ])
     .optional(),
   minCashReservePct: z.coerce.number().min(0).max(80).optional(),
+  monthlyContributionUsd: z.coerce.number().min(0).max(1_000_000).optional(),
   symbols: z.array(z.string().trim().min(1).max(20)).max(30).optional(),
 });
 

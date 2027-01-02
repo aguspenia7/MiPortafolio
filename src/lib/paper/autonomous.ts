@@ -1409,7 +1409,7 @@ export async function runInstitutionalLiveEngine(targetAccountId?: string): Prom
             action: "BUY",
             symbol: o.symbol,
             side: "LONG",
-            reason: o.reason,
+            reason: `US$ ${Math.round(o.allocatedUsd)} a US$ ${o.entryPrice.toFixed(2)} — ${o.reason}`,
             equityUsd: updatedEq,
           },
         });

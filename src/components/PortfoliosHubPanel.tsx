@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import {
   ArrowDown,
   ArrowUpRight,
+  Bell,
   Loader2,
   Plus,
   Radio,
@@ -49,7 +50,12 @@ interface PortfoliosHubPanelProps {
   experienceLevel?: ExperienceLevel;
   currencyMode?: CurrencyMode;
   argMacro?: ArgentinaMacroData | null;
-  onSelectPortfolio: (accountId: string, opts?: { openHistoryYear?: number }) => void;
+  byAccountTradeCount?: Record<string, number>;
+  onSelectPortfolio: (
+    accountId: string,
+    opts?: { openHistoryYear?: number; initialTab?: "PLAN" | "NOTIFICATIONS" },
+  ) => void;
+  onOpenNotifications?: (accountId: string) => void;
   onOpenBuilder: () => void;
   onOpenDividends?: () => void;
   onOpenLive2027?: () => void;
@@ -193,7 +199,9 @@ export function PortfoliosHubPanel({
   experienceLevel = "INTERMEDIATE",
   currencyMode = "USD",
   argMacro = null,
+  byAccountTradeCount = {},
   onSelectPortfolio,
+  onOpenNotifications,
   onOpenBuilder,
   onOpenDividends,
   onOpenLive2027,
@@ -1209,19 +1217,39 @@ export function PortfoliosHubPanel({
                       </span>
                     )}
                   </div>
-                  <span
-                    className={`shrink-0 ${
-                      isSimple
-                        ? "text-[11px] font-bold text-[var(--text-primary)]"
-                        : "font-mono text-[10.5px] font-medium text-[var(--text-secondary)]"
-                    }`}
-                  >
-                    {isSimple
-                      ? "Ver cartera →"
-                      : !isLive2027 && p.isPreset
-                        ? `${p.cycleYear}: ${p.summary.totalReturnPct >= 0 ? "+" : ""}${p.summary.totalReturnPct.toFixed(1)}%`
-                        : fmtRelativeTime(p.lastDecisionAt)}
-                  </span>
+                  <div className="flex shrink-0 items-center gap-2">
+                    {isLive2027 && onOpenNotifications && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onOpenNotifications(p.id);
+                        }}
+                        title="Ver notificaciones de esta cartera"
+                        className="inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-2 py-0.5 text-[10.5px] font-semibold text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                      >
+                        <Bell className="h-3 w-3" />
+                        {(byAccountTradeCount[p.id] ?? 0) > 0 && (
+                          <span className="font-mono text-[10px] text-[var(--positive)]">
+                            {byAccountTradeCount[p.id]}
+                          </span>
+                        )}
+                      </button>
+                    )}
+                    <span
+                      className={`shrink-0 ${
+                        isSimple
+                          ? "text-[11px] font-bold text-[var(--text-primary)]"
+                          : "font-mono text-[10.5px] font-medium text-[var(--text-secondary)]"
+                      }`}
+                    >
+                      {isSimple
+                        ? "Ver cartera →"
+                        : !isLive2027 && p.isPreset
+                          ? `${p.cycleYear}: ${p.summary.totalReturnPct >= 0 ? "+" : ""}${p.summary.totalReturnPct.toFixed(1)}%`
+                          : fmtRelativeTime(p.lastDecisionAt)}
+                    </span>
+                  </div>
                 </div>
               </div>
             );
