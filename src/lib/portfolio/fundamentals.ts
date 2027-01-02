@@ -2496,3 +2496,203 @@ export function getAssetProfile(
       "Acción individual: buscamos aprovechar retrocesos hacia soportes o medias largas sin perseguir euforia.",
   };
 }
+
+export interface AssetValuationMetrics {
+  forwardPe: number | null;
+  pe5yAvg: number | null;
+  evEbitda: number | null;
+  operatingMarginPct: number | null;
+  epsGrowthPct: number | null;
+  roePct: number | null;
+  beta: number;
+  bondYtmPct?: number;
+  bondDurationYrs?: number;
+}
+
+export interface CausalValuationSnapshot extends AssetValuationMetrics {
+  peDiscountVs5yPct: number | null;
+  valuationLabel: string;
+}
+
+/**
+ * Curated institutional baseline valuation/quality metrics (normalized 12M forward anchors).
+ * `computeCausalValuationSnapshot` adjusts forward multiples dynamically by each bar's drawdown
+ * from its 52-week high so historical backtests reflect cheaper multiples on real corrections.
+ */
+const BASE_VALUATIONS: Record<string, AssetValuationMetrics> = {
+  // --- IA & Semiconductores ---
+  NVDA: { forwardPe: 32.0, pe5yAvg: 39.0, evEbitda: 27.5, operatingMarginPct: 62.0, epsGrowthPct: 34.0, roePct: 95.0, beta: 1.68 },
+  AVGO: { forwardPe: 28.5, pe5yAvg: 21.0, evEbitda: 21.8, operatingMarginPct: 39.5, epsGrowthPct: 22.0, roePct: 32.0, beta: 1.24 },
+  TSM: { forwardPe: 19.5, pe5yAvg: 18.8, evEbitda: 10.6, operatingMarginPct: 44.0, epsGrowthPct: 21.0, roePct: 28.0, beta: 1.22 },
+  ASML: { forwardPe: 27.5, pe5yAvg: 31.5, evEbitda: 22.4, operatingMarginPct: 32.0, epsGrowthPct: 18.5, roePct: 49.0, beta: 1.35 },
+  AMD: { forwardPe: 26.5, pe5yAvg: 31.0, evEbitda: 20.5, operatingMarginPct: 22.0, epsGrowthPct: 28.0, roePct: 14.0, beta: 1.72 },
+  ARM: { forwardPe: 64.0, pe5yAvg: 58.0, evEbitda: 52.0, operatingMarginPct: 41.0, epsGrowthPct: 29.0, roePct: 18.0, beta: 1.95 },
+  MU: { forwardPe: 12.8, pe5yAvg: 15.5, evEbitda: 6.9, operatingMarginPct: 24.0, epsGrowthPct: 38.0, roePct: 16.0, beta: 1.48 },
+  PLTR: { forwardPe: 78.0, pe5yAvg: 65.0, evEbitda: 62.0, operatingMarginPct: 28.0, epsGrowthPct: 32.0, roePct: 15.0, beta: 2.05 },
+  SMCI: { forwardPe: 14.5, pe5yAvg: 19.0, evEbitda: 11.2, operatingMarginPct: 7.5, epsGrowthPct: 20.0, roePct: 21.0, beta: 2.1 },
+  TSLA: { forwardPe: 62.0, pe5yAvg: 68.0, evEbitda: 41.0, operatingMarginPct: 9.8, epsGrowthPct: 17.0, roePct: 14.5, beta: 1.92 },
+  INTC: { forwardPe: 24.0, pe5yAvg: 15.0, evEbitda: 11.8, operatingMarginPct: 4.0, epsGrowthPct: -5.0, roePct: 2.5, beta: 1.15 },
+  QCOM: { forwardPe: 14.8, pe5yAvg: 15.8, evEbitda: 11.5, operatingMarginPct: 27.0, epsGrowthPct: 11.5, roePct: 36.0, beta: 1.28 },
+  TXN: { forwardPe: 29.0, pe5yAvg: 24.5, evEbitda: 19.4, operatingMarginPct: 35.0, epsGrowthPct: 9.0, roePct: 30.0, beta: 1.05 },
+
+  // --- Big Tech & Software ---
+  MSFT: { forwardPe: 28.5, pe5yAvg: 29.8, evEbitda: 20.2, operatingMarginPct: 44.5, epsGrowthPct: 14.5, roePct: 36.0, beta: 0.92 },
+  AAPL: { forwardPe: 27.5, pe5yAvg: 26.8, evEbitda: 20.8, operatingMarginPct: 31.2, epsGrowthPct: 10.2, roePct: 145.0, beta: 1.12 },
+  GOOGL: { forwardPe: 19.8, pe5yAvg: 22.8, evEbitda: 13.4, operatingMarginPct: 32.0, epsGrowthPct: 15.8, roePct: 31.0, beta: 1.06 },
+  AMZN: { forwardPe: 31.0, pe5yAvg: 39.5, evEbitda: 15.8, operatingMarginPct: 11.2, epsGrowthPct: 22.0, roePct: 23.0, beta: 1.18 },
+  META: { forwardPe: 22.0, pe5yAvg: 23.5, evEbitda: 13.6, operatingMarginPct: 41.0, epsGrowthPct: 16.5, roePct: 35.0, beta: 1.24 },
+  NFLX: { forwardPe: 33.5, pe5yAvg: 35.0, evEbitda: 24.0, operatingMarginPct: 27.0, epsGrowthPct: 21.0, roePct: 38.0, beta: 1.32 },
+  ORCL: { forwardPe: 22.8, pe5yAvg: 19.5, evEbitda: 15.2, operatingMarginPct: 31.5, epsGrowthPct: 13.0, roePct: 72.0, beta: 1.04 },
+  CRM: { forwardPe: 24.5, pe5yAvg: 28.5, evEbitda: 16.8, operatingMarginPct: 21.5, epsGrowthPct: 14.0, roePct: 12.0, beta: 1.22 },
+  ADBE: { forwardPe: 21.5, pe5yAvg: 29.0, evEbitda: 16.2, operatingMarginPct: 36.5, epsGrowthPct: 12.5, roePct: 39.0, beta: 1.26 },
+  IBM: { forwardPe: 21.0, pe5yAvg: 16.2, evEbitda: 14.1, operatingMarginPct: 17.5, epsGrowthPct: 7.5, roePct: 34.0, beta: 0.72 },
+  NOW: { forwardPe: 47.0, pe5yAvg: 52.0, evEbitda: 36.5, operatingMarginPct: 29.0, epsGrowthPct: 20.0, roePct: 18.0, beta: 1.12 },
+  CRWD: { forwardPe: 68.0, pe5yAvg: 72.0, evEbitda: 55.0, operatingMarginPct: 21.0, epsGrowthPct: 24.0, roePct: 14.0, beta: 1.48 },
+  PANW: { forwardPe: 46.0, pe5yAvg: 48.0, evEbitda: 34.0, operatingMarginPct: 26.5, epsGrowthPct: 18.0, roePct: 26.0, beta: 1.19 },
+
+  // --- Calidad, Finanzas, Consumo & Dividendos ---
+  "BRK-B": { forwardPe: 20.2, pe5yAvg: 19.5, evEbitda: 13.2, operatingMarginPct: 22.0, epsGrowthPct: 8.5, roePct: 12.5, beta: 0.85 },
+  KO: { forwardPe: 21.5, pe5yAvg: 23.0, evEbitda: 17.8, operatingMarginPct: 29.5, epsGrowthPct: 6.2, roePct: 42.0, beta: 0.58 },
+  JNJ: { forwardPe: 15.2, pe5yAvg: 16.5, evEbitda: 11.4, operatingMarginPct: 26.5, epsGrowthPct: 5.5, roePct: 22.0, beta: 0.54 },
+  PG: { forwardPe: 23.0, pe5yAvg: 23.8, evEbitda: 16.9, operatingMarginPct: 24.0, epsGrowthPct: 6.8, roePct: 31.0, beta: 0.48 },
+  JPM: { forwardPe: 12.8, pe5yAvg: 11.6, evEbitda: null, operatingMarginPct: 38.0, epsGrowthPct: 8.2, roePct: 17.0, beta: 1.08 },
+  V: { forwardPe: 25.5, pe5yAvg: 27.2, evEbitda: 19.8, operatingMarginPct: 66.5, epsGrowthPct: 13.5, roePct: 51.0, beta: 0.94 },
+  MA: { forwardPe: 29.8, pe5yAvg: 32.0, evEbitda: 23.0, operatingMarginPct: 58.0, epsGrowthPct: 15.0, roePct: 165.0, beta: 1.02 },
+  MELI: { forwardPe: 36.5, pe5yAvg: 48.0, evEbitda: 21.5, operatingMarginPct: 13.5, epsGrowthPct: 28.0, roePct: 42.0, beta: 1.56 },
+  WMT: { forwardPe: 31.0, pe5yAvg: 25.2, evEbitda: 16.8, operatingMarginPct: 4.5, epsGrowthPct: 10.5, roePct: 21.0, beta: 0.56 },
+  COST: { forwardPe: 47.0, pe5yAvg: 39.0, evEbitda: 29.5, operatingMarginPct: 3.7, epsGrowthPct: 11.0, roePct: 30.0, beta: 0.78 },
+  MCD: { forwardPe: 22.8, pe5yAvg: 24.5, evEbitda: 17.2, operatingMarginPct: 45.5, epsGrowthPct: 7.5, roePct: 45.0, beta: 0.68 },
+  PEP: { forwardPe: 18.2, pe5yAvg: 22.4, evEbitda: 13.8, operatingMarginPct: 16.0, epsGrowthPct: 6.0, roePct: 48.0, beta: 0.55 },
+  HD: { forwardPe: 23.2, pe5yAvg: 21.8, evEbitda: 16.4, operatingMarginPct: 14.0, epsGrowthPct: 7.2, roePct: 80.0, beta: 1.01 },
+  DIS: { forwardPe: 18.5, pe5yAvg: 22.0, evEbitda: 12.2, operatingMarginPct: 16.5, epsGrowthPct: 13.0, roePct: 8.5, beta: 1.28 },
+  BAC: { forwardPe: 11.8, pe5yAvg: 11.2, evEbitda: null, operatingMarginPct: 31.0, epsGrowthPct: 9.0, roePct: 10.5, beta: 1.32 },
+  GS: { forwardPe: 12.4, pe5yAvg: 11.2, evEbitda: null, operatingMarginPct: 29.0, epsGrowthPct: 14.0, roePct: 13.0, beta: 1.26 },
+  UBER: { forwardPe: 26.0, pe5yAvg: 32.0, evEbitda: 19.5, operatingMarginPct: 9.5, epsGrowthPct: 24.0, roePct: 22.0, beta: 1.42 },
+  SPOT: { forwardPe: 42.0, pe5yAvg: 48.0, evEbitda: 31.0, operatingMarginPct: 11.0, epsGrowthPct: 26.0, roePct: 24.0, beta: 1.54 },
+  SHOP: { forwardPe: 56.0, pe5yAvg: 64.0, evEbitda: 44.0, operatingMarginPct: 16.0, epsGrowthPct: 24.0, roePct: 14.0, beta: 1.98 },
+  NU: { forwardPe: 19.5, pe5yAvg: 26.0, evEbitda: null, operatingMarginPct: 32.0, epsGrowthPct: 30.0, roePct: 28.0, beta: 1.45 },
+  BABA: { forwardPe: 9.8, pe5yAvg: 12.8, evEbitda: 6.4, operatingMarginPct: 16.5, epsGrowthPct: 9.0, roePct: 11.5, beta: 0.95 },
+  XOM: { forwardPe: 13.4, pe5yAvg: 13.8, evEbitda: 6.8, operatingMarginPct: 13.5, epsGrowthPct: 5.5, roePct: 14.5, beta: 0.88 },
+  CVX: { forwardPe: 13.2, pe5yAvg: 13.6, evEbitda: 6.5, operatingMarginPct: 12.8, epsGrowthPct: 5.2, roePct: 12.0, beta: 0.94 },
+  CAT: { forwardPe: 16.8, pe5yAvg: 16.2, evEbitda: 12.4, operatingMarginPct: 20.5, epsGrowthPct: 8.5, roePct: 52.0, beta: 1.12 },
+  LMT: { forwardPe: 17.5, pe5yAvg: 16.8, evEbitda: 12.8, operatingMarginPct: 11.2, epsGrowthPct: 6.5, roePct: 78.0, beta: 0.49 },
+  SCHD: { forwardPe: 14.8, pe5yAvg: 15.2, evEbitda: 10.6, operatingMarginPct: 19.5, epsGrowthPct: 7.5, roePct: 21.0, beta: 0.78 },
+  VYM: { forwardPe: 15.4, pe5yAvg: 15.6, evEbitda: 11.0, operatingMarginPct: 18.0, epsGrowthPct: 7.0, roePct: 18.0, beta: 0.81 },
+  JEPI: { forwardPe: 16.2, pe5yAvg: 16.8, evEbitda: 12.1, operatingMarginPct: 17.5, epsGrowthPct: 6.0, roePct: 17.0, beta: 0.62 },
+  O: { forwardPe: 13.8, pe5yAvg: 16.2, evEbitda: 14.4, operatingMarginPct: 33.0, epsGrowthPct: 3.8, roePct: 4.5, beta: 0.82 },
+  MAIN: { forwardPe: 11.6, pe5yAvg: 11.8, evEbitda: null, operatingMarginPct: 62.0, epsGrowthPct: 4.5, roePct: 15.0, beta: 0.92 },
+
+  // --- Salud, Farmacéuticas & Biotech ---
+  LLY: { forwardPe: 36.0, pe5yAvg: 39.5, evEbitda: 27.0, operatingMarginPct: 36.5, epsGrowthPct: 28.0, roePct: 68.0, beta: 0.56 },
+  NVO: { forwardPe: 21.5, pe5yAvg: 29.5, evEbitda: 16.0, operatingMarginPct: 44.5, epsGrowthPct: 19.0, roePct: 78.0, beta: 0.52 },
+  MRNA: { forwardPe: 24.0, pe5yAvg: 22.0, evEbitda: 14.5, operatingMarginPct: 8.0, epsGrowthPct: 12.0, roePct: 6.0, beta: 1.62 },
+  PFE: { forwardPe: 9.2, pe5yAvg: 11.8, evEbitda: 7.6, operatingMarginPct: 23.0, epsGrowthPct: 5.5, roePct: 9.5, beta: 0.64 },
+  ABBV: { forwardPe: 14.8, pe5yAvg: 13.6, evEbitda: 11.2, operatingMarginPct: 34.0, epsGrowthPct: 9.5, roePct: 62.0, beta: 0.62 },
+  UNH: { forwardPe: 17.5, pe5yAvg: 19.8, evEbitda: 12.8, operatingMarginPct: 8.6, epsGrowthPct: 12.0, roePct: 24.0, beta: 0.68 },
+  MRK: { forwardPe: 11.2, pe5yAvg: 13.5, evEbitda: 8.9, operatingMarginPct: 33.5, epsGrowthPct: 9.0, roePct: 38.0, beta: 0.45 },
+  AMGN: { forwardPe: 14.2, pe5yAvg: 14.8, evEbitda: 10.6, operatingMarginPct: 34.0, epsGrowthPct: 7.0, roePct: 58.0, beta: 0.55 },
+  GILD: { forwardPe: 12.2, pe5yAvg: 11.5, evEbitda: 8.8, operatingMarginPct: 35.0, epsGrowthPct: 6.8, roePct: 32.0, beta: 0.42 },
+  BMY: { forwardPe: 8.6, pe5yAvg: 9.8, evEbitda: 7.1, operatingMarginPct: 31.0, epsGrowthPct: 4.5, roePct: 28.0, beta: 0.51 },
+  AZN: { forwardPe: 15.8, pe5yAvg: 17.5, evEbitda: 11.9, operatingMarginPct: 27.0, epsGrowthPct: 11.5, roePct: 22.0, beta: 0.48 },
+  ISRG: { forwardPe: 58.0, pe5yAvg: 54.0, evEbitda: 44.0, operatingMarginPct: 34.0, epsGrowthPct: 16.0, roePct: 16.0, beta: 1.24 },
+  TMO: { forwardPe: 22.5, pe5yAvg: 24.5, evEbitda: 16.8, operatingMarginPct: 22.5, epsGrowthPct: 9.5, roePct: 14.0, beta: 0.88 },
+  VRTX: { forwardPe: 23.0, pe5yAvg: 24.0, evEbitda: 18.2, operatingMarginPct: 42.0, epsGrowthPct: 12.5, roePct: 21.0, beta: 0.56 },
+  XLV: { forwardPe: 17.2, pe5yAvg: 17.8, evEbitda: 12.6, operatingMarginPct: 18.5, epsGrowthPct: 10.5, roePct: 23.0, beta: 0.65 },
+
+  // --- Argentina BYMA / ADRs ---
+  YPF: { forwardPe: 7.8, pe5yAvg: 8.5, evEbitda: 4.2, operatingMarginPct: 22.0, epsGrowthPct: 18.0, roePct: 16.0, beta: 1.65 },
+  GGAL: { forwardPe: 8.2, pe5yAvg: 9.4, evEbitda: null, operatingMarginPct: 35.0, epsGrowthPct: 20.0, roePct: 24.0, beta: 1.72 },
+  BMA: { forwardPe: 7.6, pe5yAvg: 8.8, evEbitda: null, operatingMarginPct: 36.0, epsGrowthPct: 18.0, roePct: 22.0, beta: 1.68 },
+  PAM: { forwardPe: 8.8, pe5yAvg: 9.2, evEbitda: 5.1, operatingMarginPct: 28.0, epsGrowthPct: 14.0, roePct: 18.0, beta: 1.48 },
+  VIST: { forwardPe: 8.4, pe5yAvg: 9.6, evEbitda: 4.8, operatingMarginPct: 38.0, epsGrowthPct: 24.0, roePct: 31.0, beta: 1.52 },
+  TGS: { forwardPe: 9.2, pe5yAvg: 9.8, evEbitda: 5.6, operatingMarginPct: 31.0, epsGrowthPct: 12.0, roePct: 19.0, beta: 1.38 },
+  CEPU: { forwardPe: 9.5, pe5yAvg: 10.2, evEbitda: 5.9, operatingMarginPct: 26.0, epsGrowthPct: 14.0, roePct: 12.0, beta: 1.44 },
+  BBAR: { forwardPe: 7.9, pe5yAvg: 9.0, evEbitda: null, operatingMarginPct: 30.0, epsGrowthPct: 16.0, roePct: 18.0, beta: 1.62 },
+  GLOB: { forwardPe: 21.0, pe5yAvg: 31.0, evEbitda: 13.5, operatingMarginPct: 14.8, epsGrowthPct: 15.0, roePct: 14.0, beta: 1.46 },
+  LOMA: { forwardPe: 9.8, pe5yAvg: 10.5, evEbitda: 5.4, operatingMarginPct: 18.0, epsGrowthPct: 12.0, roePct: 14.0, beta: 1.32 },
+  CRESY: { forwardPe: 8.6, pe5yAvg: 9.4, evEbitda: 5.8, operatingMarginPct: 21.0, epsGrowthPct: 10.0, roePct: 13.0, beta: 1.40 },
+  IRS: { forwardPe: 8.4, pe5yAvg: 9.0, evEbitda: 6.2, operatingMarginPct: 32.0, epsGrowthPct: 11.0, roePct: 14.0, beta: 1.46 },
+  EDN: { forwardPe: 9.0, pe5yAvg: 10.5, evEbitda: 5.5, operatingMarginPct: 16.0, epsGrowthPct: 15.0, roePct: 12.0, beta: 1.75 },
+  SUPV: { forwardPe: 8.5, pe5yAvg: 9.8, evEbitda: null, operatingMarginPct: 26.0, epsGrowthPct: 17.0, roePct: 16.0, beta: 1.82 },
+
+  // --- Índices, Bonos, Commodities & Cripto ---
+  SPY: { forwardPe: 21.2, pe5yAvg: 19.6, evEbitda: 14.8, operatingMarginPct: 16.2, epsGrowthPct: 11.5, roePct: 21.0, beta: 1.0 },
+  QQQ: { forwardPe: 26.4, pe5yAvg: 25.0, evEbitda: 18.5, operatingMarginPct: 24.5, epsGrowthPct: 15.8, roePct: 28.0, beta: 1.18 },
+  DIA: { forwardPe: 19.4, pe5yAvg: 18.6, evEbitda: 13.6, operatingMarginPct: 15.0, epsGrowthPct: 9.2, roePct: 22.0, beta: 0.88 },
+  IWM: { forwardPe: 16.5, pe5yAvg: 17.2, evEbitda: 11.4, operatingMarginPct: 9.8, epsGrowthPct: 12.0, roePct: 11.0, beta: 1.24 },
+  TLT: { forwardPe: null, pe5yAvg: null, evEbitda: null, operatingMarginPct: null, epsGrowthPct: null, roePct: null, beta: 0.12, bondYtmPct: 4.55, bondDurationYrs: 16.2 },
+  IEF: { forwardPe: null, pe5yAvg: null, evEbitda: null, operatingMarginPct: null, epsGrowthPct: null, roePct: null, beta: 0.08, bondYtmPct: 4.18, bondDurationYrs: 7.3 },
+  SHY: { forwardPe: null, pe5yAvg: null, evEbitda: null, operatingMarginPct: null, epsGrowthPct: null, roePct: null, beta: 0.02, bondYtmPct: 3.95, bondDurationYrs: 1.9 },
+  BND: { forwardPe: null, pe5yAvg: null, evEbitda: null, operatingMarginPct: null, epsGrowthPct: null, roePct: null, beta: 0.06, bondYtmPct: 4.42, bondDurationYrs: 6.1 },
+  GLD: { forwardPe: null, pe5yAvg: null, evEbitda: null, operatingMarginPct: null, epsGrowthPct: null, roePct: null, beta: 0.15 },
+  GOLD: { forwardPe: null, pe5yAvg: null, evEbitda: null, operatingMarginPct: null, epsGrowthPct: null, roePct: null, beta: 0.15 },
+  SILVER: { forwardPe: null, pe5yAvg: null, evEbitda: null, operatingMarginPct: null, epsGrowthPct: null, roePct: null, beta: 0.65 },
+  COPPER: { forwardPe: null, pe5yAvg: null, evEbitda: null, operatingMarginPct: null, epsGrowthPct: null, roePct: null, beta: 0.92 },
+  IBIT: { forwardPe: null, pe5yAvg: null, evEbitda: null, operatingMarginPct: null, epsGrowthPct: null, roePct: null, beta: 1.85 },
+  BTCUSDT: { forwardPe: null, pe5yAvg: null, evEbitda: null, operatingMarginPct: null, epsGrowthPct: null, roePct: null, beta: 1.95 },
+  ETHUSDT: { forwardPe: null, pe5yAvg: null, evEbitda: null, operatingMarginPct: null, epsGrowthPct: null, roePct: null, beta: 2.25 },
+  SOLUSDT: { forwardPe: null, pe5yAvg: null, evEbitda: null, operatingMarginPct: null, epsGrowthPct: null, roePct: null, beta: 2.65 },
+};
+
+function round1(v: number): number {
+  return Math.round(v * 10) / 10;
+}
+
+export function computeCausalValuationSnapshot(
+  symbol: string,
+  drawdownFrom52wHighPct: number,
+  assetClass?: AssetClass,
+): CausalValuationSnapshot {
+  const clean = symbol.trim().toUpperCase();
+  const resolvedClass = assetClass ?? getAssetProfile(clean).assetClass;
+
+  const base: AssetValuationMetrics = BASE_VALUATIONS[clean] ?? (
+    resolvedClass === "BOND"
+      ? { forwardPe: null, pe5yAvg: null, evEbitda: null, operatingMarginPct: null, epsGrowthPct: null, roePct: null, beta: 0.08, bondYtmPct: 4.3, bondDurationYrs: 6.5 }
+      : resolvedClass === "COMMODITY"
+        ? { forwardPe: null, pe5yAvg: null, evEbitda: null, operatingMarginPct: null, epsGrowthPct: null, roePct: null, beta: 0.45 }
+        : resolvedClass === "CRYPTO"
+          ? { forwardPe: null, pe5yAvg: null, evEbitda: null, operatingMarginPct: null, epsGrowthPct: null, roePct: null, beta: 2.1 }
+          : resolvedClass === "ETF"
+            ? { forwardPe: 19.5, pe5yAvg: 19.0, evEbitda: 13.8, operatingMarginPct: 16.5, epsGrowthPct: 10.5, roePct: 19.0, beta: 1.0 }
+            : { forwardPe: 21.0, pe5yAvg: 21.5, evEbitda: 14.5, operatingMarginPct: 18.0, epsGrowthPct: 11.0, roePct: 18.0, beta: 1.15 }
+  );
+
+  if (resolvedClass === "BOND" && base.bondYtmPct !== undefined) {
+    const dur = base.bondDurationYrs ?? 6.0;
+    const adjYtm = round1(Math.max(2.0, base.bondYtmPct + Math.max(-0.4, Math.min(0.8, (drawdownFrom52wHighPct - 4) * 0.05))));
+    return {
+      ...base,
+      bondYtmPct: adjYtm,
+      peDiscountVs5yPct: null,
+      valuationLabel: `YTM ${adjYtm.toFixed(1)}% · Dur. ${dur.toFixed(1)}a`,
+    };
+  }
+
+  if (base.forwardPe === null || base.pe5yAvg === null) {
+    return {
+      ...base,
+      peDiscountVs5yPct: null,
+      valuationLabel: "Activo real / macro",
+    };
+  }
+
+  // Causally adjust forward multiple based on drawdown from 52w high so corrections compress P/E
+  const adj = Math.max(0.62, Math.min(1.28, 1 - (drawdownFrom52wHighPct - 10) / 100));
+  const adjPe = round1(base.forwardPe * adj);
+  const adjEv = base.evEbitda !== null ? round1(base.evEbitda * adj) : null;
+  const peDiscountVs5yPct = round1(((adjPe - base.pe5yAvg) / base.pe5yAvg) * 100);
+
+  let valuationLabel = "En línea con 5A";
+  if (peDiscountVs5yPct <= -12) valuationLabel = "Descuento fuerte vs 5A";
+  else if (peDiscountVs5yPct <= -3) valuationLabel = "Valuación atractiva";
+  else if (peDiscountVs5yPct >= 12) valuationLabel = "Prima exigente";
+
+  return {
+    ...base,
+    forwardPe: adjPe,
+    evEbitda: adjEv,
+    peDiscountVs5yPct,
+    valuationLabel,
+  };
+}

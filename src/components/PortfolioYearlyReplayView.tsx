@@ -89,6 +89,7 @@ export function PortfolioYearlyReplayView({
   const [selectedTradeKey, setSelectedTradeKey] = useState<string | null>(null);
   const rowRefs = useRef<Record<string, HTMLTableRowElement | null>>({});
   const isSimple = experienceLevel === "BEGINNER";
+  const isPro = experienceLevel === "PRO";
   const isArs = currencyMode === "ARS" && argMacro !== null;
 
   useEffect(() => {
@@ -445,6 +446,7 @@ export function PortfolioYearlyReplayView({
             symbolFilter={symbolFilter}
             selectedTradeKey={selectedTradeKey}
             simpleMode={isSimple}
+            proMode={isPro}
             onSelectTrade={(key) =>
               setSelectedTradeKey((prev) => (prev === key ? null : key))
             }
@@ -768,11 +770,29 @@ export function PortfolioYearlyReplayView({
                         {fmtUsd(t.investedUsd)}
                       </td>
                       <td className="px-3 py-3 font-sans text-[11px] leading-snug text-[var(--text-secondary)]">
-                        <div className="max-w-[260px] text-[var(--text-primary)]">
+                        <div className={isPro ? "max-w-[360px] text-[var(--text-primary)]" : "max-w-[260px] text-[var(--text-primary)]"}>
                           <span className="font-semibold text-[#10b981]">C:</span>{" "}
-                          {t.entryReason}
+                          {isPro && t.entryProThesis ? (
+                            <span className="inline">
+                              <span className="inline-flex flex-wrap gap-1 align-middle">
+                                {t.entryProThesis.tags.map((tag, ti) => (
+                                  <span
+                                    key={ti}
+                                    className="rounded border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-1 py-0.5 font-mono text-[9.5px] font-semibold text-[var(--text-primary)]"
+                                  >
+                                    {tag}
+                                  </span>
+                                ))}
+                              </span>
+                              <span className="mt-1 block text-[10.5px] leading-snug text-[var(--text-secondary)]">
+                                {t.entryProThesis.summary}
+                              </span>
+                            </span>
+                          ) : (
+                            t.entryReason
+                          )}
                         </div>
-                        <div className="mt-0.5 text-[10.5px] text-[var(--text-muted)]">
+                        <div className="mt-1 text-[10.5px] text-[var(--text-muted)]">
                           <span
                             className={`font-semibold ${
                               isHeld ? "text-[var(--text-secondary)]" : "text-[#ef4444]"
@@ -780,7 +800,25 @@ export function PortfolioYearlyReplayView({
                           >
                             {isHeld ? "Estado:" : "V:"}
                           </span>{" "}
-                          {getTradeExitReasonLabel(t.exitReason, activeReport.isYearToDate)}
+                          {isPro && !isHeld && t.exitProThesis ? (
+                            <span className="inline">
+                              <span className="inline-flex flex-wrap gap-1 align-middle">
+                                {t.exitProThesis.tags.map((tag, ti) => (
+                                  <span
+                                    key={ti}
+                                    className="rounded border border-[var(--negative)]/25 bg-[var(--negative-soft)] px-1 py-0.5 font-mono text-[9.5px] font-semibold text-[var(--negative)]"
+                                  >
+                                    {tag}
+                                  </span>
+                                ))}
+                              </span>
+                              <span className="mt-0.5 block text-[10.5px] leading-snug text-[var(--text-secondary)]">
+                                {t.exitProThesis.summary}
+                              </span>
+                            </span>
+                          ) : (
+                            getTradeExitReasonLabel(t.exitReason, activeReport.isYearToDate)
+                          )}
                         </div>
                       </td>
                       <td

@@ -7,6 +7,8 @@ import { Candle, MarketType } from "@/lib/types";
 import { QualityTier, getAssetProfile } from "./fundamentals";
 import {
   ExtendedOpportunityContext,
+  ProExecutionThesis,
+  buildCausalProThesis,
   evaluateStrategyAtBar,
   precomputeOpportunityContext,
 } from "./opportunities";
@@ -111,6 +113,8 @@ export interface SimulatedPortfolioTrade {
   dividendPct: number;
   holdingDays: number;
   entryReason: string;
+  entryProThesis?: ProExecutionThesis;
+  exitProThesis?: ProExecutionThesis;
   exitReason:
     | "TP"
     | "SL"
@@ -131,6 +135,7 @@ export interface SimulatedChartEvent {
   price: number;
   amountUsd: number;
   reason: string;
+  proThesis?: ProExecutionThesis;
   isAddition?: boolean;
   pnlUsd?: number;
   pnlPct?: number;
@@ -225,6 +230,7 @@ interface OpenSimPosition {
   totalEntryFeesUsd: number;
   tranches: number;
   entryReason: string;
+  entryProThesis?: ProExecutionThesis;
   lastCompounderScore: number;
 }
 
@@ -589,6 +595,7 @@ export function simulatePortfolioOpportunities(
     allocUsd: number,
     reason: string,
     compounderScore: number,
+    proThesis?: ProExecutionThesis,
   ) => {
     if (allocUsd < minBuyHardUsd || price <= 0 || cash < allocUsd) return;
     const netNotional = allocUsd / (1 + feeRate);
@@ -617,6 +624,7 @@ export function simulatePortfolioOpportunities(
       price: round2(price),
       amountUsd: round2(allocUsd),
       reason,
+      proThesis,
       isAddition: Boolean(existing),
     });
     if (!existing) {
@@ -634,6 +642,7 @@ export function simulatePortfolioOpportunities(
         totalEntryFeesUsd: entryFee,
         tranches: 1,
         entryReason: reason,
+        entryProThesis: proThesis,
         lastCompounderScore: compounderScore,
       });
     } else {
@@ -654,6 +663,7 @@ export function simulatePortfolioOpportunities(
       existing.tranches += 1;
       existing.lastCompounderScore = compounderScore;
       existing.entryReason = `${existing.entryReason.split(" (+")[0]} (+${existing.tranches - 1} acum.)`;
+      if (proThesis) existing.entryProThesis = proThesis;
     }
   };
 
@@ -664,6 +674,7 @@ export function simulatePortfolioOpportunities(
     exitRawPrice: number,
     fraction: number,
     exitReason: SimulatedPortfolioTrade["exitReason"],
+    exitProThesis?: ProExecutionThesis,
   ) => {
     const safeFrac = Math.min(1, Math.max(0.05, fraction));
     const sellShares = pos.shares * safeFrac;
@@ -700,6 +711,7 @@ export function simulatePortfolioOpportunities(
         price: round2(exitPrice),
         amountUsd: round2(netProceeds),
         reason: exitReason,
+        proThesis: exitProThesis,
         pnlUsd: round2(netPnl),
         pnlPct: soldPnlPct,
       });
@@ -720,6 +732,8 @@ export function simulatePortfolioOpportunities(
       dividendPct: divPct,
       holdingDays,
       entryReason: pos.entryReason,
+      entryProThesis: pos.entryProThesis,
+      exitProThesis,
       exitReason,
     });
 
@@ -850,7 +864,22 @@ export function simulatePortfolioOpportunities(
           rsi >= 80
         ) {
           const rawPx = lastKnownRawClose.get(pos.symbol) ?? px;
-          sellFromPosition(pos, dayTs, px, rawPx, 0.20, "PARTIAL_TRIM");
+          const trimThesis = buildCausalProThesis({
+            symbol: asset.symbol,
+            assetClass: asset.assetClass,
+            idx,
+            candles: asset.candles,
+            ctx: asset.ctx,
+            price: px,
+            supports: ev.supports,
+            resistances: ev.resistances,
+            drawdown52wPct: ev.drawdownFrom52wHighPct,
+            side: "SELL",
+            actionContext: `Recorte 20% por sobrepeso (${posWeightPct.toFixed(0)}% cartera) y euforia RSI ${rsi.toFixed(0)}`,
+            compounderScore: ev.compounderScore,
+            status: "TAKE_PROFIT",
+          });
+          sellFromPosition(pos, dayTs, px, rawPx, 0.20, "PARTIAL_TRIM", trimThesis);
         }
       }
     }
@@ -915,12 +944,54 @@ export function simulatePortfolioOpportunities(
             const wPx = lastKnownClose.get(winner.symbol) ?? 0;
             const wRawPx = lastKnownRawClose.get(winner.symbol) ?? wPx;
 
-            sellFromPosition(victim, dayTs, vPx, vRawPx, 1.0, "ROTATION");
+            const victimAsset = assetBySymbol.get(victim.symbol);
+            const victimEv = evalsToday.get(victim.symbol);
+            const victimIdx = victimAsset?.timeToIdx.get(dayTs);
+            const victimThesis =
+              victimAsset && victimEv && victimIdx !== undefined
+                ? buildCausalProThesis({
+                    symbol: victimAsset.symbol,
+                    assetClass: victimAsset.assetClass,
+                    idx: victimIdx,
+                    candles: victimAsset.candles,
+                    ctx: victimAsset.ctx,
+                    price: vPx,
+                    supports: victimEv.supports,
+                    resistances: victimEv.resistances,
+                    drawdown52wPct: victimEv.drawdownFrom52wHighPct,
+                    side: "SELL",
+                    actionContext: `Rotación trimestral: reemplazada por ${winner.symbol} (+${winnerEv.compounderScore - victimScore} pts compounder)`,
+                    compounderScore: victimEv.compounderScore,
+                    status: victimEv.status,
+                  })
+                : undefined;
+
+            sellFromPosition(victim, dayTs, vPx, vRawPx, 1.0, "ROTATION", victimThesis);
             soldToday.add(victim.symbol);
 
             const minCashFloorUsd = computeEquity() * (emergencyFloorPct / 100);
             const swapUsd = round2(Math.max(0, cash - minCashFloorUsd));
             if (swapUsd >= minOrderUsd && wPx > 0) {
+              const winnerIdx = winner.timeToIdx.get(dayTs);
+              const winnerThesis =
+                winnerIdx !== undefined
+                  ? buildCausalProThesis({
+                      symbol: winner.symbol,
+                      assetClass: winner.assetClass,
+                      idx: winnerIdx,
+                      candles: winner.candles,
+                      ctx: winner.ctx,
+                      price: wPx,
+                      supports: winnerEv.supports,
+                      resistances: winnerEv.resistances,
+                      drawdown52wPct: winnerEv.drawdownFrom52wHighPct,
+                      side: "BUY",
+                      actionContext: `Rotación trimestral (+${winnerEv.compounderScore - victimScore} pts vs ${victim.symbol})`,
+                      riskRewardRatio: winnerEv.riskRewardRatio,
+                      compounderScore: winnerEv.compounderScore,
+                      status: winnerEv.status,
+                    })
+                  : undefined;
               buyIntoPosition(
                 winner,
                 dayTs,
@@ -929,6 +1000,7 @@ export function simulatePortfolioOpportunities(
                 Math.min(swapUsd, computeEquity() * (maxSingleCoreWeightPct / 100)),
                 `Rotación trimestral (+${winnerEv.compounderScore - victimScore} pts vs ${victim.symbol})`,
                 winnerEv.compounderScore,
+                winnerThesis,
               );
             }
           }
@@ -1020,7 +1092,27 @@ export function simulatePortfolioOpportunities(
             const reason = existing
               ? `Acumulación en caída real (-${top.ev.drawdownFrom52wHighPct.toFixed(0)}% máx. 52s)`
               : `Compra en caída real (-${top.ev.drawdownFrom52wHighPct.toFixed(0)}% máx. 52s)`;
-            buyIntoPosition(top.asset, dayTs, px, rawPx, allocUsd, reason, top.ev.compounderScore);
+            const topIdx = top.asset.timeToIdx.get(dayTs);
+            const dipThesis =
+              topIdx !== undefined
+                ? buildCausalProThesis({
+                    symbol: top.asset.symbol,
+                    assetClass: top.asset.assetClass,
+                    idx: topIdx,
+                    candles: top.asset.candles,
+                    ctx: top.asset.ctx,
+                    price: px,
+                    supports: top.ev.supports,
+                    resistances: top.ev.resistances,
+                    drawdown52wPct: top.ev.drawdownFrom52wHighPct,
+                    side: "BUY",
+                    actionContext: reason,
+                    riskRewardRatio: top.ev.riskRewardRatio,
+                    compounderScore: top.ev.compounderScore,
+                    status: top.ev.status,
+                  })
+                : undefined;
+            buyIntoPosition(top.asset, dayTs, px, rawPx, allocUsd, reason, top.ev.compounderScore, dipThesis);
             deployedDipToday = true;
           }
         }
@@ -1088,6 +1180,26 @@ export function simulatePortfolioOpportunities(
               const reason = existing
                 ? `Aporte mensual · Acumulación (Score ${monthlyPick.ev.compounderScore}/100)`
                 : `Aporte mensual · Oportunidad (Score ${monthlyPick.ev.compounderScore}/100)`;
+              const mpIdx = monthlyPick.asset.timeToIdx.get(dayTs);
+              const mpThesis =
+                mpIdx !== undefined
+                  ? buildCausalProThesis({
+                      symbol: monthlyPick.asset.symbol,
+                      assetClass: monthlyPick.asset.assetClass,
+                      idx: mpIdx,
+                      candles: monthlyPick.asset.candles,
+                      ctx: monthlyPick.asset.ctx,
+                      price: px,
+                      supports: monthlyPick.ev.supports,
+                      resistances: monthlyPick.ev.resistances,
+                      drawdown52wPct: monthlyPick.ev.drawdownFrom52wHighPct,
+                      side: "BUY",
+                      actionContext: reason,
+                      riskRewardRatio: monthlyPick.ev.riskRewardRatio,
+                      compounderScore: monthlyPick.ev.compounderScore,
+                      status: monthlyPick.ev.status,
+                    })
+                  : undefined;
               buyIntoPosition(
                 monthlyPick.asset,
                 dayTs,
@@ -1096,6 +1208,7 @@ export function simulatePortfolioOpportunities(
                 allocUsd,
                 reason,
                 monthlyPick.ev.compounderScore,
+                mpThesis,
               );
               lastCoreBuyDayIdx = d;
             }
@@ -1159,6 +1272,26 @@ export function simulatePortfolioOpportunities(
               const reason = existing
                 ? `Completando Core (${bestTarget.asset.qualityTier} · Score ${bestTarget.ev.compounderScore})`
                 : `Core ${bestTarget.asset.qualityTier} · Study ${bestTarget.ev.compounderScore}/100`;
+              const coreIdx = bestTarget.asset.timeToIdx.get(dayTs);
+              const coreThesis =
+                coreIdx !== undefined
+                  ? buildCausalProThesis({
+                      symbol: bestTarget.asset.symbol,
+                      assetClass: bestTarget.asset.assetClass,
+                      idx: coreIdx,
+                      candles: bestTarget.asset.candles,
+                      ctx: bestTarget.asset.ctx,
+                      price: px,
+                      supports: bestTarget.ev.supports,
+                      resistances: bestTarget.ev.resistances,
+                      drawdown52wPct: bestTarget.ev.drawdownFrom52wHighPct,
+                      side: "BUY",
+                      actionContext: reason,
+                      riskRewardRatio: bestTarget.ev.riskRewardRatio,
+                      compounderScore: bestTarget.ev.compounderScore,
+                      status: bestTarget.ev.status,
+                    })
+                  : undefined;
               buyIntoPosition(
                 bestTarget.asset,
                 dayTs,
@@ -1167,6 +1300,7 @@ export function simulatePortfolioOpportunities(
                 allocUsd,
                 reason,
                 bestTarget.ev.compounderScore,
+                coreThesis,
               );
               lastCoreBuyDayIdx = d;
             }

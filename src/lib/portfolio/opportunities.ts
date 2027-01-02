@@ -17,7 +17,41 @@ import {
   precomputeRadarContext,
 } from "@/lib/radar/patterns";
 import { Candle, MarketType } from "@/lib/types";
-import { PayoutFrequency, QualityTier, getAssetProfile } from "./fundamentals";
+import {
+  PayoutFrequency,
+  QualityTier,
+  computeCausalValuationSnapshot,
+  getAssetProfile,
+} from "./fundamentals";
+
+export interface ProExecutionThesis {
+  tags: string[];
+  summary: string;
+  maCrossState: string;
+  macdState: string;
+  rsi14: number | null;
+  adx14: number | null;
+  zScore20: number | null;
+  relVolume: number | null;
+  distEma50Pct: number | null;
+  distEma200Pct: number | null;
+  supportPrice: number | null;
+  distSupportPct: number | null;
+  resistancePrice: number | null;
+  distResistancePct: number | null;
+  drawdown52wPct: number;
+  forwardPeEst: number | null;
+  pe5yAvg: number | null;
+  peDiscountVs5yPct: number | null;
+  evEbitdaEst: number | null;
+  operatingMarginPct: number | null;
+  epsGrowthPct: number | null;
+  roePct: number | null;
+  beta: number;
+  bondYtmPct?: number;
+  bondDurationYrs?: number;
+  valuationLabel: string;
+}
 
 export type OpportunityStatus =
   | "BUY_NOW"
@@ -124,6 +158,9 @@ export interface AssetOpportunityAnalysis {
   activePattern: HistoricalPatternHighlight | null;
   topHistoricalPatterns: HistoricalPatternHighlight[];
   patternInsight: string;
+
+  /** Institutional technical + valuation thesis for Modo Pro */
+  proThesis: ProExecutionThesis;
 
   barsAnalyzed: number;
   lastCandleDate: string;
@@ -1081,6 +1118,273 @@ export function evaluateStrategyAtBar(
 }
 
 /**
+ * Strictly causal institutional technical + fundamental thesis generator for Modo Pro.
+ * Evaluates MA crosses (Golden/Death Cross, EMA 20/50), MACD crosses, S/R distances,
+ * RSI/ADX/Z-Score/relative volume, and drawdown-adjusted Forward P/E / EV/EBITDA / YTM.
+ */
+export function buildCausalProThesis(params: {
+  symbol: string;
+  assetClass: AssetClass;
+  idx: number;
+  candles: Candle[];
+  ctx: ExtendedOpportunityContext;
+  price: number;
+  supports: number[];
+  resistances: number[];
+  drawdown52wPct: number;
+  side: "BUY" | "SELL" | "WATCH";
+  actionContext?: string;
+  targetBuyPrice?: number;
+  riskRewardRatio?: number;
+  compounderScore?: number;
+  status?: OpportunityStatus;
+}): ProExecutionThesis {
+  const {
+    symbol,
+    assetClass,
+    idx,
+    candles,
+    ctx,
+    price,
+    supports,
+    resistances,
+    drawdown52wPct,
+    side,
+    actionContext,
+    targetBuyPrice,
+    riskRewardRatio,
+    compounderScore,
+    status,
+  } = params;
+
+  const ema20 = ctx.ema20[idx] ?? null;
+  const ema50 = ctx.ema50[idx] ?? null;
+  const ema200 = ctx.ema200[idx] ?? null;
+  const rsi14 = ctx.rsi14[idx] !== null && ctx.rsi14[idx] !== undefined ? Math.round(ctx.rsi14[idx]! * 10) / 10 : null;
+  const adx14 = ctx.adx14[idx] ? Math.round(ctx.adx14[idx]!.adx * 10) / 10 : null;
+  const zScore20 = ctx.zScore20[idx] !== null && ctx.zScore20[idx] !== undefined ? Math.round(ctx.zScore20[idx]! * 100) / 100 : null;
+  const volSma = ctx.volSma20[idx] ?? null;
+  const barVol = candles[idx]?.volume ?? 0;
+  const relVolume = volSma && volSma > 0 && barVol > 0 ? Math.round((barVol / volSma) * 100) / 100 : null;
+
+  const distEma50Pct = ema50 && ema50 > 0 ? Math.round(((price - ema50) / ema50) * 1000) / 10 : null;
+  const distEma200Pct = ema200 && ema200 > 0 ? Math.round(((price - ema200) / ema200) * 1000) / 10 : null;
+
+  // Detect recent MA crosses strictly causally within lookback window
+  let goldenCrossRecent = false;
+  let deathCrossRecent = false;
+  const look10 = Math.max(1, idx - 10);
+  for (let j = look10; j <= idx; j++) {
+    const p50 = ctx.ema50[j - 1];
+    const p200 = ctx.ema200[j - 1];
+    const c50 = ctx.ema50[j];
+    const c200 = ctx.ema200[j];
+    if (p50 !== null && p200 !== null && c50 !== null && c200 !== null) {
+      if (p50 <= p200 && c50 > c200) goldenCrossRecent = true;
+      if (p50 >= p200 && c50 < c200) deathCrossRecent = true;
+    }
+  }
+
+  let ema2050BullCross = false;
+  let ema2050BearCross = false;
+  const look5 = Math.max(1, idx - 5);
+  for (let j = look5; j <= idx; j++) {
+    const p20 = ctx.ema20[j - 1];
+    const p50 = ctx.ema50[j - 1];
+    const c20 = ctx.ema20[j];
+    const c50 = ctx.ema50[j];
+    if (p20 !== null && p50 !== null && c20 !== null && c50 !== null) {
+      if (p20 <= p50 && c20 > c50) ema2050BullCross = true;
+      if (p20 >= p50 && c20 < c50) ema2050BearCross = true;
+    }
+  }
+
+  let maCrossState = "Consolidación";
+  let maShortTag = "EMAs neutras";
+  if (goldenCrossRecent) {
+    maCrossState = "Golden Cross EMA 50/200 reciente";
+    maShortTag = "Golden Cross 50/200";
+  } else if (deathCrossRecent) {
+    maCrossState = "Death Cross EMA 50/200 reciente";
+    maShortTag = "Death Cross 50/200";
+  } else if (ema2050BullCross) {
+    maCrossState = "Cruce alcista EMA 20 > EMA 50";
+    maShortTag = "Cruce EMA 20/50 ↑";
+  } else if (ema2050BearCross) {
+    maCrossState = "Cruce bajista EMA 20 < EMA 50";
+    maShortTag = "Cruce EMA 20/50 ↓";
+  } else if (ema20 !== null && ema50 !== null && ema200 !== null && price > ema200 && ema50 > ema200) {
+    if (ema20 > ema50 && price >= ema50) {
+      maCrossState = "Alineación alcista Etapa 2 (Px>20>50>200)";
+      maShortTag = "Etapa 2 (Px>50>200)";
+    } else if (Math.abs(price - ema200) / ema200 <= 0.04) {
+      maCrossState = "Testeo de soporte EMA 200";
+      maShortTag = "Test EMA 200";
+    } else {
+      maCrossState = "Pullback sobre EMA 200 alcista";
+      maShortTag = "Pullback >EMA 200";
+    }
+  } else if (ema200 !== null && Math.abs(price - ema200) / ema200 <= 0.035) {
+    maCrossState = "Testeo de soporte EMA 200";
+    maShortTag = "Test EMA 200";
+  } else if (ema200 !== null && price < ema200) {
+    maCrossState = "Debajo de EMA 200 (presión bajista)";
+    maShortTag = "< EMA 200";
+  } else if (ema50 !== null && price >= ema50) {
+    maCrossState = "Sobre EMA 50";
+    maShortTag = "> EMA 50";
+  }
+
+  // MACD state / recent cross (3 bars)
+  const macdNow = ctx.macd[idx] ?? null;
+  let macdBullCross = false;
+  let macdBearCross = false;
+  const look3 = Math.max(1, idx - 3);
+  for (let j = look3; j <= idx; j++) {
+    const pm = ctx.macd[j - 1];
+    const cm = ctx.macd[j];
+    if (pm && cm) {
+      if (pm.histogram <= 0 && cm.histogram > 0) macdBullCross = true;
+      if (pm.histogram >= 0 && cm.histogram < 0) macdBearCross = true;
+    }
+  }
+  let macdState = "Neutral";
+  if (macdBullCross) macdState = "Cruce alcista MACD";
+  else if (macdBearCross) macdState = "Cruce bajista MACD";
+  else if (macdNow) macdState = macdNow.histogram >= 0 ? "Hist. MACD +" : "Hist. MACD −";
+
+  // Nearest S1 / R1 distances
+  const supportPrice = supports[0] ?? null;
+  const resistancePrice = resistances[0] ?? null;
+  const distSupportPct =
+    supportPrice && price > 0
+      ? Math.round(((supportPrice - price) / price) * 1000) / 10
+      : null;
+  const distResistancePct =
+    resistancePrice && price > 0
+      ? Math.round(((resistancePrice - price) / price) * 1000) / 10
+      : null;
+
+  const val = computeCausalValuationSnapshot(symbol, drawdown52wPct, assetClass);
+
+  // Build 4-5 compact monospace tags
+  const tags: string[] = [maShortTag];
+  if (side === "SELL" && resistancePrice !== null) {
+    tags.push(`R1 ${fmtPx(resistancePrice)}`);
+  } else if (supportPrice !== null) {
+    tags.push(`S1 ${fmtPx(supportPrice)}`);
+  } else if (ema200 !== null) {
+    tags.push(`EMA200 ${distEma200Pct !== null && distEma200Pct >= 0 ? "+" : ""}${distEma200Pct?.toFixed(1)}%`);
+  }
+
+  if (rsi14 !== null) tags.push(`RSI ${rsi14.toFixed(0)}`);
+
+  if (val.forwardPe !== null) {
+    const discStr =
+      val.peDiscountVs5yPct !== null
+        ? ` (${val.peDiscountVs5yPct >= 0 ? "+" : ""}${val.peDiscountVs5yPct.toFixed(0)}% vs 5A)`
+        : "";
+    tags.push(`Fwd P/E ${val.forwardPe.toFixed(1)}x${discStr}`);
+  } else if (val.bondYtmPct !== undefined) {
+    tags.push(`YTM ${val.bondYtmPct.toFixed(1)}%`);
+  }
+
+  if (macdBullCross || macdBearCross) {
+    tags.push(macdBullCross ? "MACD Cross ↑" : "MACD Cross ↓");
+  } else if (relVolume !== null && relVolume >= 1.25) {
+    tags.push(`Vol ${relVolume.toFixed(1)}×`);
+  }
+
+  // Build concise, information-dense institutional summary
+  const parts: string[] = [];
+  if (side === "BUY") {
+    parts.push(actionContext ? `${actionContext}.` : "Entrada técnica y fundamental validada.");
+    parts.push(maCrossState + (distEma200Pct !== null ? ` (${distEma200Pct >= 0 ? "+" : ""}${distEma200Pct.toFixed(1)}% vs EMA200).` : "."));
+    const levelBits: string[] = [];
+    if (supportPrice !== null) levelBits.push(`S1 ${fmtPx(supportPrice)} (${distSupportPct?.toFixed(1)}%)`);
+    if (resistancePrice !== null) levelBits.push(`R1 ${fmtPx(resistancePrice)} (+${distResistancePct?.toFixed(1)}%)`);
+    if (riskRewardRatio !== undefined && riskRewardRatio > 0) levelBits.push(`R:R ${riskRewardRatio.toFixed(1)}`);
+    if (levelBits.length > 0) parts.push(levelBits.join(" · ") + ".");
+
+    const oscBits: string[] = [];
+    if (rsi14 !== null) oscBits.push(`RSI(14) ${rsi14.toFixed(0)}`);
+    if (zScore20 !== null) oscBits.push(`Z ${zScore20 >= 0 ? "+" : ""}${zScore20.toFixed(1)}σ`);
+    oscBits.push(macdState);
+    if (relVolume !== null && relVolume >= 1.15) oscBits.push(`Vol ${relVolume.toFixed(1)}× 20d`);
+    parts.push(oscBits.join(" · ") + ".");
+
+    if (val.forwardPe !== null) {
+      const disc =
+        val.peDiscountVs5yPct !== null
+          ? ` (${val.peDiscountVs5yPct >= 0 ? "+" : ""}${val.peDiscountVs5yPct.toFixed(0)}% vs 5A)`
+          : "";
+      const margin = val.operatingMarginPct !== null ? `, M.Op ${val.operatingMarginPct.toFixed(0)}%` : "";
+      const eps = val.epsGrowthPct !== null ? `, EPS ${val.epsGrowthPct >= 0 ? "+" : ""}${val.epsGrowthPct.toFixed(0)}%` : "";
+      parts.push(`Fwd P/E est. ${val.forwardPe.toFixed(1)}x${disc}${margin}${eps}.`);
+    } else if (val.bondYtmPct !== undefined) {
+      parts.push(`YTM est. ${val.bondYtmPct.toFixed(2)}% · Dur. ${(val.bondDurationYrs ?? 6).toFixed(1)}a.`);
+    }
+  } else if (side === "SELL") {
+    parts.push(actionContext ? `${actionContext}.` : "Señal de cautela / recorte o rotación.");
+    parts.push(maCrossState + (distEma200Pct !== null ? ` (${distEma200Pct >= 0 ? "+" : ""}${distEma200Pct.toFixed(1)}% vs EMA200).` : "."));
+    const oscBits: string[] = [];
+    if (rsi14 !== null) oscBits.push(`RSI(14) ${rsi14.toFixed(0)}`);
+    if (zScore20 !== null) oscBits.push(`Z ${zScore20 >= 0 ? "+" : ""}${zScore20.toFixed(1)}σ`);
+    oscBits.push(macdState);
+    if (resistancePrice !== null) oscBits.push(`R1 ${fmtPx(resistancePrice)}`);
+    parts.push(oscBits.join(" · ") + ".");
+    if (val.forwardPe !== null && status === "TAKE_PROFIT") {
+      parts.push(`Fwd P/E est. ${val.forwardPe.toFixed(1)}x (${val.valuationLabel}).`);
+    } else if (compounderScore !== undefined) {
+      parts.push(`Compounder ${compounderScore}/100 · DD 52s −${drawdown52wPct.toFixed(1)}%.`);
+    }
+  } else {
+    parts.push(
+      targetBuyPrice
+        ? `Esperando pullback hacia ${fmtPx(targetBuyPrice)}.`
+        : "En observación neutral.",
+    );
+    parts.push(maCrossState + (distEma200Pct !== null ? ` (${distEma200Pct >= 0 ? "+" : ""}${distEma200Pct.toFixed(1)}% vs EMA200).` : "."));
+    const bits: string[] = [];
+    if (rsi14 !== null) bits.push(`RSI ${rsi14.toFixed(0)}`);
+    if (adx14 !== null) bits.push(`ADX ${adx14.toFixed(0)}`);
+    bits.push(macdState);
+    if (val.forwardPe !== null) bits.push(`Fwd P/E ${val.forwardPe.toFixed(1)}x`);
+    else if (val.bondYtmPct !== undefined) bits.push(`YTM ${val.bondYtmPct.toFixed(1)}%`);
+    parts.push(bits.join(" · ") + ".");
+  }
+
+  return {
+    tags: tags.slice(0, 5),
+    summary: parts.join(" "),
+    maCrossState,
+    macdState,
+    rsi14,
+    adx14,
+    zScore20,
+    relVolume,
+    distEma50Pct,
+    distEma200Pct,
+    supportPrice,
+    distSupportPct,
+    resistancePrice,
+    distResistancePct,
+    drawdown52wPct: Math.round(drawdown52wPct * 10) / 10,
+    forwardPeEst: val.forwardPe,
+    pe5yAvg: val.pe5yAvg,
+    peDiscountVs5yPct: val.peDiscountVs5yPct,
+    evEbitdaEst: val.evEbitda,
+    operatingMarginPct: val.operatingMarginPct,
+    epsGrowthPct: val.epsGrowthPct,
+    roePct: val.roePct,
+    beta: val.beta,
+    bondYtmPct: val.bondYtmPct,
+    bondDurationYrs: val.bondDurationYrs,
+    valuationLabel: val.valuationLabel,
+  };
+}
+
+/**
  * Full multi-year analysis for a single asset (Stock, Bond ETF, Equity ETF, Commodity or Crypto).
  * Includes pro investor strategy verdicts, causal S/R, target buy price explanation, and 2-3y pattern scan.
  */
@@ -1223,6 +1527,33 @@ export function analyzeAssetOpportunity(params: {
       ? `Mejor patrón de entrada (2–3A): ${bestPattern.patternName} (${bestPattern.winRatePct.toFixed(0)}% acierto).`
       : "Evaluación principal basada en calidad de empresa y descuentos desde máximos.";
 
+  const proThesis = buildCausalProThesis({
+    symbol,
+    assetClass,
+    idx: lastIdx,
+    candles,
+    ctx,
+    price: currentPrice,
+    supports: ev.supports,
+    resistances: ev.resistances,
+    drawdown52wPct: ev.drawdownFrom52wHighPct,
+    side:
+      finalStatus === "BUY_NOW"
+        ? "BUY"
+        : finalStatus === "TAKE_PROFIT" || finalStatus === "AVOID_DOWNTREND"
+          ? "SELL"
+          : "WATCH",
+    actionContext: ev.isHighConvictionDip
+      ? `Descuento real de −${ev.drawdownFrom52wHighPct.toFixed(1)}% sobre máx. 52s`
+      : activePattern
+        ? `Patrón "${activePattern.patternName}" (${activePattern.winRatePct.toFixed(0)}% WR)`
+        : undefined,
+    targetBuyPrice: ev.targetBuyPrice,
+    riskRewardRatio: ev.riskRewardRatio,
+    compounderScore: ev.compounderScore,
+    status: finalStatus,
+  });
+
   return {
     symbol: symbol.trim().toUpperCase(),
     companyName: profile.companyName,
@@ -1281,6 +1612,7 @@ export function analyzeAssetOpportunity(params: {
     activePattern,
     topHistoricalPatterns,
     patternInsight,
+    proThesis,
     barsAnalyzed: Math.max(0, candles.length - candles.findIndex((c) => c.time >= visibleFromTime)),
     lastCandleDate: new Date(candles[lastIdx].time * 1000).toISOString().slice(0, 10),
   };

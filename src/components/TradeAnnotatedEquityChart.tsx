@@ -19,6 +19,7 @@ import type {
   SimulatedPortfolioTrade,
   SimulationEquityPoint,
 } from "@/lib/portfolio/simulator";
+import type { ProExecutionThesis } from "@/lib/portfolio/opportunities";
 import { getAssetProfile } from "@/lib/portfolio/fundamentals";
 import { AssetLogo } from "./AssetLogo";
 
@@ -31,6 +32,7 @@ export interface ChartTradeEvent {
   equity: number;
   price: number;
   reason: string;
+  proThesis?: ProExecutionThesis;
   pnlUsd?: number;
   pnlPct?: number;
   trade: SimulatedPortfolioTrade;
@@ -191,6 +193,7 @@ export function buildChartTradeEvents(params: {
               ce.reason as SimulatedPortfolioTrade["exitReason"],
               isYearToDate,
             ),
+        proThesis: ce.proThesis,
         pnlUsd: ce.pnlUsd,
         pnlPct: ce.pnlPct,
         trade: fallbackTrade,
@@ -215,6 +218,7 @@ export function buildChartTradeEvents(params: {
           equity: equityCurve[buyIdx].strategyEquity,
           price: t.entryPrice,
           reason: t.entryReason,
+          proThesis: t.entryProThesis,
           trade: t,
           curveIdx: buyIdx,
           stackOffsetPx: -26,
@@ -235,6 +239,7 @@ export function buildChartTradeEvents(params: {
             equity: equityCurve[sellIdx].strategyEquity,
             price: t.exitPrice,
             reason: getTradeExitReasonLabel(t.exitReason, isYearToDate),
+            proThesis: t.exitProThesis,
             pnlUsd: t.pnlUsd,
             pnlPct: t.pnlPct,
             trade: t,
@@ -300,6 +305,7 @@ interface TradeAnnotatedEquityChartProps {
   symbolFilter?: string;
   selectedTradeKey?: string | null;
   simpleMode?: boolean;
+  proMode?: boolean;
   onSelectTrade?: (tradeKey: string, trade: SimulatedPortfolioTrade) => void;
 }
 
@@ -313,6 +319,7 @@ export function TradeAnnotatedEquityChart({
   symbolFilter = "ALL",
   selectedTradeKey = null,
   simpleMode = false,
+  proMode = false,
   onSelectTrade,
 }: TradeAnnotatedEquityChartProps) {
   const [zoomRange, setZoomRange] = useState<[number, number] | null>(null);
@@ -701,7 +708,7 @@ export function TradeAnnotatedEquityChart({
                   );
                 }
                 return (
-                  <div className="max-w-[270px] rounded-lg border border-[var(--border-strong)] bg-[var(--bg-card)] px-3 py-2 font-mono text-[11px] shadow-lg">
+                  <div className={`${proMode ? "max-w-[340px]" : "max-w-[270px]"} rounded-lg border border-[var(--border-strong)] bg-[var(--bg-card)] px-3 py-2 font-mono text-[11px] shadow-lg`}>
                     <div className="text-[10px] text-[var(--text-muted)]">
                       {pt.date}
                     </div>
@@ -769,9 +776,27 @@ export function TradeAnnotatedEquityChart({
                                     Resultado: {fmtSignedPct(ev.pnlPct)}
                                   </div>
                                 )}
-                                <div className="mt-0.5 line-clamp-2 text-[10px] text-[var(--text-secondary)]">
-                                  {ev.reason}
-                                </div>
+                                {proMode && ev.proThesis ? (
+                                  <div className="mt-1 space-y-1">
+                                    <div className="flex flex-wrap gap-1">
+                                      {ev.proThesis.tags.slice(0, 4).map((tag, ti) => (
+                                        <span
+                                          key={ti}
+                                          className="rounded border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-1 py-0.5 font-mono text-[9px] font-semibold text-[var(--text-primary)]"
+                                        >
+                                          {tag}
+                                        </span>
+                                      ))}
+                                    </div>
+                                    <div className="text-[9.5px] leading-snug text-[var(--text-secondary)]">
+                                      {ev.proThesis.summary}
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <div className="mt-0.5 line-clamp-2 text-[10px] text-[var(--text-secondary)]">
+                                    {ev.reason}
+                                  </div>
+                                )}
                               </div>
                             </div>
                           );
@@ -981,6 +1006,7 @@ interface PortfolioOperationsListProps {
   isYearToDate?: boolean;
   selectedTradeKey?: string | null;
   symbolFilter?: string;
+  proMode?: boolean;
   onChangeSymbolFilter?: (sym: string) => void;
   onSelectTrade?: (tradeKey: string, trade: SimulatedPortfolioTrade) => void;
   title?: string;
@@ -991,6 +1017,7 @@ export function PortfolioOperationsList({
   isYearToDate = false,
   selectedTradeKey = null,
   symbolFilter = "ALL",
+  proMode = false,
   onChangeSymbolFilter,
   onSelectTrade,
   title = "Operaciones de la cartera (compra, venta y por qué)",
@@ -1104,11 +1131,29 @@ export function PortfolioOperationsList({
                     </div>
                   </td>
                   <td className="px-3 py-2.5 font-sans text-[11px] leading-snug text-[var(--text-secondary)]">
-                    <div className="text-[var(--text-primary)]">
+                    <div className={proMode ? "max-w-[340px] text-[var(--text-primary)]" : "text-[var(--text-primary)]"}>
                       <span className="font-semibold text-[#10b981]">C:</span>{" "}
-                      {t.entryReason}
+                      {proMode && t.entryProThesis ? (
+                        <span className="inline">
+                          <span className="inline-flex flex-wrap gap-1 align-middle">
+                            {t.entryProThesis.tags.map((tag, ti) => (
+                              <span
+                                key={ti}
+                                className="rounded border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-1 py-0.5 font-mono text-[9.5px] font-semibold text-[var(--text-primary)]"
+                              >
+                                {tag}
+                              </span>
+                            ))}
+                          </span>
+                          <span className="mt-1 block text-[10.5px] leading-snug text-[var(--text-secondary)]">
+                            {t.entryProThesis.summary}
+                          </span>
+                        </span>
+                      ) : (
+                        t.entryReason
+                      )}
                     </div>
-                    <div className="mt-0.5 text-[10.5px] text-[var(--text-muted)]">
+                    <div className="mt-1 text-[10.5px] text-[var(--text-muted)]">
                       <span
                         className={`font-semibold ${
                           isHeld ? "text-[var(--text-secondary)]" : "text-[#ef4444]"
@@ -1116,7 +1161,25 @@ export function PortfolioOperationsList({
                       >
                         {isHeld ? "Estado:" : "V:"}
                       </span>{" "}
-                      {getTradeExitReasonLabel(t.exitReason, isYearToDate)}
+                      {proMode && !isHeld && t.exitProThesis ? (
+                        <span className="inline">
+                          <span className="inline-flex flex-wrap gap-1 align-middle">
+                            {t.exitProThesis.tags.map((tag, ti) => (
+                              <span
+                                key={ti}
+                                className="rounded border border-[var(--negative)]/25 bg-[var(--negative-soft)] px-1 py-0.5 font-mono text-[9.5px] font-semibold text-[var(--negative)]"
+                              >
+                                {tag}
+                              </span>
+                            ))}
+                          </span>
+                          <span className="mt-0.5 block text-[10.5px] leading-snug text-[var(--text-secondary)]">
+                            {t.exitProThesis.summary}
+                          </span>
+                        </span>
+                      ) : (
+                        getTradeExitReasonLabel(t.exitReason, isYearToDate)
+                      )}
                     </div>
                   </td>
                   <td

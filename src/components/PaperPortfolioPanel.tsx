@@ -179,6 +179,7 @@ export function PaperPortfolioPanel({
   const [simSymbolFilter, setSimSymbolFilter] = useState<string>("ALL");
   const [selectedSimTradeKey, setSelectedSimTradeKey] = useState<string | null>(null);
   const isSimple = experienceLevel === "BEGINNER";
+  const isPro = experienceLevel === "PRO";
   const isArs = currencyMode === "ARS" && argMacro !== null;
   const ccl = argMacro?.live.ccl ?? 0;
 
@@ -972,6 +973,7 @@ export function PaperPortfolioPanel({
                     symbolFilter={simSymbolFilter}
                     selectedTradeKey={selectedSimTradeKey}
                     simpleMode={isSimple}
+                    proMode={isPro}
                     onSelectTrade={(key) =>
                       setSelectedSimTradeKey((prev) => (prev === key ? null : key))
                     }
@@ -1045,6 +1047,7 @@ export function PaperPortfolioPanel({
                   trades={simulation.trades}
                   symbolFilter={simSymbolFilter}
                   selectedTradeKey={selectedSimTradeKey}
+                  proMode={isPro}
                   onChangeSymbolFilter={(sym) => {
                     setSimSymbolFilter(sym);
                     setSelectedSimTradeKey(null);
@@ -1210,6 +1213,7 @@ export function PaperPortfolioPanel({
           simulation={simulation}
           years={simYears}
           loading={studyLoading}
+          experienceLevel={experienceLevel}
           currencyMode={currencyMode}
           argMacro={argMacro}
           onChangeYears={(y) => setSimYears(y)}

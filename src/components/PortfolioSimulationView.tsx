@@ -18,6 +18,7 @@ import {
   computeArsPerformance,
 } from "@/lib/argentina/cedears";
 import type { PortfolioSimulationResult } from "@/lib/portfolio/simulator";
+import type { ExperienceLevel } from "@/lib/ui/experience";
 import { AssetLogo } from "./AssetLogo";
 import { TradeAnnotatedEquityChart } from "./TradeAnnotatedEquityChart";
 
@@ -25,6 +26,7 @@ interface PortfolioSimulationViewProps {
   simulation: PortfolioSimulationResult | null;
   years: 1 | 2 | 3;
   loading: boolean;
+  experienceLevel?: ExperienceLevel;
   currencyMode?: CurrencyMode;
   argMacro?: ArgentinaMacroData | null;
   onChangeYears: (years: 1 | 2 | 3) => void;
@@ -46,11 +48,13 @@ export function PortfolioSimulationView({
   simulation,
   years,
   loading,
+  experienceLevel = "INTERMEDIATE",
   currencyMode = "USD",
   argMacro = null,
   onChangeYears,
   onRefresh,
 }: PortfolioSimulationViewProps) {
+  const isPro = experienceLevel === "PRO";
   const isArs = currencyMode === "ARS" && argMacro !== null;
   if (loading && !simulation) {
     return (
@@ -213,6 +217,7 @@ export function PortfolioSimulationView({
             chartEvents={simulation.chartEvents}
             strategyLabel="Estrategia MiPortafolio"
             height={305}
+            proMode={isPro}
           />
         </div>
       </div>
@@ -386,12 +391,43 @@ export function PortfolioSimulationView({
                           </div>
                         </td>
                         <td className="py-2.5 font-sans text-[11px] text-[var(--text-secondary)]">
-                          <div className="max-w-[170px] truncate" title={t.entryReason}>
-                            {t.entryReason}
-                          </div>
-                          <span className="text-[10px] text-[var(--text-muted)]">
-                            {t.exitReason}
-                          </span>
+                          {isPro && t.entryProThesis ? (
+                            <div className="max-w-[340px] space-y-1">
+                              <div className="flex flex-wrap gap-1">
+                                {t.entryProThesis.tags.map((tag, ti) => (
+                                  <span
+                                    key={ti}
+                                    className="rounded border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-1 py-0.5 font-mono text-[9.5px] font-semibold text-[var(--text-primary)]"
+                                  >
+                                    {tag}
+                                  </span>
+                                ))}
+                              </div>
+                              <div className="text-[10.5px] leading-snug text-[var(--text-secondary)]">
+                                <span className="font-semibold text-[#10b981]">C:</span>{" "}
+                                {t.entryProThesis.summary}
+                              </div>
+                              {t.exitReason !== "YEAR_END" && t.exitReason !== "END_OF_DATA" && t.exitProThesis ? (
+                                <div className="text-[10.5px] leading-snug text-[var(--text-muted)]">
+                                  <span className="font-semibold text-[#ef4444]">V:</span>{" "}
+                                  {t.exitProThesis.summary}
+                                </div>
+                              ) : (
+                                <span className="text-[10px] text-[var(--text-muted)]">
+                                  {t.exitReason}
+                                </span>
+                              )}
+                            </div>
+                          ) : (
+                            <>
+                              <div className="max-w-[170px] truncate" title={t.entryReason}>
+                                {t.entryReason}
+                              </div>
+                              <span className="text-[10px] text-[var(--text-muted)]">
+                                {t.exitReason}
+                              </span>
+                            </>
+                          )}
                         </td>
                         <td
                           className={`py-2.5 text-right font-medium ${

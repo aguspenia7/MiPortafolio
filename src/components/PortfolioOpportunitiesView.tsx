@@ -745,6 +745,225 @@ export function OpportunityInspectorCard({
         </div>
       )}
 
+      {/* Institutional Technical & Fundamental Breakdown — Pro only */}
+      {isPro && opp.proThesis && (
+        <div className="mt-5 rounded-xl border border-[var(--border-strong)]/60 bg-[var(--bg-subtle)]/70 p-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-primary)]">
+              Análisis Técnico &amp; Fundamental
+            </span>
+            <span className="rounded bg-[var(--bg-card)] px-1.5 py-0.5 font-mono text-[9.5px] font-bold uppercase tracking-wide text-[var(--brand-accent)]">
+              Pro
+            </span>
+          </div>
+
+          <div className="mt-2.5 flex flex-wrap gap-1.5">
+            {opp.proThesis.tags.map((tag, i) => (
+              <span
+                key={i}
+                className="rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--text-primary)]"
+              >
+                {tag}
+              </span>
+            ))}
+          </div>
+
+          <p className="mt-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-2.5 text-[11px] leading-relaxed text-[var(--text-secondary)]">
+            {opp.proThesis.summary}
+          </p>
+
+          {/* Estructura Técnica 2x3 Grid */}
+          <div className="mt-3 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+            Estructura Técnica
+          </div>
+          <div className="mt-1.5 grid grid-cols-2 gap-1.5 font-mono text-[10.5px] tabular-nums">
+            <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1.5">
+              <div className="font-sans text-[9.5px] text-[var(--text-muted)]">Cruce / Tendencia</div>
+              <div className="mt-0.5 truncate font-sans text-[10.5px] font-semibold text-[var(--text-primary)]" title={opp.proThesis.maCrossState}>
+                {opp.proThesis.maCrossState}
+              </div>
+            </div>
+            <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1.5">
+              <div className="font-sans text-[9.5px] text-[var(--text-muted)]">EMA 50 / 200</div>
+              <div className="mt-0.5 font-semibold text-[var(--text-primary)]">
+                {opp.ema50 !== null ? fmtAssetPx(opp.ema50) : "—"} / {opp.ema200 !== null ? fmtAssetPx(opp.ema200) : "—"}
+              </div>
+              {opp.proThesis.distEma200Pct !== null && (
+                <div className={`text-[9.5px] ${opp.proThesis.distEma200Pct >= 0 ? "text-[var(--positive)]" : "text-[var(--negative)]"}`}>
+                  {opp.proThesis.distEma200Pct >= 0 ? "+" : ""}
+                  {opp.proThesis.distEma200Pct.toFixed(1)}% vs EMA200
+                </div>
+              )}
+            </div>
+            <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1.5">
+              <div className="font-sans text-[9.5px] text-[var(--text-muted)]">Soportes (S1 / S2)</div>
+              <div className="mt-0.5 font-semibold text-[var(--positive)]">
+                {opp.supports.length > 0
+                  ? opp.supports.slice(0, 2).map((s) => fmtAssetPx(s)).join(" · ")
+                  : "—"}
+              </div>
+              {opp.proThesis.distSupportPct !== null && (
+                <div className="text-[9.5px] text-[var(--text-muted)]">
+                  S1 a {opp.proThesis.distSupportPct.toFixed(1)}%
+                </div>
+              )}
+            </div>
+            <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1.5">
+              <div className="font-sans text-[9.5px] text-[var(--text-muted)]">Resistencias (R1 / R2)</div>
+              <div className="mt-0.5 font-semibold text-[var(--warning)]">
+                {opp.resistances.length > 0
+                  ? opp.resistances.slice(0, 2).map((r) => fmtAssetPx(r)).join(" · ")
+                  : "Máx. 52s"}
+              </div>
+              {opp.proThesis.distResistancePct !== null && (
+                <div className="text-[9.5px] text-[var(--text-muted)]">
+                  R1 +{opp.proThesis.distResistancePct.toFixed(1)}%
+                </div>
+              )}
+            </div>
+            <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1.5">
+              <div className="font-sans text-[9.5px] text-[var(--text-muted)]">RSI(14) · ADX · Z-20</div>
+              <div className="mt-0.5 font-semibold text-[var(--text-primary)]">
+                {opp.proThesis.rsi14 !== null ? opp.proThesis.rsi14.toFixed(0) : "—"} ·{" "}
+                {opp.proThesis.adx14 !== null ? opp.proThesis.adx14.toFixed(0) : "—"} ·{" "}
+                {opp.proThesis.zScore20 !== null ? `${opp.proThesis.zScore20 >= 0 ? "+" : ""}${opp.proThesis.zScore20.toFixed(1)}σ` : "—"}
+              </div>
+              <div className="font-sans text-[9.5px] text-[var(--text-muted)]">
+                {opp.proThesis.macdState}
+              </div>
+            </div>
+            <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1.5">
+              <div className="font-sans text-[9.5px] text-[var(--text-muted)]">Vol. Rel · ATR · R:R</div>
+              <div className="mt-0.5 font-semibold text-[var(--text-primary)]">
+                {opp.proThesis.relVolume !== null ? `${opp.proThesis.relVolume.toFixed(1)}×` : "—"} ·{" "}
+                {opp.atrPct.toFixed(1)}% ·{" "}
+                {opp.riskRewardRatio.toFixed(1)}R
+              </div>
+              <div className="font-sans text-[9.5px] text-[var(--text-muted)]">
+                Beta {opp.proThesis.beta.toFixed(2)}
+              </div>
+            </div>
+          </div>
+
+          {/* Valuación & Fundamentales */}
+          <div className="mt-3 flex items-center justify-between text-[10px]">
+            <span className="font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              Valuación &amp; Fundamentales
+            </span>
+            <span className="font-medium text-[var(--text-secondary)]">
+              {opp.proThesis.valuationLabel}
+            </span>
+          </div>
+
+          {opp.proThesis.forwardPeEst !== null ? (
+            <div className="mt-1.5 grid grid-cols-3 gap-1.5 font-mono text-[10.5px] tabular-nums">
+              <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 py-1.5">
+                <div className="font-sans text-[9.5px] text-[var(--text-muted)]">Fwd P/E est.</div>
+                <div className="mt-0.5 font-semibold text-[var(--text-primary)]">
+                  {opp.proThesis.forwardPeEst.toFixed(1)}x
+                </div>
+                {opp.proThesis.peDiscountVs5yPct !== null && (
+                  <div className={`text-[9.5px] ${opp.proThesis.peDiscountVs5yPct <= 0 ? "text-[var(--positive)]" : "text-[var(--warning)]"}`}>
+                    {opp.proThesis.peDiscountVs5yPct >= 0 ? "+" : ""}
+                    {opp.proThesis.peDiscountVs5yPct.toFixed(0)}% vs 5A
+                  </div>
+                )}
+              </div>
+              <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 py-1.5">
+                <div className="font-sans text-[9.5px] text-[var(--text-muted)]">EV / EBITDA</div>
+                <div className="mt-0.5 font-semibold text-[var(--text-primary)]">
+                  {opp.proThesis.evEbitdaEst !== null ? `${opp.proThesis.evEbitdaEst.toFixed(1)}x` : "N/A"}
+                </div>
+                <div className="font-sans text-[9.5px] text-[var(--text-muted)]">
+                  P/E 5A: {opp.proThesis.pe5yAvg?.toFixed(1) ?? "—"}x
+                </div>
+              </div>
+              <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 py-1.5">
+                <div className="font-sans text-[9.5px] text-[var(--text-muted)]">Margen Op.</div>
+                <div className="mt-0.5 font-semibold text-[var(--text-primary)]">
+                  {opp.proThesis.operatingMarginPct !== null ? `${opp.proThesis.operatingMarginPct.toFixed(1)}%` : "—"}
+                </div>
+              </div>
+              <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 py-1.5">
+                <div className="font-sans text-[9.5px] text-[var(--text-muted)]">Crec. EPS</div>
+                <div className={`mt-0.5 font-semibold ${(opp.proThesis.epsGrowthPct ?? 0) >= 0 ? "text-[var(--positive)]" : "text-[var(--negative)]"}`}>
+                  {opp.proThesis.epsGrowthPct !== null
+                    ? `${opp.proThesis.epsGrowthPct >= 0 ? "+" : ""}${opp.proThesis.epsGrowthPct.toFixed(1)}%`
+                    : "—"}
+                </div>
+              </div>
+              <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 py-1.5">
+                <div className="font-sans text-[9.5px] text-[var(--text-muted)]">ROE</div>
+                <div className="mt-0.5 font-semibold text-[var(--text-primary)]">
+                  {opp.proThesis.roePct !== null ? `${opp.proThesis.roePct.toFixed(0)}%` : "—"}
+                </div>
+              </div>
+              <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 py-1.5">
+                <div className="font-sans text-[9.5px] text-[var(--text-muted)]">Div. Yield</div>
+                <div className="mt-0.5 font-semibold text-[var(--text-primary)]">
+                  {opp.dividendYieldPct.toFixed(2)}%
+                </div>
+              </div>
+            </div>
+          ) : opp.proThesis.bondYtmPct !== undefined ? (
+            <div className="mt-1.5 grid grid-cols-2 gap-1.5 font-mono text-[10.5px] tabular-nums">
+              <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1.5">
+                <div className="font-sans text-[9.5px] text-[var(--text-muted)]">YTM estimado</div>
+                <div className="mt-0.5 font-semibold text-[var(--positive)]">
+                  {opp.proThesis.bondYtmPct.toFixed(2)}%
+                </div>
+              </div>
+              <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1.5">
+                <div className="font-sans text-[9.5px] text-[var(--text-muted)]">Duración efectiva</div>
+                <div className="mt-0.5 font-semibold text-[var(--text-primary)]">
+                  {(opp.proThesis.bondDurationYrs ?? 0).toFixed(1)} años
+                </div>
+              </div>
+              <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1.5">
+                <div className="font-sans text-[9.5px] text-[var(--text-muted)]">Beta</div>
+                <div className="mt-0.5 font-semibold text-[var(--text-primary)]">
+                  {opp.proThesis.beta.toFixed(2)}
+                </div>
+              </div>
+              <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1.5">
+                <div className="font-sans text-[9.5px] text-[var(--text-muted)]">Volatilidad anual</div>
+                <div className="mt-0.5 font-semibold text-[var(--text-primary)]">
+                  {opp.annualizedVolPct.toFixed(1)}%
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="mt-1.5 grid grid-cols-2 gap-1.5 font-mono text-[10.5px] tabular-nums">
+              <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1.5">
+                <div className="font-sans text-[9.5px] text-[var(--text-muted)]">Volatilidad anual</div>
+                <div className="mt-0.5 font-semibold text-[var(--text-primary)]">
+                  {opp.annualizedVolPct.toFixed(1)}%
+                </div>
+              </div>
+              <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1.5">
+                <div className="font-sans text-[9.5px] text-[var(--text-muted)]">Beta</div>
+                <div className="mt-0.5 font-semibold text-[var(--text-primary)]">
+                  {opp.proThesis.beta.toFixed(2)}
+                </div>
+              </div>
+              <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1.5">
+                <div className="font-sans text-[9.5px] text-[var(--text-muted)]">Drawdown 52s</div>
+                <div className="mt-0.5 font-semibold text-[var(--text-primary)]">
+                  −{opp.drawdownFrom52wHighPct.toFixed(1)}%
+                </div>
+              </div>
+              <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1.5">
+                <div className="font-sans text-[9.5px] text-[var(--text-muted)]">Retorno 12M</div>
+                <div className={`mt-0.5 font-semibold ${opp.ret252dPct >= 0 ? "text-[var(--positive)]" : "text-[var(--negative)]"}`}>
+                  {opp.ret252dPct >= 0 ? "+" : ""}
+                  {opp.ret252dPct.toFixed(1)}%
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Professional Investor Alignment Bars — Pro only */}
       {isPro && (
         <div className="mt-5">

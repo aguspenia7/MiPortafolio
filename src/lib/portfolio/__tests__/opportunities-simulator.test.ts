@@ -637,6 +637,61 @@ describe("Multi-year causal portfolio simulator", () => {
     expect(getAssetProfile("MRNA").companyName).toBe("Moderna");
     expect(getCedearSpec("MRNA")?.ratio).toBe(19);
   });
+
+  it("populates causal Pro execution theses (MA cross, S/R, RSI, Forward P/E) on analysis & simulated trades", () => {
+    const startSec = Math.floor(Date.UTC(2024, 0, 1) / 1000);
+    const candles: Candle[] = [];
+    let base = 100;
+    for (let i = 0; i < 650; i++) {
+      base = base * (1 + 0.0007);
+      const wave = Math.sin(i / 8) * 0.025 + Math.cos(i / 4) * 0.01;
+      const px = Math.max(10, base * (1 + wave));
+      const prev = i > 0 ? candles[i - 1].close : px;
+      candles.push({
+        time: startSec + i * 86_400,
+        open: prev,
+        high: Math.max(prev, px) * 1.008,
+        low: Math.min(prev, px) * 0.992,
+        close: px,
+        volume: 15_000_000,
+      });
+    }
+
+    const analysis = analyzeAssetOpportunity({
+      symbol: "NVDA",
+      market: "USA",
+      candles,
+      visibleFromTime: startSec + 180 * 86_400,
+      primaryStrategy: "MINERVINI_TREND",
+    });
+
+    expect(analysis).not.toBeNull();
+    expect(analysis!.proThesis.maCrossState.length).toBeGreaterThan(3);
+    expect(analysis!.proThesis.tags.length).toBeGreaterThanOrEqual(3);
+    expect(analysis!.proThesis.summary.length).toBeGreaterThan(20);
+    expect(analysis!.proThesis.rsi14).not.toBeNull();
+    expect(analysis!.proThesis.forwardPeEst).not.toBeNull();
+    expect(analysis!.proThesis.forwardPeEst!).toBeGreaterThan(0);
+
+    const [rep2025] = simulateCalendarYears({
+      assets: [{ symbol: "NVDA", market: "USA", candles }],
+      years: [2025],
+      initialCapital: 10000,
+      investorStrategy: "MINERVINI_TREND",
+      riskProfile: "MODERADO",
+      minCashReservePct: 18,
+      allocationPct: 25,
+      maxOpenPositions: 4,
+      feePct: 0.1,
+    });
+
+    expect(rep2025.simulation.trades.length).toBeGreaterThan(0);
+    const firstTrade = rep2025.simulation.trades[0];
+    expect(firstTrade.entryProThesis).toBeDefined();
+    expect(firstTrade.entryProThesis!.forwardPeEst).not.toBeNull();
+    expect(firstTrade.entryProThesis!.tags.length).toBeGreaterThanOrEqual(3);
+    expect(firstTrade.entryProThesis!.summary).toContain("Fwd P/E");
+  });
 });
 
 describe("Dividend living calculator (Vivir de Dividendos)", () => {
