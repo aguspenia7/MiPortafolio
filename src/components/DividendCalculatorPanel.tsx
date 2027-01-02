@@ -27,11 +27,13 @@ import {
 } from "@/lib/portfolio/dividends";
 import type { ExperienceLevel } from "@/lib/ui/experience";
 import { AssetLogo } from "./AssetLogo";
+import { ShareButton } from "./ShareButton";
 
 interface DividendCalculatorPanelProps {
   experienceLevel?: ExperienceLevel;
   currencyMode?: CurrencyMode;
   argMacro?: ArgentinaMacroData | null;
+  onRequireAuth?: () => void;
   onCreated: (payload: {
     id: string;
     name: string;
@@ -73,6 +75,7 @@ export function DividendCalculatorPanel({
   experienceLevel = "INTERMEDIATE",
   currencyMode = "USD",
   argMacro = null,
+  onRequireAuth,
   onCreated,
 }: DividendCalculatorPanelProps) {
   const isSimple = experienceLevel === "BEGINNER";
@@ -93,6 +96,7 @@ export function DividendCalculatorPanel({
     : Math.max(100, Number(capitalUsd) || 100_000);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
 
   const calc = useMemo(
     () =>
@@ -144,6 +148,7 @@ export function DividendCalculatorPanel({
       const json = await res.json();
       if (!res.ok) {
         setError(json.error || "No se pudo crear la cartera de dividendos.");
+        setErrorCode(typeof json.code === "string" ? json.code : null);
         return;
       }
 
@@ -184,29 +189,49 @@ export function DividendCalculatorPanel({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => void handleCreatePortfolio()}
-          disabled={creating}
-          className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-lg bg-[var(--cta-bg)] px-5 text-xs font-semibold text-[var(--cta-text)] transition hover:bg-[var(--cta-hover)] disabled:opacity-60"
-        >
-          {creating ? (
-            <>
-              <Loader2 className="h-4 w-4 animate-spin" />
-              Creando cartera...
-            </>
-          ) : (
-            <>
-              <Plus className="h-4 w-4" />
-              Crear esta Cartera ({isArs ? formatArs(capitalArs) : fmtUsd(calc.capitalUsd)})
-            </>
-          )}
-        </button>
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <ShareButton
+            title="Calculadora de Dividendos"
+            url={`${typeof window !== "undefined" ? window.location.origin : "https://miportafolio-ar.vercel.app"}/?vista=dividendos`}
+            text={
+              isArs
+                ? `Calculé en MiPortafolio: con ${formatArs(capitalArs)} (${formatUsdExact(effectiveCapitalUsd, 0)}) en perfil ${calc.profile.shortLabel} cobraría aprox. ${formatArs(calc.monthlyNetUsd * ccl)}/mes en dividendos (${calc.weightedNetYieldPct.toFixed(2)}% anual en USD). Probalo gratis:`
+                : `Calculé en MiPortafolio: con ${fmtUsd(calc.capitalUsd)} en perfil ${calc.profile.shortLabel} cobraría aprox. ${fmtUsd(calc.monthlyNetUsd)}/mes en dividendos (${calc.weightedNetYieldPct.toFixed(2)}% anual). Probalo gratis:`
+            }
+          />
+          <button
+            type="button"
+            onClick={() => void handleCreatePortfolio()}
+            disabled={creating}
+            className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-lg bg-[var(--cta-bg)] px-5 text-xs font-semibold text-[var(--cta-text)] transition hover:bg-[var(--cta-hover)] disabled:opacity-60"
+          >
+            {creating ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Creando cartera...
+              </>
+            ) : (
+              <>
+                <Plus className="h-4 w-4" />
+                Crear esta Cartera ({isArs ? formatArs(capitalArs) : fmtUsd(calc.capitalUsd)})
+              </>
+            )}
+          </button>
+        </div>
       </section>
 
       {error && (
-        <div className="rounded-lg border border-[var(--negative)]/25 bg-[var(--negative-soft)] px-4 py-2.5 text-xs text-[var(--negative)]">
-          {error}
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--negative)]/25 bg-[var(--negative-soft)] px-4 py-2.5 text-xs text-[var(--negative)]">
+          <span>{error}</span>
+          {errorCode === "AUTH_REQUIRED" && onRequireAuth && (
+            <button
+              type="button"
+              onClick={onRequireAuth}
+              className="rounded-md bg-[var(--cta-bg)] px-3 py-1 text-[11px] font-semibold text-[var(--cta-text)] hover:bg-[var(--cta-hover)]"
+            >
+              Crear cuenta gratis
+            </button>
+          )}
         </div>
       )}
 

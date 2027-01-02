@@ -32,7 +32,7 @@ import { ProGateCard } from "@/components/ProGateCard";
 import { SettingsModal } from "@/components/SettingsModal";
 import { SignalRadarPanel } from "@/components/SignalRadarPanel";
 import { UpgradeModal } from "@/components/UpgradeModal";
-import type { AuthUserDTO } from "@/lib/auth/plans";
+import { AuthUserDTO, LAUNCH_FREE_MODE } from "@/lib/auth/plans";
 import { BacktestRunResult } from "@/lib/backtest/types";
 import {
   ArgentinaMacroData,
@@ -208,6 +208,23 @@ export function BacktestStudioClient() {
     const params = new URLSearchParams(window.location.search);
     const welcome = params.get("welcome");
     const authError = params.get("authError");
+    const cartera = params.get("cartera")?.trim();
+    const vista = params.get("vista")?.trim().toLowerCase();
+
+    if (cartera) {
+      setSelectedAccountId(cartera);
+      setReturnView("PORTFOLIOS");
+      setView("PORTFOLIO");
+    } else if (vista === "dividendos") {
+      setView("DIVIDENDS");
+    } else if (vista === "carteras-2027") {
+      setView("LIVE_2027");
+    } else if (vista === "mis-carteras") {
+      setView("MY_PORTFOLIOS");
+    } else if (vista === "notificaciones") {
+      setView("NOTIFICATIONS");
+    }
+
     if (!welcome && !authError) return;
     if (welcome === "google") {
       setToast("¡Sesión iniciada con Google correctamente!");
@@ -235,10 +252,21 @@ export function BacktestStudioClient() {
     setShowUpgradeModal(true);
   }, []);
 
+  const requestProAccess = useCallback(
+    (reason?: string) => {
+      if (LAUNCH_FREE_MODE && !authUser) {
+        openAuthModal("register");
+        return;
+      }
+      openUpgradeModal(reason);
+    },
+    [authUser, openAuthModal, openUpgradeModal],
+  );
+
   const handleChangeExperience = useCallback(
     (next: ExperienceLevel) => {
       if (next === "PRO" && !isPro) {
-        openUpgradeModal("Modo Pro completo");
+        requestProAccess("Modo Pro completo");
         return;
       }
       setExperienceLevel(next);
@@ -251,7 +279,7 @@ export function BacktestStudioClient() {
         setView((prev) => (prev === "RADAR" ? "PORTFOLIOS" : prev));
       }
     },
-    [isPro, openUpgradeModal],
+    [isPro, requestProAccess],
   );
 
   const toggleTheme = useCallback(() => {
@@ -905,10 +933,23 @@ export function BacktestStudioClient() {
                 type="button"
                 onClick={() => openUpgradeModal()}
                 className="hidden h-9 shrink-0 items-center gap-1 rounded-lg border border-emerald-500/30 bg-[var(--positive-soft)] px-2.5 font-mono text-[10.5px] font-bold text-[var(--positive)] sm:inline-flex"
-                title="Tu plan Pro está activo"
+                title={
+                  LAUNCH_FREE_MODE && authUser?.plan !== "PRO"
+                    ? "Acceso Pro gratis durante el lanzamiento"
+                    : "Tu plan Pro está activo"
+                }
               >
                 <Sparkles className="h-3 w-3" />
                 PRO
+              </button>
+            ) : LAUNCH_FREE_MODE ? (
+              <button
+                type="button"
+                onClick={() => openAuthModal("register")}
+                className="hidden h-9 shrink-0 items-center gap-1.5 rounded-lg bg-[var(--cta-bg)] px-3 text-[11px] font-semibold text-[var(--cta-text)] transition hover:bg-[var(--cta-hover)] sm:inline-flex"
+              >
+                <Sparkles className="h-3 w-3" />
+                Crear cuenta gratis
               </button>
             ) : (
               <button
@@ -921,7 +962,7 @@ export function BacktestStudioClient() {
               </button>
             )}
 
-            {!authUser && (
+            {!authUser && !LAUNCH_FREE_MODE && (
               <button
                 type="button"
                 onClick={() => openAuthModal("login")}
@@ -1033,7 +1074,9 @@ export function BacktestStudioClient() {
                   "Carteras personalizadas ilimitadas en Mis Carteras",
                 ]}
                 currencyMode={currencyMode}
-                onUnlock={() => openUpgradeModal("Carteras 2027 en vivo")}
+                isLaunchFree={LAUNCH_FREE_MODE}
+                isAuthenticated={Boolean(authUser)}
+                onUnlock={() => requestProAccess("Carteras 2027 en vivo")}
               />
             ))}
 
@@ -1104,7 +1147,9 @@ export function BacktestStudioClient() {
                   "Carteras personalizadas ilimitadas y Modo Pro",
                 ]}
                 currencyMode={currencyMode}
-                onUnlock={() => openUpgradeModal("Notificaciones en vivo")}
+                isLaunchFree={LAUNCH_FREE_MODE}
+                isAuthenticated={Boolean(authUser)}
+                onUnlock={() => requestProAccess("Notificaciones en vivo")}
               />
             ))}
 
@@ -1113,6 +1158,7 @@ export function BacktestStudioClient() {
               experienceLevel={experienceLevel}
               currencyMode={currencyMode}
               argMacro={argMacro}
+              onRequireAuth={() => openAuthModal("register")}
               onCreated={handlePortfolioCreated}
             />
           )}
@@ -1191,7 +1237,9 @@ export function BacktestStudioClient() {
                   "Carteras personalizadas ilimitadas y alertas en vivo",
                 ]}
                 currencyMode={currencyMode}
-                onUnlock={() => openUpgradeModal("Estudio de Mercado Pro")}
+                isLaunchFree={LAUNCH_FREE_MODE}
+                isAuthenticated={Boolean(authUser)}
+                onUnlock={() => requestProAccess("Estudio de Mercado Pro")}
               />
             ))}
 
@@ -1252,7 +1300,7 @@ export function BacktestStudioClient() {
         onToggleTheme={toggleTheme}
         onOpenMethodology={() => setShowMethodology(true)}
         onOpenLegal={() => setShowLegalModal(true)}
-        onOpenUpgrade={openUpgradeModal}
+        onOpenUpgrade={requestProAccess}
         onClose={() => setShowSettingsModal(false)}
       />
 

@@ -27,7 +27,7 @@ export async function GET() {
     ]);
 
     const mappedUsers = users.map((u) => {
-      const effectivePro = isEffectivePro(u);
+      const effectivePro = isEffectivePro(u, Date.now(), { ignoreLaunchMode: true });
       return {
         id: u.id,
         email: u.email,

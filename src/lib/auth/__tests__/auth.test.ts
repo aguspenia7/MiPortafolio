@@ -46,32 +46,48 @@ describe("plans and entitlements", () => {
     expect(PRICING.freeMaxCustomPortfolios).toBe(1);
   });
 
-  it("handles guest, free, active pro, expired pro, and admin correctly", () => {
+  it("handles guest, launch-free mode, strict paywall mode, expired pro, and admin", () => {
     const guest = getEntitlements(null);
     expect(guest.isAuthenticated).toBe(false);
     expect(guest.isPro).toBe(false);
     expect(guest.maxCustomPortfolios).toBe(0);
 
-    const free = getEntitlements(makeUser({ plan: "FREE" }));
-    expect(free.isAuthenticated).toBe(true);
-    expect(free.isPro).toBe(false);
-    expect(free.maxCustomPortfolios).toBe(1);
-    expect(free.canViewLive2027).toBe(false);
-    expect(free.canViewNotifications).toBe(false);
-    expect(free.canUseProMode).toBe(false);
+    // During LAUNCH_FREE_MODE (default), authenticated users unlock full access
+    const launchFreeUser = getEntitlements(makeUser({ plan: "FREE" }));
+    expect(launchFreeUser.isAuthenticated).toBe(true);
+    expect(launchFreeUser.isPro).toBe(true);
+    expect(launchFreeUser.canViewLive2027).toBe(true);
+    expect(launchFreeUser.canViewNotifications).toBe(true);
+    expect(launchFreeUser.canUseProMode).toBe(true);
 
+    // Strict paywall check (ignoreLaunchMode: true) still enforces plan + expiration accurately
     const future = new Date(Date.now() + 10 * 86_400_000).toISOString();
-    const activePro = getEntitlements(makeUser({ plan: "PRO", planExpiresAt: future }));
-    expect(activePro.isPro).toBe(true);
-    expect(activePro.maxCustomPortfolios).toBeGreaterThan(100);
-    expect(activePro.canViewLive2027).toBe(true);
-    expect(activePro.canViewNotifications).toBe(true);
-    expect(activePro.canUseProMode).toBe(true);
-
     const past = new Date(Date.now() - 86_400_000).toISOString();
-    expect(isEffectivePro({ role: "USER", plan: "PRO", planExpiresAt: past })).toBe(false);
-    expect(isEffectivePro({ role: "USER", plan: "PRO", planExpiresAt: null })).toBe(true);
-    expect(isEffectivePro({ role: "ADMIN", plan: "FREE", planExpiresAt: past })).toBe(true);
+    expect(
+      isEffectivePro({ role: "USER", plan: "FREE", planExpiresAt: null }, Date.now(), {
+        ignoreLaunchMode: true,
+      }),
+    ).toBe(false);
+    expect(
+      isEffectivePro({ role: "USER", plan: "PRO", planExpiresAt: future }, Date.now(), {
+        ignoreLaunchMode: true,
+      }),
+    ).toBe(true);
+    expect(
+      isEffectivePro({ role: "USER", plan: "PRO", planExpiresAt: past }, Date.now(), {
+        ignoreLaunchMode: true,
+      }),
+    ).toBe(false);
+    expect(
+      isEffectivePro({ role: "USER", plan: "PRO", planExpiresAt: null }, Date.now(), {
+        ignoreLaunchMode: true,
+      }),
+    ).toBe(true);
+    expect(
+      isEffectivePro({ role: "ADMIN", plan: "FREE", planExpiresAt: past }, Date.now(), {
+        ignoreLaunchMode: true,
+      }),
+    ).toBe(true);
   });
 
   it("normalizes and generates promo codes safely", () => {

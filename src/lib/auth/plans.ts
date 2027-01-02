@@ -27,6 +27,8 @@ export interface UserEntitlements {
   canUseRadar: boolean;
 }
 
+export const LAUNCH_FREE_MODE = process.env.NEXT_PUBLIC_PAYWALL_ENABLED !== "true";
+
 export const PRICING = {
   monthlyArs: 7900,
   annualArs: 79000,
@@ -45,9 +47,11 @@ export function isEffectivePro(
     | null
     | undefined,
   nowMs = Date.now(),
+  opts?: { ignoreLaunchMode?: boolean },
 ): boolean {
   if (!user) return false;
   if (user.role === "ADMIN") return true;
+  if (LAUNCH_FREE_MODE && !opts?.ignoreLaunchMode) return true;
   if (user.plan !== "PRO") return false;
   if (!user.planExpiresAt) return true;
   const expMs =

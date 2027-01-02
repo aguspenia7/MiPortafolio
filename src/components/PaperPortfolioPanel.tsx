@@ -63,6 +63,7 @@ import { PortfolioSimulationView } from "./PortfolioSimulationView";
 import { PortfolioYearlyReplayView } from "./PortfolioYearlyReplayView";
 import { PortfolioNotificationsList } from "./PortfolioNotificationsList";
 import { MonthlyPlanAdvisorCard } from "./MonthlyPlanAdvisorCard";
+import { ShareButton } from "./ShareButton";
 import {
   PortfolioOperationsList,
   TradeAnnotatedEquityChart,
@@ -508,6 +509,19 @@ export function PaperPortfolioPanel({
               Preferencias
             </button>
           )}
+
+          <ShareButton
+            title={account.name}
+            url={`${typeof window !== "undefined" ? window.location.origin : "https://miportafolio-ar.vercel.app"}/?cartera=${encodeURIComponent(account.id)}`}
+            text={(() => {
+              if (simulation) {
+                const usdRet = simulation.strategy.netReturnPct;
+                const sign = usdRet >= 0 ? "+" : "";
+                return `Mirá cómo rindió la cartera "${account.name}" en MiPortafolio (${sign}${usdRet.toFixed(1)}% en dólares en ${simYears === 1 ? "1 año" : `${simYears} años`}, con datos reales). Probalo gratis en pesos o dólares:`;
+              }
+              return `Mirá la cartera "${account.name}" en MiPortafolio y simulá su rendimiento real en pesos o dólares (gratis):`;
+            })()}
+          />
 
           <button
             type="button"

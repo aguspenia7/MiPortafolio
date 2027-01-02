@@ -18,7 +18,7 @@ import {
   X,
 } from "lucide-react";
 import type { ArgentinaMacroData, CurrencyMode } from "@/lib/argentina/cedears";
-import type { AuthUserDTO } from "@/lib/auth/plans";
+import { AuthUserDTO, LAUNCH_FREE_MODE } from "@/lib/auth/plans";
 import { EXPERIENCE_LEVELS, ExperienceLevel } from "@/lib/ui/experience";
 
 export type AppNavView =
@@ -256,7 +256,13 @@ export function AppSidebar({
                         : "bg-white/10 text-zinc-300"
                     }`}
                   >
-                    {user.isAdmin ? "ADMIN · PRO" : isPro ? "PRO" : "GRATIS"}
+                    {user.isAdmin
+                      ? "ADMIN · PRO"
+                      : LAUNCH_FREE_MODE && user.plan !== "PRO"
+                        ? "LANZAMIENTO · PRO"
+                        : isPro
+                          ? "PRO"
+                          : "GRATIS"}
                   </span>
                 </div>
               </div>
@@ -273,7 +279,7 @@ export function AppSidebar({
                 <LogOut className="h-3.5 w-3.5" />
               </button>
             </div>
-            {!isPro && (
+            {!isPro && !LAUNCH_FREE_MODE && (
               <button
                 type="button"
                 onClick={() => {
@@ -316,7 +322,13 @@ export function AppSidebar({
               <button
                 key={lvl.id}
                 type="button"
-                title={proLocked ? "Disponible en plan Pro" : lvl.description}
+                title={
+                  proLocked
+                    ? LAUNCH_FREE_MODE
+                      ? "Creá tu cuenta gratis para activar Modo Pro"
+                      : "Disponible en plan Pro"
+                    : lvl.description
+                }
                 onClick={() => onChangeExperience(lvl.id)}
                 className={`inline-flex items-center justify-center gap-1 rounded-md py-1 text-[10.5px] transition ${
                   active
