@@ -137,6 +137,8 @@ model RadarSignalLog {
 
 model PaperAccount {
   id                  String                  @id @default("default")
+  userId              String?
+  user                User?                   @relation(fields: [userId], references: [id], onDelete: SetNull)
   name                String                  @default("Radar Global (64 Activos)")
   description         String                  @default("Cartera autónoma multi-activo que sigue las mejores señales del Radar 24/7.")
   category            String                  @default("MULTI") // "MULTI" | "TECH" | "AI" | "SP500_BONDS" | "BONDS" | "DIVIDENDS" | "GOLD" | "CRYPTO" | "COMMODITIES" | "CUSTOM"
@@ -168,6 +170,8 @@ model PaperAccount {
   snapshots           PaperEquitySnapshot[]
   annualResults       PortfolioAnnualResult[]
   decisions           PortfolioDecisionLog[]
+
+  @@index([userId])
 }
 
 model PaperPosition {
@@ -256,4 +260,67 @@ model PortfolioDecisionLog {
   createdAt DateTime     @default(now())
 
   @@index([accountId, createdAt])
+}
+
+model User {
+  id            String                @id @default(cuid())
+  email         String                @unique
+  name          String?
+  avatarUrl     String?
+  passwordHash  String?
+  googleId      String?               @unique
+  role          String                @default("USER") // "USER" | "ADMIN"
+  plan          String                @default("FREE") // "FREE" | "PRO"
+  planExpiresAt DateTime?
+  createdAt     DateTime              @default(now())
+  updatedAt     DateTime              @updatedAt
+
+  sessions      UserSession[]
+  portfolios    PaperAccount[]
+  redemptions   PromoCodeRedemption[]
+
+  @@index([role])
+  @@index([plan])
+}
+
+model UserSession {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model PromoCode {
+  id           String                @id @default(cuid())
+  code         String                @unique
+  plan         String                @default("PRO")
+  durationDays Int                   @default(30) // 0 = sin vencimiento (Pro fundador/indefinido)
+  maxUses      Int                   @default(1)
+  usedCount    Int                   @default(0)
+  note         String?
+  active       Boolean               @default(true)
+  expiresAt    DateTime?
+  createdById  String?
+  createdAt    DateTime              @default(now())
+
+  redemptions  PromoCodeRedemption[]
+
+  @@index([active])
+}
+
+model PromoCodeRedemption {
+  id          String    @id @default(cuid())
+  promoCodeId String
+  promoCode   PromoCode @relation(fields: [promoCodeId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  redeemedAt  DateTime  @default(now())
+
+  @@unique([promoCodeId, userId])
+  @@index([userId])
 }

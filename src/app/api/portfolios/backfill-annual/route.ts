@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getCurrentUser } from "@/lib/auth/session";
 import { prisma } from "@/lib/db";
 import { fetchHistoricalCandles } from "@/lib/market";
 import {
@@ -24,6 +25,7 @@ export const maxDuration = 60;
 
 export async function POST() {
   try {
+    const user = await getCurrentUser();
     await ensurePresetPortfolios();
     const currentYear = new Date().getUTCFullYear();
     const targetYears = getAnnualReplayYears();
@@ -69,7 +71,12 @@ export async function POST() {
     });
 
     if (missingAccounts.length === 0) {
-      const leaderboard = await syncAllPortfolios({ syncPrices: false });
+      const leaderboard = await syncAllPortfolios({
+        syncPrices: false,
+        filterByOwner: true,
+        ownerUserId: user?.id ?? null,
+        includeUnownedCustom: Boolean(user?.isAdmin),
+      });
       return NextResponse.json({
         ok: true,
         computedCount: 0,
@@ -169,7 +176,12 @@ export async function POST() {
       }
     }
 
-    const leaderboard = await syncAllPortfolios({ syncPrices: false });
+    const leaderboard = await syncAllPortfolios({
+      syncPrices: false,
+      filterByOwner: true,
+      ownerUserId: user?.id ?? null,
+      includeUnownedCustom: Boolean(user?.isAdmin),
+    });
 
     return NextResponse.json({
       ok: true,

@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { getCurrentUser } from "@/lib/auth/session";
+import { prisma } from "@/lib/db";
 import {
   deleteCustomPortfolio,
   syncPaperPortfolio,
@@ -35,6 +37,20 @@ const patchSchema = z.object({
   symbols: z.array(z.string().trim().min(1).max(20)).max(30).optional(),
 });
 
+async function assertCanAccessPortfolio(id: string) {
+  const account = await prisma.paperAccount.findUnique({
+    where: { id },
+    select: { id: true, isPreset: true, userId: true },
+  });
+  if (!account) return { ok: false as const, status: 404, error: "La cartera no existe." };
+  if (account.isPreset) return { ok: true as const };
+  const user = await getCurrentUser();
+  if (!user || (!user.isAdmin && account.userId !== user.id)) {
+    return { ok: false as const, status: 403, error: "No tenés acceso a esta cartera." };
+  }
+  return { ok: true as const };
+}
+
 export async function GET(
   req: NextRequest,
   context: { params: Promise<{ id: string }> },
@@ -42,6 +58,10 @@ export async function GET(
   const { id } = await context.params;
   if (!id) {
     return NextResponse.json({ error: "ID requerido." }, { status: 400 });
+  }
+  const access = await assertCanAccessPortfolio(id);
+  if (!access.ok) {
+    return NextResponse.json({ error: access.error }, { status: access.status });
   }
   try {
     const syncParam = req.nextUrl.searchParams.get("sync");
@@ -65,6 +85,10 @@ export async function PATCH(
   const { id } = await context.params;
   if (!id) {
     return NextResponse.json({ error: "ID requerido." }, { status: 400 });
+  }
+  const access = await assertCanAccessPortfolio(id);
+  if (!access.ok) {
+    return NextResponse.json({ error: access.error }, { status: access.status });
   }
 
   let body: unknown;
@@ -100,6 +124,10 @@ export async function DELETE(
   const { id } = await context.params;
   if (!id) {
     return NextResponse.json({ error: "ID requerido." }, { status: 400 });
+  }
+  const access = await assertCanAccessPortfolio(id);
+  if (!access.ok) {
+    return NextResponse.json({ error: access.error }, { status: access.status });
   }
 
   try {

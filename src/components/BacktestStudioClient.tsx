@@ -8,9 +8,13 @@ import {
   Menu,
   Search,
   Settings,
+  Sparkles,
+  User,
   X,
 } from "lucide-react";
+import { AdminPanel } from "@/components/AdminPanel";
 import { AppSidebar } from "@/components/AppSidebar";
+import { AuthModal } from "@/components/AuthModal";
 import { ChartAuditModal } from "@/components/ChartAuditModal";
 import { DividendCalculatorPanel } from "@/components/DividendCalculatorPanel";
 import { LegalDisclaimerModal } from "@/components/LegalDisclaimerModal";
@@ -24,8 +28,11 @@ import {
   PortfolioEditModal,
 } from "@/components/PortfolioEditModal";
 import { PortfoliosHubPanel } from "@/components/PortfoliosHubPanel";
+import { ProGateCard } from "@/components/ProGateCard";
 import { SettingsModal } from "@/components/SettingsModal";
 import { SignalRadarPanel } from "@/components/SignalRadarPanel";
+import { UpgradeModal } from "@/components/UpgradeModal";
+import type { AuthUserDTO } from "@/lib/auth/plans";
 import { BacktestRunResult } from "@/lib/backtest/types";
 import {
   ArgentinaMacroData,
@@ -56,7 +63,8 @@ type AppView =
   | "NOTIFICATIONS"
   | "PORTFOLIO"
   | "DIVIDENDS"
-  | "RADAR";
+  | "RADAR"
+  | "ADMIN";
 
 const LAST_SEEN_NOTIF_KEY = "miportafolio-last-seen-notif";
 
@@ -93,6 +101,14 @@ export function BacktestStudioClient() {
   const [error, setError] = useState<string | null>(null);
   const [showMethodology, setShowMethodology] = useState(false);
   const [showLegalModal, setShowLegalModal] = useState(false);
+
+  const [authUser, setAuthUser] = useState<AuthUserDTO | null>(null);
+  const [googleEnabled, setGoogleEnabled] = useState(false);
+  const [showAuthModal, setShowAuthModal] = useState(false);
+  const [authInitialMode, setAuthInitialMode] = useState<"login" | "register">("login");
+  const [showUpgradeModal, setShowUpgradeModal] = useState(false);
+  const [upgradeReason, setUpgradeReason] = useState<string | null>(null);
+  const isPro = Boolean(authUser?.isPro);
 
   const [auditModal, setAuditModal] = useState<{
     open: boolean;
@@ -167,17 +183,76 @@ export function BacktestStudioClient() {
     }
   }, []);
 
-  const handleChangeExperience = useCallback((next: ExperienceLevel) => {
-    setExperienceLevel(next);
+  const fetchMe = useCallback(async () => {
     try {
-      localStorage.setItem(EXPERIENCE_STORAGE_KEY, next);
+      const res = await fetch("/api/auth/me");
+      if (res.ok) {
+        const json = await res.json();
+        const nextUser = (json.user ?? null) as AuthUserDTO | null;
+        setAuthUser(nextUser);
+        setGoogleEnabled(Boolean(json.googleEnabled));
+        if (!nextUser?.isPro) {
+          setExperienceLevel((prev) => (prev === "PRO" ? "INTERMEDIATE" : prev));
+        }
+      }
     } catch {
-      // ignore storage failure
-    }
-    if (next !== "PRO") {
-      setView((prev) => (prev === "RADAR" ? "PORTFOLIOS" : prev));
+      // ignore transient error
     }
   }, []);
+
+  useEffect(() => {
+    void fetchMe();
+  }, [fetchMe]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const welcome = params.get("welcome");
+    const authError = params.get("authError");
+    if (!welcome && !authError) return;
+    if (welcome === "google") {
+      setToast("¡Sesión iniciada con Google correctamente!");
+      setTimeout(() => setToast(null), 4500);
+    } else if (authError) {
+      const map: Record<string, string> = {
+        google_not_configured: "El inicio de sesión con Google todavía no está configurado en el servidor.",
+        google_state_invalid: "La sesión de Google venció. Intentá nuevamente.",
+        google_token_failed: "No se pudo validar tu acceso con Google.",
+        google_profile_failed: "No se pudo leer tu perfil de Google.",
+        google_callback_error: "Ocurrió un error al volver de Google.",
+      };
+      setError(map[authError] ?? "No se pudo completar el inicio de sesión con Google.");
+    }
+    window.history.replaceState({}, "", window.location.pathname);
+  }, []);
+
+  const openAuthModal = useCallback((mode: "login" | "register" = "login") => {
+    setAuthInitialMode(mode);
+    setShowAuthModal(true);
+  }, []);
+
+  const openUpgradeModal = useCallback((reason?: string) => {
+    setUpgradeReason(reason ?? null);
+    setShowUpgradeModal(true);
+  }, []);
+
+  const handleChangeExperience = useCallback(
+    (next: ExperienceLevel) => {
+      if (next === "PRO" && !isPro) {
+        openUpgradeModal("Modo Pro completo");
+        return;
+      }
+      setExperienceLevel(next);
+      try {
+        localStorage.setItem(EXPERIENCE_STORAGE_KEY, next);
+      } catch {
+        // ignore storage failure
+      }
+      if (next !== "PRO") {
+        setView((prev) => (prev === "RADAR" ? "PORTFOLIOS" : prev));
+      }
+    },
+    [isPro, openUpgradeModal],
+  );
 
   const toggleTheme = useCallback(() => {
     const nextDark = !document.documentElement.classList.contains("dark");
@@ -267,6 +342,9 @@ export function BacktestStudioClient() {
         const json = await res.json();
         setNotifications((json.notifications ?? []) as PortfolioNotificationItem[]);
         setByAccountTradeCount((json.byAccountTradeCount ?? {}) as Record<string, number>);
+      } else if (res.status === 403 || res.status === 401) {
+        setNotifications([]);
+        setByAccountTradeCount({});
       }
     } catch {
       // ignore transient error
@@ -274,6 +352,35 @@ export function BacktestStudioClient() {
       setNotificationsLoading(false);
     }
   }, []);
+
+  const handleAuthenticated = useCallback(
+    async (user: AuthUserDTO) => {
+      setAuthUser(user);
+      showToast(`¡Hola, ${user.name || user.email.split("@")[0]}!`);
+      await Promise.all([fetchLeaderboard(false), user.isPro ? fetchNotifications() : Promise.resolve()]);
+    },
+    [fetchLeaderboard, fetchNotifications, showToast],
+  );
+
+  const handleUpgraded = useCallback(
+    async (user: AuthUserDTO, msg: string) => {
+      setAuthUser(user);
+      showToast(msg);
+      await Promise.all([fetchLeaderboard(false), fetchNotifications()]);
+    },
+    [fetchLeaderboard, fetchNotifications, showToast],
+  );
+
+  const handleLogout = useCallback(async () => {
+    await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
+    setAuthUser(null);
+    setNotifications([]);
+    setByAccountTradeCount({});
+    setExperienceLevel((prev) => (prev === "PRO" ? "INTERMEDIATE" : prev));
+    setView((prev) => (prev === "ADMIN" || prev === "RADAR" ? "PORTFOLIOS" : prev));
+    await fetchLeaderboard(false);
+    showToast("Sesión cerrada.");
+  }, [fetchLeaderboard, showToast]);
 
   const markNotificationsSeen = useCallback(() => {
     const nowIso = new Date().toISOString();
@@ -666,6 +773,7 @@ export function BacktestStudioClient() {
         currencyMode={currencyMode}
         experienceLevel={experienceLevel}
         argMacro={argMacro}
+        user={authUser}
         radarBadge={activeSignals.length}
         myPortfoliosCount={myPortfoliosCount}
         unreadNotificationsCount={unreadNotificationsCount}
@@ -677,14 +785,27 @@ export function BacktestStudioClient() {
           if (next === "PORTFOLIOS" || next === "LIVE_2027" || next === "MY_PORTFOLIOS") {
             void fetchLeaderboard(false);
           }
-          if (next === "NOTIFICATIONS") {
+          if (next === "NOTIFICATIONS" && isPro) {
             markNotificationsSeen();
             void fetchNotifications();
           }
           if (next === "PORTFOLIO") void syncPortfolio(false, selectedAccountId);
         }}
-        onOpenBuilder={() => setShowBuilderModal(true)}
+        onOpenBuilder={() => {
+          if (!authUser) {
+            openAuthModal("register");
+            return;
+          }
+          if (!isPro && myPortfoliosCount >= 1) {
+            openUpgradeModal("carteras personalizadas ilimitadas");
+            return;
+          }
+          setShowBuilderModal(true);
+        }}
         onOpenSettings={() => setShowSettingsModal(true)}
+        onOpenAuth={() => openAuthModal("login")}
+        onOpenUpgrade={openUpgradeModal}
+        onLogout={() => void handleLogout()}
         onChangeExperience={handleChangeExperience}
       />
 
@@ -762,20 +883,54 @@ export function BacktestStudioClient() {
               type="button"
               onClick={() => {
                 setView("NOTIFICATIONS");
-                markNotificationsSeen();
-                void fetchNotifications();
+                if (isPro) {
+                  markNotificationsSeen();
+                  void fetchNotifications();
+                }
               }}
               className="relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-primary)] transition hover:border-[var(--border-strong)]"
               title="Notificaciones de compras y ventas en vivo"
               aria-label="Notificaciones"
             >
               <Bell className="h-4 w-4 text-[var(--text-secondary)]" />
-              {unreadNotificationsCount > 0 && (
+              {isPro && unreadNotificationsCount > 0 && (
                 <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--positive)] px-1 font-mono text-[9.5px] font-bold text-white">
                   {unreadNotificationsCount > 9 ? "9+" : unreadNotificationsCount}
                 </span>
               )}
             </button>
+
+            {isPro ? (
+              <button
+                type="button"
+                onClick={() => openUpgradeModal()}
+                className="hidden h-9 shrink-0 items-center gap-1 rounded-lg border border-emerald-500/30 bg-[var(--positive-soft)] px-2.5 font-mono text-[10.5px] font-bold text-[var(--positive)] sm:inline-flex"
+                title="Tu plan Pro está activo"
+              >
+                <Sparkles className="h-3 w-3" />
+                PRO
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => openUpgradeModal("MiPortafolio Pro")}
+                className="hidden h-9 shrink-0 items-center gap-1.5 rounded-lg bg-[var(--cta-bg)] px-3 text-[11px] font-semibold text-[var(--cta-text)] transition hover:bg-[var(--cta-hover)] sm:inline-flex"
+              >
+                <Sparkles className="h-3 w-3" />
+                Pasar a Pro
+              </button>
+            )}
+
+            {!authUser && (
+              <button
+                type="button"
+                onClick={() => openAuthModal("login")}
+                className="hidden h-9 shrink-0 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-[11px] font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)] sm:inline-flex"
+              >
+                <User className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+                Ingresar
+              </button>
+            )}
 
             <button
               type="button"
@@ -845,28 +1000,42 @@ export function BacktestStudioClient() {
             />
           )}
 
-          {view === "LIVE_2027" && (
-            <PortfoliosHubPanel
-              mode="LIVE_2027"
-              leaderboard={leaderboard}
-              searchQuery={searchQuery}
-              rebalancing={rebalancingAll}
-              backfillingAnnual={backfillingAnnual}
-              experienceLevel={experienceLevel}
-              currencyMode={currencyMode}
-              argMacro={argMacro}
-              byAccountTradeCount={byAccountTradeCount}
-              onSelectPortfolio={handleSelectPortfolio}
-              onOpenNotifications={(accountId) =>
-                handleSelectPortfolio(accountId, { initialTab: "NOTIFICATIONS" })
-              }
-              onOpenBuilder={() => setShowBuilderModal(true)}
-              onOpenDividends={() => setView("DIVIDENDS")}
-              onRebalanceNow={handleRebalanceAll}
-              onDeleteCustom={handleDeleteCustom}
-              onClearSearch={() => setSearchQuery("")}
-            />
-          )}
+          {view === "LIVE_2027" &&
+            (isPro ? (
+              <PortfoliosHubPanel
+                mode="LIVE_2027"
+                leaderboard={leaderboard}
+                searchQuery={searchQuery}
+                rebalancing={rebalancingAll}
+                backfillingAnnual={backfillingAnnual}
+                experienceLevel={experienceLevel}
+                currencyMode={currencyMode}
+                argMacro={argMacro}
+                byAccountTradeCount={byAccountTradeCount}
+                onSelectPortfolio={handleSelectPortfolio}
+                onOpenNotifications={(accountId) =>
+                  handleSelectPortfolio(accountId, { initialTab: "NOTIFICATIONS" })
+                }
+                onOpenBuilder={() => setShowBuilderModal(true)}
+                onOpenDividends={() => setView("DIVIDENDS")}
+                onRebalanceNow={handleRebalanceAll}
+                onDeleteCustom={handleDeleteCustom}
+                onClearSearch={() => setSearchQuery("")}
+              />
+            ) : (
+              <ProGateCard
+                title="Carteras 2027 en vivo"
+                description="Seguí en tiempo real la evolución de las carteras modelo durante el ciclo 2027, con compras y ventas ejecutadas únicamente en horario regular de mercado."
+                highlights={[
+                  "Ranking en vivo de las carteras modelo 2027",
+                  "Precios regulares oficiales Yahoo Finance (09:30–16:00 ET)",
+                  "Acceso a Modo Pro y notificaciones automáticas",
+                  "Carteras personalizadas ilimitadas en Mis Carteras",
+                ]}
+                currencyMode={currencyMode}
+                onUnlock={() => openUpgradeModal("Carteras 2027 en vivo")}
+              />
+            ))}
 
           {view === "MY_PORTFOLIOS" && (
             <MyPortfoliosPanel
@@ -876,7 +1045,20 @@ export function BacktestStudioClient() {
               experienceLevel={experienceLevel}
               currencyMode={currencyMode}
               argMacro={argMacro}
-              onCreateNew={() => setShowBuilderModal(true)}
+              user={authUser}
+              onOpenAuth={() => openAuthModal("login")}
+              onOpenUpgrade={openUpgradeModal}
+              onCreateNew={() => {
+                if (!authUser) {
+                  openAuthModal("register");
+                  return;
+                }
+                if (!isPro && myPortfoliosCount >= 1) {
+                  openUpgradeModal("carteras personalizadas ilimitadas");
+                  return;
+                }
+                setShowBuilderModal(true);
+              }}
               onOpenPortfolio={(accountId, opts) =>
                 handleSelectPortfolio(accountId, { initialTab: opts?.initialTab })
               }
@@ -897,20 +1079,34 @@ export function BacktestStudioClient() {
             />
           )}
 
-          {view === "NOTIFICATIONS" && (
-            <LiveNotificationsPanel
-              notifications={notifications}
-              portfolios={leaderboard?.portfolios ?? []}
-              loading={notificationsLoading}
-              currencyMode={currencyMode}
-              argMacro={argMacro}
-              experienceLevel={experienceLevel}
-              onRefresh={fetchNotifications}
-              onOpenPortfolio={(accountId) =>
-                handleSelectPortfolio(accountId, { initialTab: "NOTIFICATIONS" })
-              }
-            />
-          )}
+          {view === "NOTIFICATIONS" &&
+            (isPro ? (
+              <LiveNotificationsPanel
+                notifications={notifications}
+                portfolios={leaderboard?.portfolios ?? []}
+                loading={notificationsLoading}
+                currencyMode={currencyMode}
+                argMacro={argMacro}
+                experienceLevel={experienceLevel}
+                onRefresh={fetchNotifications}
+                onOpenPortfolio={(accountId) =>
+                  handleSelectPortfolio(accountId, { initialTab: "NOTIFICATIONS" })
+                }
+              />
+            ) : (
+              <ProGateCard
+                title="Notificaciones en vivo"
+                description="Enterate al instante de cada compra, venta o rotación que ejecutan tus carteras personalizadas y las carteras modelo."
+                highlights={[
+                  "Historial unificado por cartera y global",
+                  "Precio exacto, cantidad y motivo de cada operación",
+                  "Solo en horario regular NYSE/NASDAQ (09:30–16:00 ET)",
+                  "Carteras personalizadas ilimitadas y Modo Pro",
+                ]}
+                currencyMode={currencyMode}
+                onUnlock={() => openUpgradeModal("Notificaciones en vivo")}
+              />
+            ))}
 
           {view === "DIVIDENDS" && (
             <DividendCalculatorPanel
@@ -975,14 +1171,32 @@ export function BacktestStudioClient() {
             />
           )}
 
-          {view === "RADAR" && (
-            <SignalRadarPanel
-              openSymbols={openSymbols}
-              onOpenInDemo={handleOpenInDemo}
-              onViewChart={handleViewChart}
-              onScanCompleted={handleScanCompleted}
-              onSignalsUpdated={setActiveSignals}
-            />
+          {view === "RADAR" &&
+            (isPro ? (
+              <SignalRadarPanel
+                openSymbols={openSymbols}
+                onOpenInDemo={handleOpenInDemo}
+                onViewChart={handleViewChart}
+                onScanCompleted={handleScanCompleted}
+                onSignalsUpdated={setActiveSignals}
+              />
+            ) : (
+              <ProGateCard
+                title="Estudio de Mercado Pro"
+                description="Escaneo técnico avanzado, auditoría histórica y tesis cuantitativas completas para inversores avanzados."
+                highlights={[
+                  "Cruces de medias, soportes, resistencias y RSI/ADX",
+                  "Fundamentales reales en vivo vía Yahoo Finance",
+                  "Auditoría visual de velas y señales",
+                  "Carteras personalizadas ilimitadas y alertas en vivo",
+                ]}
+                currencyMode={currencyMode}
+                onUnlock={() => openUpgradeModal("Estudio de Mercado Pro")}
+              />
+            ))}
+
+          {view === "ADMIN" && authUser?.isAdmin && (
+            <AdminPanel onToast={showToast} />
           )}
         </main>
 
@@ -1032,11 +1246,13 @@ export function BacktestStudioClient() {
         currencyMode={currencyMode}
         experienceLevel={experienceLevel}
         isDark={isDark}
+        isPro={isPro}
         onChangeCurrency={handleChangeCurrency}
         onChangeExperience={handleChangeExperience}
         onToggleTheme={toggleTheme}
         onOpenMethodology={() => setShowMethodology(true)}
         onOpenLegal={() => setShowLegalModal(true)}
+        onOpenUpgrade={openUpgradeModal}
         onClose={() => setShowSettingsModal(false)}
       />
 
@@ -1047,6 +1263,8 @@ export function BacktestStudioClient() {
         argMacro={argMacro}
         onClose={() => setShowBuilderModal(false)}
         onCreated={handlePortfolioCreated}
+        onRequireAuth={() => openAuthModal("login")}
+        onRequireUpgrade={openUpgradeModal}
         onOpenDividendCalculator={() => {
           setShowBuilderModal(false);
           setView("DIVIDENDS");
@@ -1081,6 +1299,27 @@ export function BacktestStudioClient() {
       <LegalDisclaimerModal
         open={showLegalModal}
         onClose={() => setShowLegalModal(false)}
+      />
+
+      <AuthModal
+        open={showAuthModal}
+        initialMode={authInitialMode}
+        googleEnabled={googleEnabled}
+        onClose={() => setShowAuthModal(false)}
+        onAuthenticated={handleAuthenticated}
+      />
+
+      <UpgradeModal
+        open={showUpgradeModal}
+        reason={upgradeReason}
+        currencyMode={currencyMode}
+        user={authUser}
+        onClose={() => setShowUpgradeModal(false)}
+        onOpenAuth={(m) => {
+          setShowUpgradeModal(false);
+          openAuthModal(m ?? "login");
+        }}
+        onUpgraded={handleUpgraded}
       />
     </div>
   );

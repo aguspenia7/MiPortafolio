@@ -7,12 +7,18 @@ import {
   Briefcase,
   Coins,
   LayoutGrid,
+  Lock,
+  LogIn,
+  LogOut,
   Plus,
   Radio,
   Settings,
+  Shield,
+  Sparkles,
   X,
 } from "lucide-react";
 import type { ArgentinaMacroData, CurrencyMode } from "@/lib/argentina/cedears";
+import type { AuthUserDTO } from "@/lib/auth/plans";
 import { EXPERIENCE_LEVELS, ExperienceLevel } from "@/lib/ui/experience";
 
 export type AppNavView =
@@ -22,13 +28,15 @@ export type AppNavView =
   | "NOTIFICATIONS"
   | "PORTFOLIO"
   | "DIVIDENDS"
-  | "RADAR";
+  | "RADAR"
+  | "ADMIN";
 
 interface AppSidebarProps {
   view: AppNavView;
   currencyMode: CurrencyMode;
   experienceLevel: ExperienceLevel;
   argMacro: ArgentinaMacroData | null;
+  user: AuthUserDTO | null;
   radarBadge?: number;
   myPortfoliosCount?: number;
   unreadNotificationsCount?: number;
@@ -38,6 +46,9 @@ interface AppSidebarProps {
   onNavigate: (view: AppNavView) => void;
   onOpenBuilder: () => void;
   onOpenSettings: () => void;
+  onOpenAuth: () => void;
+  onOpenUpgrade: (reason?: string) => void;
+  onLogout: () => void;
   onChangeExperience: (next: ExperienceLevel) => void;
 }
 
@@ -46,6 +57,7 @@ export function AppSidebar({
   currencyMode,
   experienceLevel,
   argMacro,
+  user,
   radarBadge,
   myPortfoliosCount,
   unreadNotificationsCount,
@@ -55,8 +67,14 @@ export function AppSidebar({
   onNavigate,
   onOpenBuilder,
   onOpenSettings,
+  onOpenAuth,
+  onOpenUpgrade,
+  onLogout,
   onChangeExperience,
 }: AppSidebarProps) {
+  const isPro = Boolean(user?.isPro);
+  const isAdmin = Boolean(user?.isAdmin);
+
   const navTo = (next: AppNavView) => {
     onNavigate(next);
     onCloseMobile();
@@ -134,7 +152,8 @@ export function AppSidebar({
           active={view === "LIVE_2027"}
           icon={<Radio className="h-4 w-4" />}
           label="Carteras 2027"
-          badge="En vivo"
+          badge={isPro ? "En vivo" : undefined}
+          locked={!isPro}
           onClick={() => navTo("LIVE_2027")}
         />
         <SidebarItem
@@ -149,10 +168,11 @@ export function AppSidebar({
           icon={<Bell className="h-4 w-4" />}
           label="Notificaciones"
           badge={
-            unreadNotificationsCount && unreadNotificationsCount > 0
+            isPro && unreadNotificationsCount && unreadNotificationsCount > 0
               ? unreadNotificationsCount
               : undefined
           }
+          locked={!isPro}
           onClick={() => navTo("NOTIFICATIONS")}
         />
         <SidebarItem
@@ -166,8 +186,17 @@ export function AppSidebar({
             active={view === "RADAR"}
             icon={<Activity className="h-4 w-4" />}
             label="Estudio de Mercado"
-            badge={radarBadge && radarBadge > 0 ? radarBadge : undefined}
+            badge={isPro && radarBadge && radarBadge > 0 ? radarBadge : undefined}
+            locked={!isPro}
             onClick={() => navTo("RADAR")}
+          />
+        )}
+        {isAdmin && (
+          <SidebarItem
+            active={view === "ADMIN"}
+            icon={<Shield className="h-4 w-4" />}
+            label="Admin"
+            onClick={() => navTo("ADMIN")}
           />
         )}
       </nav>
@@ -194,12 +223,84 @@ export function AppSidebar({
               </div>
             </div>
           ) : (
-            <div className="mt-1.5 text-[11px] text-zinc-400">
-              Cargando CCL y MEP…
-            </div>
+            <div className="mt-1.5 text-[11px] text-zinc-400">Cargando CCL y MEP…</div>
           )}
         </div>
       )}
+
+      {/* User Account Card */}
+      <div className="mx-3 mb-3 rounded-xl border border-white/10 bg-white/[0.04] p-2.5">
+        {user ? (
+          <div className="space-y-2">
+            <div className="flex items-center gap-2.5">
+              {user.avatarUrl ? (
+                <img
+                  src={user.avatarUrl}
+                  alt={user.name || user.email}
+                  className="h-7 w-7 shrink-0 rounded-full object-cover"
+                />
+              ) : (
+                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/15 font-mono text-[10.5px] font-bold text-white">
+                  {(user.name || user.email).slice(0, 2).toUpperCase()}
+                </div>
+              )}
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-[11.5px] font-semibold text-white">
+                  {user.name || user.email.split("@")[0]}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span
+                    className={`rounded px-1.5 py-0.5 font-mono text-[9px] font-bold ${
+                      isPro
+                        ? "bg-emerald-500/20 text-emerald-400"
+                        : "bg-white/10 text-zinc-300"
+                    }`}
+                  >
+                    {user.isAdmin ? "ADMIN · PRO" : isPro ? "PRO" : "GRATIS"}
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  onLogout();
+                  onCloseMobile();
+                }}
+                title="Cerrar sesión"
+                aria-label="Cerrar sesión"
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-zinc-400 transition hover:bg-white/10 hover:text-white"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            {!isPro && (
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenUpgrade("MiPortafolio Pro");
+                  onCloseMobile();
+                }}
+                className="flex h-7 w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-500/15 text-[11px] font-semibold text-emerald-300 transition hover:bg-emerald-500/25"
+              >
+                <Sparkles className="h-3 w-3" />
+                Pasar a Pro
+              </button>
+            )}
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              onOpenAuth();
+              onCloseMobile();
+            }}
+            className="flex h-8 w-full items-center justify-center gap-1.5 rounded-lg bg-white/10 text-[11.5px] font-semibold text-white transition hover:bg-white/20"
+          >
+            <LogIn className="h-3.5 w-3.5" />
+            Iniciar sesión / Crear cuenta
+          </button>
+        )}
+      </div>
 
       {/* Footer: Experience Pill + Settings */}
       <div className="space-y-2 border-t border-white/10 p-3">
@@ -210,19 +311,21 @@ export function AppSidebar({
         >
           {EXPERIENCE_LEVELS.map((lvl) => {
             const active = experienceLevel === lvl.id;
+            const proLocked = lvl.id === "PRO" && !isPro;
             return (
               <button
                 key={lvl.id}
                 type="button"
-                title={lvl.description}
+                title={proLocked ? "Disponible en plan Pro" : lvl.description}
                 onClick={() => onChangeExperience(lvl.id)}
-                className={`rounded-md py-1 text-[10.5px] transition ${
+                className={`inline-flex items-center justify-center gap-1 rounded-md py-1 text-[10.5px] transition ${
                   active
                     ? "bg-white font-semibold text-[#0b0d10] shadow-sm"
                     : "font-medium text-zinc-400 hover:text-white"
                 }`}
               >
                 {lvl.id === "BEGINNER" ? "Simple" : lvl.id === "INTERMEDIATE" ? "Mod." : "Pro"}
+                {proLocked && <Lock className="h-2.5 w-2.5 opacity-70" />}
               </button>
             );
           })}
@@ -245,18 +348,13 @@ export function AppSidebar({
 
   return (
     <>
-      {/* Desktop persistent left sidebar (always fixed and obsidian dark) */}
       <aside className="fixed inset-y-0 left-0 z-40 hidden w-[236px] border-r border-white/10 bg-[#0b0d10] text-zinc-100 lg:flex lg:flex-col">
         {innerContent}
       </aside>
 
-      {/* Mobile slide-over drawer (always obsidian dark) */}
       {mobileOpen && (
         <div className="fixed inset-0 z-50 flex lg:hidden">
-          <div
-            className="fixed inset-0 bg-black/50 backdrop-blur-sm"
-            onClick={onCloseMobile}
-          />
+          <div className="fixed inset-0 bg-black/50 backdrop-blur-sm" onClick={onCloseMobile} />
           <aside className="relative z-10 flex h-full w-[256px] max-w-[82vw] flex-col border-r border-white/10 bg-[#0b0d10] text-zinc-100 shadow-2xl">
             {innerContent}
           </aside>
@@ -271,12 +369,14 @@ function SidebarItem({
   icon,
   label,
   badge,
+  locked,
   onClick,
 }: {
   active: boolean;
   icon: React.ReactNode;
   label: string;
   badge?: number | string;
+  locked?: boolean;
   onClick: () => void;
 }) {
   return (
@@ -290,15 +390,17 @@ function SidebarItem({
       }`}
     >
       <span className="flex items-center gap-2.5 truncate">
-        <span className={active ? "text-white" : "text-zinc-500"}>
-          {icon}
-        </span>
+        <span className={active ? "text-white" : "text-zinc-500"}>{icon}</span>
         {label}
       </span>
-      {badge !== undefined && (
-        <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-400">
-          {badge}
-        </span>
+      {locked ? (
+        <Lock className="h-3 w-3 shrink-0 text-zinc-500" />
+      ) : (
+        badge !== undefined && (
+          <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-400">
+            {badge}
+          </span>
+        )
       )}
     </button>
   );

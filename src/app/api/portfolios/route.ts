@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { PRICING } from "@/lib/auth/plans";
+import { getCurrentUser } from "@/lib/auth/session";
 import { prisma } from "@/lib/db";
 import {
   createCustomPortfolio,
@@ -68,8 +70,14 @@ const createPortfolioSchema = z.object({
 
 export async function GET(req: NextRequest) {
   try {
+    const user = await getCurrentUser();
     const syncParam = req.nextUrl.searchParams.get("sync");
-    const leaderboard = await syncAllPortfolios({ syncPrices: syncParam !== "0" });
+    const leaderboard = await syncAllPortfolios({
+      syncPrices: syncParam !== "0",
+      filterByOwner: true,
+      ownerUserId: user?.id ?? null,
+      includeUnownedCustom: Boolean(user?.isAdmin),
+    });
     return NextResponse.json(leaderboard);
   } catch (err) {
     const message =
@@ -79,6 +87,33 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const user = await getCurrentUser();
+  if (!user) {
+    return NextResponse.json(
+      {
+        error: "Iniciá sesión gratis para crear y guardar tu propia cartera.",
+        code: "AUTH_REQUIRED",
+      },
+      { status: 401 },
+    );
+  }
+
+  if (!user.isPro) {
+    const existingCount = await prisma.paperAccount.count({
+      where: { isPreset: false, userId: user.id },
+    });
+    if (existingCount >= PRICING.freeMaxCustomPortfolios) {
+      return NextResponse.json(
+        {
+          error:
+            "El plan Gratis permite hasta 1 cartera personalizada. Pasate a Pro para crear carteras ilimitadas.",
+          code: "PRO_REQUIRED",
+        },
+        { status: 403 },
+      );
+    }
+  }
+
   let body: unknown;
   try {
     body = await req.json();
@@ -96,6 +131,7 @@ export async function POST(req: NextRequest) {
 
   try {
     const created = await createCustomPortfolio({
+      userId: user.id,
       name: parsed.data.name,
       description: parsed.data.description,
       category: parsed.data.category as PortfolioCategory,
@@ -168,7 +204,12 @@ export async function POST(req: NextRequest) {
     }
 
     const portfolio = await syncPaperPortfolio({ accountId: created.id, syncPrices: false });
-    const leaderboard = await syncAllPortfolios({ syncPrices: false });
+    const leaderboard = await syncAllPortfolios({
+      syncPrices: false,
+      filterByOwner: true,
+      ownerUserId: user.id,
+      includeUnownedCustom: user.isAdmin,
+    });
 
     return NextResponse.json({ portfolio, leaderboard, study: studyResult }, { status: 201 });
   } catch (err) {

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getCurrentUser } from "@/lib/auth/session";
 import { ensureSqliteWal, prisma } from "@/lib/db";
 import {
   PortfolioNotificationItem,
@@ -9,6 +10,17 @@ import { ensurePresetPortfolios } from "@/lib/paper/portfolio";
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
+  const user = await getCurrentUser();
+  if (!user?.isPro) {
+    return NextResponse.json(
+      {
+        error: "Las notificaciones en vivo son parte del plan Pro.",
+        code: "PRO_REQUIRED",
+      },
+      { status: 403 },
+    );
+  }
+
   await ensureSqliteWal();
   await ensurePresetPortfolios();
 
@@ -19,8 +31,15 @@ export async function GET(req: NextRequest) {
     : 100;
 
   try {
+    const ownerFilter = user.isAdmin
+      ? undefined
+      : { OR: [{ isPreset: true }, { userId: user.id }] };
     const accounts = await prisma.paperAccount.findMany({
-      where: accountId ? { id: accountId } : undefined,
+      where: accountId
+        ? ownerFilter
+          ? { AND: [{ id: accountId }, ownerFilter] }
+          : { id: accountId }
+        : ownerFilter,
       include: {
         positions: {
           orderBy: { updatedAt: "desc" },

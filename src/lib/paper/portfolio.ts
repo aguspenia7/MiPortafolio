@@ -1347,7 +1347,12 @@ export async function syncPaperPortfolio(options: {
 }
 
 export async function syncAllPortfolios(
-  options: { syncPrices?: boolean } = {},
+  options: {
+    syncPrices?: boolean;
+    filterByOwner?: boolean;
+    ownerUserId?: string | null;
+    includeUnownedCustom?: boolean;
+  } = {},
 ): Promise<PortfoliosLeaderboardResponse> {
   const syncPrices = options.syncPrices ?? true;
   await ensurePresetPortfolios();
@@ -1420,9 +1425,18 @@ export async function syncAllPortfolios(
     }
   }
 
-  const freshAccounts = await prisma.paperAccount.findMany({
+  const allFreshAccounts = await prisma.paperAccount.findMany({
     orderBy: [{ isPreset: "desc" }, { createdAt: "asc" }],
   });
+  const freshAccounts = options.filterByOwner
+    ? allFreshAccounts.filter((a) => {
+        if (a.isPreset) return true;
+        if (options.ownerUserId && a.userId === options.ownerUserId) return true;
+        if (options.includeUnownedCustom && !a.userId) return true;
+        return false;
+      })
+    : allFreshAccounts;
+  const visibleIds = new Set(freshAccounts.map((a) => a.id));
   const openRows = await prisma.paperPosition.findMany({
     where: { status: "OPEN" },
     orderBy: { openedAt: "desc" },
@@ -1435,9 +1449,11 @@ export async function syncAllPortfolios(
     orderBy: { recordedAt: "asc" },
     take: 2500,
   });
-  const annualRows = await prisma.portfolioAnnualResult.findMany({
-    orderBy: [{ year: "desc" }, { returnPct: "desc" }],
-  });
+  const annualRows = (
+    await prisma.portfolioAnnualResult.findMany({
+      orderBy: [{ year: "desc" }, { returnPct: "desc" }],
+    })
+  ).filter((r) => visibleIds.has(r.accountId));
 
   const accountMap = new Map(freshAccounts.map((a) => [a.id, a]));
   const openByAcc = new Map<string, typeof openRows>();
@@ -1629,6 +1645,7 @@ export async function syncAllPortfolios(
 }
 
 export interface CreateCustomPortfolioInput {
+  userId?: string | null;
   name: string;
   description?: string;
   category: PortfolioCategory;
@@ -1669,6 +1686,7 @@ export async function createCustomPortfolio(input: CreateCustomPortfolioInput) {
   const created = await prisma.paperAccount.create({
     data: {
       id,
+      userId: input.userId ?? null,
       name: input.name.trim(),
       description:
         input.description?.trim() ||

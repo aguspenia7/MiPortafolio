@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect } from "react";
-import { Check, Globe, HelpCircle, Moon, Scale, Sun, X } from "lucide-react";
+import { Check, Globe, HelpCircle, Lock, Moon, Scale, Sun, X } from "lucide-react";
 import type { CurrencyMode } from "@/lib/argentina/cedears";
 import { EXPERIENCE_LEVELS, ExperienceLevel } from "@/lib/ui/experience";
 
@@ -10,11 +10,13 @@ interface SettingsModalProps {
   currencyMode: CurrencyMode;
   experienceLevel: ExperienceLevel;
   isDark: boolean;
+  isPro?: boolean;
   onChangeCurrency: (next: CurrencyMode) => void;
   onChangeExperience: (next: ExperienceLevel) => void;
   onToggleTheme: () => void;
   onOpenMethodology: () => void;
   onOpenLegal?: () => void;
+  onOpenUpgrade?: (reason?: string) => void;
   onClose: () => void;
 }
 
@@ -23,11 +25,13 @@ export function SettingsModal({
   currencyMode,
   experienceLevel,
   isDark,
+  isPro = false,
   onChangeCurrency,
   onChangeExperience,
   onToggleTheme,
   onOpenMethodology,
   onOpenLegal,
+  onOpenUpgrade,
   onClose,
 }: SettingsModalProps) {
   useEffect(() => {
@@ -135,11 +139,19 @@ export function SettingsModal({
             <div className="space-y-2">
               {EXPERIENCE_LEVELS.map((lvl) => {
                 const active = experienceLevel === lvl.id;
+                const proLocked = lvl.id === "PRO" && !isPro;
                 return (
                   <button
                     key={lvl.id}
                     type="button"
-                    onClick={() => onChangeExperience(lvl.id)}
+                    onClick={() => {
+                      if (proLocked && onOpenUpgrade) {
+                        onClose();
+                        onOpenUpgrade("Modo Pro completo");
+                        return;
+                      }
+                      onChangeExperience(lvl.id);
+                    }}
                     className={`flex w-full items-center justify-between gap-3 rounded-xl border px-4 py-3 text-left transition ${
                       active
                         ? "border-[var(--text-primary)] bg-[var(--bg-subtle)]"
@@ -147,7 +159,15 @@ export function SettingsModal({
                     }`}
                   >
                     <div>
-                      <div className="font-semibold text-[var(--text-primary)]">{lvl.label}</div>
+                      <div className="flex items-center gap-2 font-semibold text-[var(--text-primary)]">
+                        {lvl.label}
+                        {proLocked && (
+                          <span className="inline-flex items-center gap-1 rounded bg-[var(--positive-soft)] px-1.5 py-0.5 text-[9.5px] font-bold text-[var(--positive)]">
+                            <Lock className="h-2.5 w-2.5" />
+                            PRO
+                          </span>
+                        )}
+                      </div>
                       <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
                         {lvl.description}
                       </p>

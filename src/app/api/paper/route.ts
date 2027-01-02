@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { getCurrentUser } from "@/lib/auth/session";
+import { prisma } from "@/lib/db";
 import {
   DEFAULT_ACCOUNT_ID,
   syncPaperPortfolio,
@@ -35,9 +37,23 @@ const patchSettingsSchema = z.object({
   symbols: z.array(z.string().trim().min(1).max(20)).max(30).optional(),
 });
 
+async function checkPortfolioAccess(accountId: string) {
+  const account = await prisma.paperAccount.findUnique({
+    where: { id: accountId },
+    select: { id: true, isPreset: true, userId: true },
+  });
+  if (!account || account.isPreset) return true;
+  const user = await getCurrentUser();
+  return Boolean(user && (user.isAdmin || account.userId === user.id));
+}
+
 export async function GET(req: NextRequest) {
   try {
     const accountId = req.nextUrl.searchParams.get("accountId")?.trim() || DEFAULT_ACCOUNT_ID;
+    const allowed = await checkPortfolioAccess(accountId);
+    if (!allowed) {
+      return NextResponse.json({ error: "No tenés acceso a esta cartera." }, { status: 403 });
+    }
     const syncParam = req.nextUrl.searchParams.get("sync");
     const forceParam = req.nextUrl.searchParams.get("force");
     const state = await syncPaperPortfolio({
@@ -71,6 +87,10 @@ export async function PATCH(req: NextRequest) {
 
   const { accountId, ...patch } = parsed.data;
   const targetId = accountId || DEFAULT_ACCOUNT_ID;
+  const allowed = await checkPortfolioAccess(targetId);
+  if (!allowed) {
+    return NextResponse.json({ error: "No tenés acceso a esta cartera." }, { status: 403 });
+  }
 
   try {
     await updatePaperSettings(patch, targetId);

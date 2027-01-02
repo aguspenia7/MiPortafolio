@@ -5,9 +5,12 @@ import {
   ArrowRight,
   Bell,
   Loader2,
+  Lock,
+  LogIn,
   Pencil,
   Plus,
   RefreshCw,
+  Sparkles,
   Trash2,
 } from "lucide-react";
 import {
@@ -16,6 +19,7 @@ import {
   formatArs,
   formatUsdExact,
 } from "@/lib/argentina/cedears";
+import { AuthUserDTO, PRICING } from "@/lib/auth/plans";
 import type { PortfolioLeaderboardCard } from "@/lib/paper/portfolio";
 import { RISK_PROFILE_DEFAULTS, RiskProfile } from "@/lib/paper/presets";
 import { getAssetProfile } from "@/lib/portfolio/fundamentals";
@@ -29,6 +33,9 @@ interface MyPortfoliosPanelProps {
   experienceLevel?: ExperienceLevel;
   currencyMode?: CurrencyMode;
   argMacro?: ArgentinaMacroData | null;
+  user?: AuthUserDTO | null;
+  onOpenAuth?: () => void;
+  onOpenUpgrade?: (reason?: string) => void;
   onCreateNew: () => void;
   onOpenPortfolio: (
     accountId: string,
@@ -46,6 +53,9 @@ export function MyPortfoliosPanel({
   experienceLevel = "INTERMEDIATE",
   currencyMode = "USD",
   argMacro = null,
+  user = null,
+  onOpenAuth,
+  onOpenUpgrade,
   onCreateNew,
   onOpenPortfolio,
   onEditPortfolio,
@@ -57,6 +67,9 @@ export function MyPortfoliosPanel({
   const isArs = currencyMode === "ARS" && argMacro !== null;
   const ccl = argMacro?.live.ccl ?? 1;
   const isSimple = experienceLevel === "BEGINNER";
+  const isPro = Boolean(user?.isPro);
+  const freeLimitReached =
+    Boolean(user) && !isPro && customs.length >= PRICING.freeMaxCustomPortfolios;
 
   const handleDelete = async (p: PortfolioLeaderboardCard) => {
     if (!window.confirm(`¿Eliminar la cartera "${p.name}"? Esta acción no se puede deshacer.`)) {
@@ -107,7 +120,48 @@ export function MyPortfoliosPanel({
         </div>
       </div>
 
-      {customs.length === 0 ? (
+      {freeLimitReached && onOpenUpgrade && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-500/25 bg-[var(--positive-soft)] px-4 py-3 text-xs">
+          <span className="flex items-center gap-2 font-medium text-[var(--text-primary)]">
+            <Lock className="h-3.5 w-3.5 shrink-0 text-[var(--positive)]" />
+            Usaste {customs.length} de {PRICING.freeMaxCustomPortfolios} cartera incluida en el plan
+            Gratis. Pasate a Pro para crear carteras ilimitadas.
+          </span>
+          <button
+            type="button"
+            onClick={() => onOpenUpgrade("carteras personalizadas ilimitadas")}
+            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-[var(--cta-bg)] px-3.5 text-[11px] font-semibold text-[var(--cta-text)] hover:bg-[var(--cta-hover)]"
+          >
+            <Sparkles className="h-3 w-3" />
+            Pasar a Pro
+          </button>
+        </div>
+      )}
+
+      {!user ? (
+        <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-subtle)] px-6 py-20 text-center">
+          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--bg-card)] text-[var(--text-primary)] shadow-sm">
+            <LogIn className="h-5 w-5" />
+          </div>
+          <h2 className="mt-4 text-base font-bold text-[var(--text-primary)]">
+            Iniciá sesión gratis para crear y guardar tu cartera
+          </h2>
+          <p className="mt-1.5 max-w-md text-xs leading-relaxed text-[var(--text-secondary)]">
+            Con una cuenta gratuita podés armar hasta 1 cartera personalizada. Con Pro creás
+            carteras ilimitadas y activás las notificaciones en vivo.
+          </p>
+          {onOpenAuth && (
+            <button
+              type="button"
+              onClick={onOpenAuth}
+              className="mt-5 inline-flex h-10 items-center gap-2 rounded-lg bg-[var(--cta-bg)] px-5 text-xs font-semibold text-[var(--cta-text)] transition hover:bg-[var(--cta-hover)]"
+            >
+              <LogIn className="h-4 w-4" />
+              Iniciar sesión / Crear cuenta
+            </button>
+          )}
+        </div>
+      ) : customs.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-subtle)] px-6 py-20 text-center">
           <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--bg-card)] text-[var(--text-primary)] shadow-sm">
             <Plus className="h-5 w-5" />

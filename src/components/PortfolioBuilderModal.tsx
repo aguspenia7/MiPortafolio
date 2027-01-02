@@ -29,6 +29,8 @@ interface PortfolioBuilderModalProps {
   argMacro?: ArgentinaMacroData | null;
   onClose: () => void;
   onOpenDividendCalculator?: () => void;
+  onRequireAuth?: () => void;
+  onRequireUpgrade?: (reason?: string) => void;
   onCreated: (payload: {
     id: string;
     name: string;
@@ -46,6 +48,8 @@ export function PortfolioBuilderModal({
   argMacro = null,
   onClose,
   onOpenDividendCalculator,
+  onRequireAuth,
+  onRequireUpgrade,
   onCreated,
 }: PortfolioBuilderModalProps) {
   const isSimple = experienceLevel === "BEGINNER";
@@ -88,12 +92,14 @@ export function PortfolioBuilderModal({
     study: PortfolioStudyAndSimulationResult | null;
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) {
       setCreatedView(null);
       setPreviewStudy(null);
       setError(null);
+      setErrorCode(null);
       setFinishing(false);
     }
   }, [open]);
@@ -266,6 +272,7 @@ export function PortfolioBuilderModal({
       const json = await res.json();
       if (!res.ok) {
         setError(json.error || "No se pudo crear la cartera.");
+        setErrorCode(typeof json.code === "string" ? json.code : null);
         return;
       }
 
@@ -876,8 +883,32 @@ export function PortfolioBuilderModal({
           </div>
 
           {error && (
-            <div className="rounded-lg border border-[var(--negative)]/25 bg-[var(--negative-soft)] px-3 py-2 text-xs text-[var(--negative)]">
-              {error}
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--negative)]/25 bg-[var(--negative-soft)] px-3 py-2 text-xs text-[var(--negative)]">
+              <span>{error}</span>
+              {errorCode === "AUTH_REQUIRED" && onRequireAuth && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onRequireAuth();
+                  }}
+                  className="rounded-md bg-[var(--cta-bg)] px-3 py-1 text-[11px] font-semibold text-[var(--cta-text)] hover:bg-[var(--cta-hover)]"
+                >
+                  Iniciar sesión
+                </button>
+              )}
+              {errorCode === "PRO_REQUIRED" && onRequireUpgrade && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onRequireUpgrade("carteras personalizadas ilimitadas");
+                  }}
+                  className="rounded-md bg-[var(--positive)] px-3 py-1 text-[11px] font-semibold text-white hover:opacity-90"
+                >
+                  Pasar a Pro
+                </button>
+              )}
             </div>
           )}
 
