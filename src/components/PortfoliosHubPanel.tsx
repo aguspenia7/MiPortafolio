@@ -29,8 +29,15 @@ import {
   RISK_PROFILE_DEFAULTS,
   RiskProfile,
 } from "@/lib/paper/presets";
+import { getAssetProfile } from "@/lib/portfolio/fundamentals";
 import type { ExperienceLevel } from "@/lib/ui/experience";
 import { AssetLogoStack } from "./AssetLogo";
+
+const SIMPLE_RISK_META: Record<RiskProfile, { label: string; dot: string }> = {
+  CONSERVADOR: { label: "Conservadora", dot: "bg-emerald-500" },
+  MODERADO: { label: "Equilibrada", dot: "bg-sky-500" },
+  AGRESIVO: { label: "Mayor potencial", dot: "bg-amber-500" },
+};
 
 interface PortfoliosHubPanelProps {
   mode?: "HISTORICAL" | "LIVE_2027";
@@ -705,7 +712,16 @@ export function PortfoliosHubPanel({
               INVESTOR_STRATEGIES.BALANCED_QUANT;
             const isUp = p.summary.totalReturnPct >= 0;
             const cashPct = Math.min(100, Math.max(0, p.summary.cashPct ?? 100));
-            const investedPct = Math.max(0, 100 - cashPct);
+            const simpleRisk =
+              SIMPLE_RISK_META[p.riskProfile as RiskProfile] ?? SIMPLE_RISK_META.MODERADO;
+            const cedearOk = isPortfolioCedearFriendly(p.symbols);
+            const simpleCompanyNames =
+              p.symbols.length === 0
+                ? "Diversificada"
+                : p.symbols
+                    .slice(0, 2)
+                    .map((s) => getAssetProfile(s).companyName)
+                    .join(", ") + (p.symbols.length > 2 ? " y más" : "");
 
             return (
               <div
@@ -721,11 +737,23 @@ export function PortfoliosHubPanel({
                 <div>
                   {/* Single restrained metadata line — zero rainbow pills */}
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-medium text-[var(--text-muted)]">
-                      {isSimple
-                        ? `Perfil ${risk.label}`
-                        : `${risk.label} · Estilo ${strat.shortLabel}`}
-                    </span>
+                    {isSimple ? (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--text-secondary)]">
+                          <span className={`h-2 w-2 rounded-full ${simpleRisk.dot}`} />
+                          {simpleRisk.label}
+                        </span>
+                        {isArs && cedearOk && (
+                          <span className="rounded-full bg-[var(--brand-accent-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--brand-accent)]">
+                            {p.category === "ARGENTINA" ? "BYMA" : "CEDEARs"}
+                          </span>
+                        )}
+                      </div>
+                    ) : (
+                      <span className="text-[11px] font-medium text-[var(--text-muted)]">
+                        {risk.label} · Estilo {strat.shortLabel}
+                      </span>
+                    )}
 
                     <div className="flex items-center gap-1">
                       {!p.isPreset && (
@@ -748,10 +776,18 @@ export function PortfoliosHubPanel({
                   </div>
 
                   {/* Title & Desc */}
-                  <h3 className="mt-2.5 text-[15px] font-semibold tracking-tight text-[var(--text-primary)]">
+                  <h3
+                    className={`mt-2.5 tracking-tight text-[var(--text-primary)] ${
+                      isSimple ? "text-base font-bold" : "text-[15px] font-semibold"
+                    }`}
+                  >
                     {p.name}
                   </h3>
-                  <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-[var(--text-secondary)]">
+                  <p
+                    className={`mt-1 text-xs leading-relaxed text-[var(--text-secondary)] ${
+                      isSimple ? "line-clamp-1" : "line-clamp-2"
+                    }`}
+                  >
                     {p.description}
                   </p>
 
@@ -759,7 +795,109 @@ export function PortfoliosHubPanel({
                   {(() => {
                     const track = trackById.get(p.id) ?? null;
                     const useHistorical = !isLive2027 && track !== null;
-                    const cedearOk = isPortfolioCedearFriendly(p.symbols);
+
+                    if (isSimple) {
+                      if (useHistorical && track) {
+                        const mainPositive = isArs ? track.cumArsPct >= 0 : track.cumUsdPct >= 0;
+                        const mainPct = isArs ? track.cumArsPct : track.cumUsdPct;
+                        return (
+                          <div
+                            className={`mt-4 rounded-xl border p-3.5 ${
+                              mainPositive
+                                ? "border-emerald-500/20 bg-emerald-500/[0.06]"
+                                : "border-red-500/20 bg-red-500/[0.06]"
+                            }`}
+                          >
+                            <div className="flex items-end justify-between gap-3">
+                              <div className="min-w-0">
+                                <div className="text-[11px] font-medium text-[var(--text-secondary)]">
+                                  {isArs
+                                    ? `Con ${formatArs(track.startArs)} en ${track.firstYear} → hoy tendrías`
+                                    : `Con US$ 10,000 en ${track.firstYear} → hoy tendrías`}
+                                </div>
+                                <div className="mt-1 flex flex-wrap items-center gap-2">
+                                  <span className="font-mono text-2xl font-bold tracking-tight tabular-nums text-[var(--text-primary)]">
+                                    {isArs ? formatArs(track.endArs) : fmtUsd(track.endUsd)}
+                                  </span>
+                                  <span
+                                    className={`inline-flex items-center rounded-full px-2 py-0.5 font-mono text-[11px] font-bold tabular-nums ${
+                                      mainPositive
+                                        ? "bg-emerald-500/15 text-[var(--positive)]"
+                                        : "bg-red-500/15 text-[var(--negative)]"
+                                    }`}
+                                  >
+                                    {mainPositive ? "+" : ""}
+                                    {mainPct.toFixed(0)}%
+                                  </span>
+                                </div>
+                                <div className="mt-1 text-[11px] font-medium text-[var(--text-secondary)]">
+                                  {isArs
+                                    ? `${track.cumUsdPct >= 0 ? "+" : ""}${track.cumUsdPct.toFixed(0)}% en dólares · últimos ${track.yearCount} años`
+                                    : `En los últimos ${track.yearCount} años`}
+                                </div>
+                              </div>
+                              <MiniSparkline values={track.sparkPoints} positive={mainPositive} />
+                            </div>
+                          </div>
+                        );
+                      }
+
+                      const ccl = isArs && argMacro ? argMacro.live.ccl : 1;
+                      const yrMacro = isArs && argMacro ? argMacro.annualMacro[p.cycleYear] : null;
+                      const startCcl = yrMacro?.cclStart ?? ccl;
+                      const startArs = p.summary.initialBalance * startCcl;
+                      const arsFactor =
+                        (1 + p.summary.totalReturnPct / 100) *
+                        (yrMacro ? 1 + yrMacro.cclChangePct / 100 : 1);
+                      const arsRetPct = (arsFactor - 1) * 100;
+                      const mainPositive = isArs ? arsRetPct >= 0 : isUp;
+                      const mainPct = isArs ? arsRetPct : p.summary.totalReturnPct;
+
+                      return (
+                        <div className="mt-4 space-y-2.5">
+                          <div
+                            className={`rounded-xl border p-3.5 ${
+                              mainPositive
+                                ? "border-emerald-500/20 bg-emerald-500/[0.06]"
+                                : "border-red-500/20 bg-red-500/[0.06]"
+                            }`}
+                          >
+                            <div className="flex items-end justify-between gap-3">
+                              <div className="min-w-0">
+                                <div className="text-[11px] font-medium text-[var(--text-secondary)]">
+                                  {isArs
+                                    ? `Arrancó con ${formatArs(startArs)} → hoy`
+                                    : `Arrancó con US$ ${p.summary.initialBalance.toLocaleString("en-US")} → hoy`}
+                                </div>
+                                <div className="mt-1 flex flex-wrap items-center gap-2">
+                                  <span className="font-mono text-2xl font-bold tracking-tight tabular-nums text-[var(--text-primary)]">
+                                    {isArs
+                                      ? formatArs(p.summary.equityUsd * ccl)
+                                      : fmtUsd(p.summary.equityUsd)}
+                                  </span>
+                                  <span
+                                    className={`inline-flex items-center rounded-full px-2 py-0.5 font-mono text-[11px] font-bold tabular-nums ${
+                                      mainPositive
+                                        ? "bg-emerald-500/15 text-[var(--positive)]"
+                                        : "bg-red-500/15 text-[var(--negative)]"
+                                    }`}
+                                  >
+                                    {mainPositive ? "+" : ""}
+                                    {mainPct.toFixed(1)}%
+                                  </span>
+                                </div>
+                              </div>
+                              <MiniSparkline values={p.sparkline} positive={mainPositive} />
+                            </div>
+                          </div>
+                          <div className="text-[11px] font-medium text-[var(--text-secondary)]">
+                            {p.summary.openCount > 0
+                              ? `${p.summary.openCount} empresas compradas · ${cashPct.toFixed(0)}% en efectivo`
+                              : "Esperando buenos precios para comprar"}
+                          </div>
+                        </div>
+                      );
+                    }
 
                     if (useHistorical && track) {
                       const histUp = track.cumUsdPct >= 0;
@@ -1043,15 +1181,25 @@ export function PortfoliosHubPanel({
                   <div className="flex min-w-0 items-center gap-2.5">
                     <AssetLogoStack
                       symbols={p.symbols.length > 0 ? p.symbols : ["SPY", "QQQ", "TLT", "GOLD"]}
-                      max={4}
+                      max={isSimple ? 5 : 4}
                     />
-                    {!isSimple && (
+                    {isSimple ? (
+                      <span className="hidden truncate text-[11px] font-medium text-[var(--text-secondary)] sm:inline">
+                        {simpleCompanyNames}
+                      </span>
+                    ) : (
                       <span className="hidden truncate font-mono text-[10.5px] text-[var(--text-muted)] sm:inline">
                         {p.symbols.length === 0 ? "Global" : p.symbols.slice(0, 3).join(" · ")}
                       </span>
                     )}
                   </div>
-                  <span className="shrink-0 font-mono text-[10.5px] font-medium text-[var(--text-secondary)]">
+                  <span
+                    className={`shrink-0 ${
+                      isSimple
+                        ? "text-[11px] font-bold text-[var(--text-primary)]"
+                        : "font-mono text-[10.5px] font-medium text-[var(--text-secondary)]"
+                    }`}
+                  >
                     {isSimple
                       ? "Ver cartera →"
                       : !isLive2027 && p.isPreset

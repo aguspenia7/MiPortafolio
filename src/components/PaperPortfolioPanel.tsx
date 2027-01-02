@@ -28,8 +28,10 @@ import {
 import {
   ArgentinaMacroData,
   CurrencyMode,
+  computeArsPerformance,
   formatArs,
 } from "@/lib/argentina/cedears";
+import { getAssetProfile } from "@/lib/portfolio/fundamentals";
 import type {
   PaperPortfolioState,
   PortfolioLeaderboardCard,
@@ -602,14 +604,20 @@ export function PaperPortfolioPanel({
               </div>
               <div className="min-w-0">
                 <div className="text-xs font-semibold text-[var(--text-primary)]">
-                  Capital inicial único
+                  {isSimple ? "Poniendo un monto inicial" : "Capital inicial único"}
                 </div>
                 <div className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
-                  Entrando con{" "}
-                  {isArs && ccl > 0
-                    ? `${formatArs(account.initialBalance * ccl)} (US$ ${account.initialBalance.toLocaleString("en-US")})`
-                    : `US$ ${account.initialBalance.toLocaleString("en-US")}`}{" "}
-                  al inicio del período.
+                  {isSimple
+                    ? `Entrando una sola vez con ${
+                        isArs && ccl > 0
+                          ? formatArs(account.initialBalance * ccl)
+                          : `US$ ${account.initialBalance.toLocaleString("en-US")}`
+                      }`
+                    : `Entrando con ${
+                        isArs && ccl > 0
+                          ? `${formatArs(account.initialBalance * ccl)} (US$ ${account.initialBalance.toLocaleString("en-US")})`
+                          : `US$ ${account.initialBalance.toLocaleString("en-US")}`
+                      } al inicio del período.`}
                 </div>
               </div>
             </button>
@@ -635,14 +643,16 @@ export function PaperPortfolioPanel({
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-xs font-semibold text-[var(--text-primary)]">
-                    Aporte mensual (DCA)
+                    {isSimple ? "Sumando plata todos los meses" : "Aporte mensual (DCA)"}
                   </span>
                   <span className="rounded-full bg-[var(--positive-soft)] px-2 py-0.5 text-[9.5px] font-semibold text-[var(--positive)]">
                     Recomendado
                   </span>
                 </div>
                 <div className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
-                  Sumá liquidez cada mes (ej. US$ {monthlyUsd}/mes) y seguí las compras automáticas de la app.
+                  {isSimple
+                    ? `Agregando US$ ${monthlyUsd}/mes de forma automática`
+                    : `Sumá liquidez cada mes (ej. US$ ${monthlyUsd}/mes) y seguí las compras automáticas de la app.`}
                 </div>
               </div>
             </button>
@@ -652,9 +662,9 @@ export function PaperPortfolioPanel({
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3.5 py-2.5 text-xs">
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-[11px] font-semibold text-[var(--text-primary)]">
-                  Aporte mensual (USD):
+                  {isSimple ? "¿Cuánto ponés por mes? (USD)" : "Aporte mensual (USD):"}
                 </span>
-                {[50, 100, 200, 500, 1000].map((amt) => (
+                {(isSimple ? [50, 100, 200, 500] : [50, 100, 200, 500, 1000]).map((amt) => (
                   <button
                     key={amt}
                     type="button"
@@ -692,7 +702,156 @@ export function PaperPortfolioPanel({
         <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
           {/* Left Column (8/12) */}
           <div className="flex flex-col gap-6 lg:col-span-8">
-            {/* Hero Title + Balance + Thin Liquidity Meter */}
+            {/* Hero Title + Growth Highlight (Simple) OR Live Balance + Liquidity Meter (Mod/Pro) */}
+            {isSimple ? (
+              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5 shadow-[0_1px_2px_rgba(11,13,16,0.03)] sm:p-6">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0 flex-1">
+                    <h1 className="text-2xl font-bold tracking-tight text-[var(--text-primary)]">
+                      {account.name}
+                    </h1>
+                    {account.description && (
+                      <p className="mt-1 line-clamp-1 text-xs text-[var(--text-secondary)]">
+                        {account.description}
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex shrink-0 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-0.5">
+                    {([1, 2, 3] as const).map((y) => (
+                      <button
+                        key={y}
+                        type="button"
+                        disabled={studyLoading}
+                        onClick={() => setSimYears(y)}
+                        className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+                          simYears === y
+                            ? "bg-[var(--bg-card)] text-[var(--text-primary)] shadow-sm"
+                            : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                        }`}
+                      >
+                        {y === 1 ? "1 año" : `${y} años`}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {simulation ? (() => {
+                  const perf =
+                    isArs && argMacro
+                      ? computeArsPerformance({
+                          usdReturnPct: simulation.strategy.netReturnPct,
+                          fromDate: simulation.fromDate,
+                          toDate: simulation.toDate,
+                          macro: argMacro,
+                        })
+                      : null;
+                  const fromYear = Number(simulation.fromDate.slice(0, 4));
+                  const startDisplay =
+                    isArs && argMacro
+                      ? formatArs(
+                          account.initialBalance *
+                            (argMacro.annualMacro[fromYear]?.cclStart ?? ccl),
+                        )
+                      : fmtUsd(account.initialBalance);
+                  const endDisplay =
+                    isArs && ccl > 0
+                      ? formatArs(simulation.strategy.finalEquity * ccl)
+                      : fmtUsd(simulation.strategy.finalEquity);
+                  const mainPct =
+                    fundingMode === "LUMP_SUM" && perf
+                      ? perf.arsReturnPct
+                      : simulation.strategy.netReturnPct;
+                  const mainPos = mainPct >= 0;
+
+                  return (
+                    <div
+                      className={`mt-4 rounded-xl border p-4 sm:p-5 ${
+                        mainPos
+                          ? "border-emerald-500/25 bg-emerald-500/[0.06]"
+                          : "border-red-500/25 bg-red-500/[0.06]"
+                      }`}
+                    >
+                      {fundingMode === "LUMP_SUM" ? (
+                        <div>
+                          <div className="text-xs font-medium text-[var(--text-secondary)]">
+                            Si ponías {startDisplay} hace{" "}
+                            {simYears === 1 ? "1 año" : `${simYears} años`}, hoy tendrías
+                          </div>
+                          <div className="mt-1.5 flex flex-wrap items-center gap-3">
+                            <span className="font-mono text-3xl font-bold tracking-tight tabular-nums text-[var(--text-primary)] sm:text-4xl">
+                              {endDisplay}
+                            </span>
+                            <span
+                              className={`inline-flex items-center rounded-full px-3 py-1 font-mono text-xs font-bold tabular-nums ${
+                                mainPos
+                                  ? "bg-emerald-500/15 text-[var(--positive)]"
+                                  : "bg-red-500/15 text-[var(--negative)]"
+                              }`}
+                            >
+                              {mainPos ? "+" : ""}
+                              {mainPct.toFixed(0)}%{perf ? " en pesos" : ""}
+                            </span>
+                          </div>
+                          {isArs && perf && (
+                            <div className="mt-1.5 font-mono text-xs font-medium text-[var(--text-secondary)]">
+                              {perf.usdReturnPct >= 0 ? "+" : ""}
+                              {perf.usdReturnPct.toFixed(0)}% en dólares (≈{" "}
+                              {fmtUsd(simulation.strategy.finalEquity)} USD)
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                          <div>
+                            <div className="text-xs font-medium text-[var(--text-secondary)]">
+                              Pusiste en total ({simulation.monthlyPlanHistory.length} meses)
+                            </div>
+                            <div className="mt-1 font-mono text-2xl font-bold tracking-tight tabular-nums text-[var(--text-primary)] sm:text-3xl">
+                              {isArs && ccl > 0
+                                ? formatArs(simulation.totalContributedUsd * ccl)
+                                : fmtUsd(simulation.totalContributedUsd)}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-xs font-medium text-[var(--text-secondary)]">
+                              Hoy tendrías
+                            </div>
+                            <div className="mt-1 flex flex-wrap items-center gap-2.5">
+                              <span className="font-mono text-2xl font-bold tracking-tight tabular-nums text-[var(--text-primary)] sm:text-3xl">
+                                {endDisplay}
+                              </span>
+                              <span
+                                className={`inline-flex items-center rounded-full px-2.5 py-0.5 font-mono text-xs font-bold tabular-nums ${
+                                  mainPos
+                                    ? "bg-emerald-500/15 text-[var(--positive)]"
+                                    : "bg-red-500/15 text-[var(--negative)]"
+                                }`}
+                              >
+                                {mainPos ? "+" : ""}
+                                {simulation.strategy.netReturnPct.toFixed(0)}%
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })() : (
+                  <div className="mt-4 flex h-24 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-xs text-[var(--text-muted)]">
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    Calculando cuánto habría crecido tu plata…
+                  </div>
+                )}
+
+                <div className="mt-3.5 flex flex-wrap items-center gap-2 text-[11px] font-medium text-[var(--text-secondary)]">
+                  <ShieldCheck className="h-3.5 w-3.5 text-[var(--positive)]" />
+                  <span>
+                    Gestión automática · {investedPct.toFixed(0)}% invertido hoy ·{" "}
+                    {cashPct.toFixed(0)}% guardado esperando buenos precios
+                  </span>
+                </div>
+              </div>
+            ) : (
             <div>
               <h1 className="text-2xl font-bold tracking-tight text-[var(--text-primary)]">
                 {account.name}
@@ -724,7 +883,7 @@ export function PaperPortfolioPanel({
                   {summary.totalReturnPct.toFixed(2)}% USD en {account.cycleYear}
                   {account.cycleYear < 2027 ? " (desde 01/01)" : " (en vivo)"}
                 </span>
-                {!isSimple && simulation && (
+                {simulation && (
                   <span className="font-mono text-xs text-[var(--text-muted)] tabular-nums">
                     · Sim. {simYears}A: {simulation.strategy.netReturnPct >= 0 ? "+" : ""}
                     {simulation.strategy.netReturnPct.toFixed(1)}%
@@ -745,12 +904,12 @@ export function PaperPortfolioPanel({
                     {cashPct.toFixed(0)}% disponible (
                     {isArs ? formatArs(summary.cashUsd * ccl) : fmtUsd(summary.cashUsd)})
                   </strong>{" "}
-                  {isSimple
-                    ? "esperando buenos precios."
-                    : `esperando oportunidades · ${investedPct.toFixed(0)}% invertido · Piso mínimo ${account.minCashReservePct}%`}
+                  esperando oportunidades · {investedPct.toFixed(0)}% invertido · Piso mínimo{" "}
+                  {account.minCashReservePct}%
                 </p>
               </div>
             </div>
+            )}
 
             {/* Clean Comparison Chart Card */}
             <section className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5">
@@ -758,37 +917,43 @@ export function PaperPortfolioPanel({
                 <div>
                   <h2 className="text-sm font-semibold text-[var(--text-primary)]">
                     {fundingMode === "MONTHLY"
-                      ? `Aportando US$ ${monthlyUsd}/mes`
-                      : "Rendimiento acumulado"}
+                      ? isSimple
+                        ? `Aportando US$ ${monthlyUsd} por mes`
+                        : `Aportando US$ ${monthlyUsd}/mes`
+                      : isSimple
+                        ? "Cómo habría crecido tu plata"
+                        : "Rendimiento acumulado"}
                   </h2>
                   <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-                    {fundingMode === "MONTHLY"
-                      ? `Qué habría pasado sumando US$ ${monthlyUsd} cada mes siguiendo las oportunidades de la app`
-                      : isSimple
-                        ? "Cuánto hubieras ganado siguiendo las compras de esta cartera."
+                    {isSimple
+                      ? "Cada logo muestra cuándo la app compró o vendió una empresa."
+                      : fundingMode === "MONTHLY"
+                        ? `Qué habría pasado sumando US$ ${monthlyUsd} cada mes siguiendo las oportunidades de la app`
                         : `Siguiendo nuestras oportunidades vs invertir todo el día 1 (Buy & Hold)`}
                   </p>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-0.5">
-                  {([1, 2, 3] as const).map((y) => (
-                    <button
-                      key={y}
-                      type="button"
-                      disabled={studyLoading}
-                      onClick={() => setSimYears(y)}
-                      className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
-                        simYears === y
-                          ? "bg-[var(--bg-card)] text-[var(--text-primary)] shadow-sm"
-                          : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                      }`}
-                    >
-                      {y}A
-                    </button>
-                  ))}
-                </div>
-                </div>
+                {!isSimple && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-0.5">
+                    {([1, 2, 3] as const).map((y) => (
+                      <button
+                        key={y}
+                        type="button"
+                        disabled={studyLoading}
+                        onClick={() => setSimYears(y)}
+                        className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+                          simYears === y
+                            ? "bg-[var(--bg-card)] text-[var(--text-primary)] shadow-sm"
+                            : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                        }`}
+                      >
+                        {y}A
+                      </button>
+                    ))}
+                  </div>
+                  </div>
+                )}
               </div>
 
               <div className="mt-4 w-full">
@@ -806,6 +971,7 @@ export function PaperPortfolioPanel({
                     height={270}
                     symbolFilter={simSymbolFilter}
                     selectedTradeKey={selectedSimTradeKey}
+                    simpleMode={isSimple}
                     onSelectTrade={(key) =>
                       setSelectedSimTradeKey((prev) => (prev === key ? null : key))
                     }
@@ -817,16 +983,8 @@ export function PaperPortfolioPanel({
                 )}
               </div>
 
-              {simulation && (
-                <div
-                  className={`mt-4 grid gap-3 border-t border-[var(--border-subtle)] pt-4 ${
-                    isSimple
-                      ? fundingMode === "MONTHLY"
-                        ? "grid-cols-2 sm:grid-cols-3"
-                        : "grid-cols-2"
-                      : "grid-cols-2 sm:grid-cols-4"
-                  }`}
-                >
+              {!isSimple && simulation && (
+                <div className="mt-4 grid grid-cols-2 gap-3 border-t border-[var(--border-subtle)] pt-4 sm:grid-cols-4">
                   {fundingMode === "MONTHLY" && (
                     <MiniMetric
                       label="Total aportado"
@@ -835,13 +993,7 @@ export function PaperPortfolioPanel({
                     />
                   )}
                   <MiniMetric
-                    label={
-                      fundingMode === "MONTHLY"
-                        ? "Tendrías hoy"
-                        : isSimple
-                          ? "Si la seguías"
-                          : "Estrategia"
-                    }
+                    label={fundingMode === "MONTHLY" ? "Tendrías hoy" : "Estrategia"}
                     value={
                       fundingMode === "MONTHLY"
                         ? `${fmtUsd(simulation.strategy.finalEquity)} (${simulation.strategy.netReturnPct >= 0 ? "+" : ""}${simulation.strategy.netReturnPct.toFixed(1)}%)`
@@ -850,16 +1002,10 @@ export function PaperPortfolioPanel({
                     positive={simulation.strategy.netReturnPct >= 0}
                   />
                   <MiniMetric
-                    label={
-                      fundingMode === "MONTHLY"
-                        ? "Si comprabas ciego"
-                        : isSimple
-                          ? "Si comprabas todo día 1"
-                          : "Buy & Hold"
-                    }
+                    label={fundingMode === "MONTHLY" ? "Si comprabas ciego" : "Buy & Hold"}
                     value={`${simulation.buyAndHold.netReturnPct >= 0 ? "+" : ""}${simulation.buyAndHold.netReturnPct.toFixed(1)}%`}
                   />
-                  {!isSimple && fundingMode === "LUMP_SUM" && (
+                  {fundingMode === "LUMP_SUM" && (
                     <>
                       <MiniMetric
                         label="Caída máxima"
@@ -873,7 +1019,7 @@ export function PaperPortfolioPanel({
                       />
                     </>
                   )}
-                  {!isSimple && fundingMode === "MONTHLY" && (
+                  {fundingMode === "MONTHLY" && (
                     <MiniMetric
                       label="Caja promedio"
                       value={`${simulation.strategy.avgCashPct.toFixed(0)}% USD`}
@@ -894,7 +1040,7 @@ export function PaperPortfolioPanel({
                 />
               )}
 
-              {simulation && simulation.trades.length > 0 && (
+              {!isSimple && simulation && simulation.trades.length > 0 && (
                 <PortfolioOperationsList
                   trades={simulation.trades}
                   symbolFilter={simSymbolFilter}
@@ -915,13 +1061,50 @@ export function PaperPortfolioPanel({
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 {annualReports.slice(0, 3).map((rep) => {
                   const s = rep.simulation.strategy;
-                  const win = s.netReturnPct >= 0;
                   const m = isArs && argMacro ? argMacro.annualMacro[rep.year] : null;
                   const startArs = m ? rep.initialCapital * m.cclStart : rep.initialCapital * ccl;
                   const endArs = m
                     ? s.finalEquity * (rep.isYearToDate ? ccl : m.cclEnd)
                     : s.finalEquity * ccl;
                   const arsPct = startArs > 0 ? ((endArs - startArs) / startArs) * 100 : 0;
+                  const dispPct = isArs ? arsPct : s.netReturnPct;
+                  const dispPos = dispPct >= 0;
+
+                  if (isSimple) {
+                    return (
+                      <button
+                        key={rep.year}
+                        type="button"
+                        onClick={() => {
+                          setSelectedReplayYear(rep.year);
+                          setSubTab("ANNUAL");
+                        }}
+                        className="flex flex-col justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-4 py-3.5 text-left transition hover:border-[var(--border-strong)]"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-[var(--text-primary)]">
+                            {rep.year}
+                          </span>
+                          <span
+                            className={`rounded-full px-2 py-0.5 font-mono text-[10.5px] font-bold tabular-nums ${
+                              dispPos
+                                ? "bg-emerald-500/15 text-[var(--positive)]"
+                                : "bg-red-500/15 text-[var(--negative)]"
+                            }`}
+                          >
+                            {dispPos ? "+" : ""}
+                            {dispPct.toFixed(0)}%
+                          </span>
+                        </div>
+                        <div className="font-mono text-lg font-bold tracking-tight tabular-nums text-[var(--text-primary)]">
+                          {isArs ? formatArs(endArs) : fmtUsd(s.finalEquity)}
+                        </div>
+                        <span className="text-[11px] font-medium text-[var(--text-muted)]">
+                          Ver año →
+                        </span>
+                      </button>
+                    );
+                  }
 
                   return (
                     <button
@@ -949,13 +1132,11 @@ export function PaperPortfolioPanel({
                           </span>
                           <span
                             className={`text-[11px] font-semibold ${
-                              (isArs ? arsPct : s.netReturnPct) >= 0
-                                ? "text-[var(--positive)]"
-                                : "text-[var(--negative)]"
+                              dispPos ? "text-[var(--positive)]" : "text-[var(--negative)]"
                             }`}
                           >
-                            {(isArs ? arsPct : s.netReturnPct) >= 0 ? "+" : ""}
-                            {(isArs ? arsPct : s.netReturnPct).toFixed(1)}%
+                            {dispPos ? "+" : ""}
+                            {dispPct.toFixed(1)}%
                           </span>
                         </div>
                       </div>
@@ -1042,11 +1223,15 @@ export function PaperPortfolioPanel({
           <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5">
             <div className="mb-3 flex items-center justify-between">
               <h3 className="text-sm font-semibold text-[var(--text-primary)]">
-                Evolución del Seguimiento en Vivo
+                {isSimple
+                  ? "Evolución de tu cartera en vivo"
+                  : "Evolución del Seguimiento en Vivo"}
               </h3>
-              <span className="font-mono text-xs text-[var(--text-muted)]">
-                Base: {fmtUsd(account.initialBalance)}
-              </span>
+              {!isSimple && (
+                <span className="font-mono text-xs text-[var(--text-muted)]">
+                  Base: {fmtUsd(account.initialBalance)}
+                </span>
+              )}
             </div>
 
             <div className="h-[220px] w-full">
@@ -1132,6 +1317,59 @@ export function PaperPortfolioPanel({
               <div className="divide-y divide-[var(--border-subtle)]">
                 {openPositions.map((p) => {
                   const pnlPos = p.unrealizedPnlUsd >= 0;
+                  if (isSimple) {
+                    const companyName = getAssetProfile(p.symbol).companyName;
+                    return (
+                      <div
+                        key={p.id}
+                        className="flex flex-wrap items-center justify-between gap-4 py-4"
+                      >
+                        <div className="flex items-center gap-3">
+                          <AssetLogo symbol={p.symbol} size="md" />
+                          <div>
+                            <div className="text-sm font-bold text-[var(--text-primary)]">
+                              {companyName}
+                            </div>
+                            <div className="mt-0.5 text-xs text-[var(--text-secondary)]">
+                              Invertido:{" "}
+                              <span className="font-mono font-medium text-[var(--text-primary)]">
+                                {isArs && ccl > 0
+                                  ? formatArs(p.allocatedUsd * ccl)
+                                  : fmtUsd(p.allocatedUsd)}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-3">
+                          <div className="text-right font-mono tabular-nums">
+                            <div
+                              className={`text-sm font-bold ${
+                                pnlPos ? "text-[var(--positive)]" : "text-[var(--negative)]"
+                              }`}
+                            >
+                              {pnlPos ? "+" : ""}
+                              {p.unrealizedPnlPct.toFixed(1)}%
+                            </div>
+                            <div
+                              className={`text-[11px] font-medium ${
+                                pnlPos ? "text-[var(--positive)]" : "text-[var(--negative)]"
+                              }`}
+                            >
+                              {isArs && ccl > 0
+                                ? `${pnlPos ? "+" : "-"}${formatArs(Math.abs(p.unrealizedPnlUsd) * ccl)}`
+                                : fmtSignedUsd(p.unrealizedPnlUsd)}
+                            </div>
+                          </div>
+
+                          <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-2.5 py-1 text-[10.5px] font-medium text-[var(--text-secondary)]">
+                            <ShieldCheck className="h-3 w-3 text-[var(--positive)]" />
+                            Gestionada por la app
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  }
                   return (
                     <div
                       key={p.id}
@@ -1144,21 +1382,17 @@ export function PaperPortfolioPanel({
                             <span className="font-mono text-sm font-semibold text-[var(--text-primary)]">
                               {p.symbol}
                             </span>
-                            {!isSimple && (
-                              <span className="text-xs text-[var(--text-muted)]">
-                                {p.patternName}
-                              </span>
-                            )}
+                            <span className="text-xs text-[var(--text-muted)]">
+                              {p.patternName}
+                            </span>
                           </div>
                           <div className="mt-1 flex flex-wrap gap-x-4 font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">
                             <span>Prom. compra ${fmtPrice(p.entryPrice)}</span>
                             <span>Actual ${fmtPrice(p.currentPrice)}</span>
                             <span>Invertido {fmtUsd(p.allocatedUsd)}</span>
-                            {!isSimple && (
-                              <span className="font-sans text-[var(--text-muted)]">
-                                Buy &amp; Hold
-                              </span>
-                            )}
+                            <span className="font-sans text-[var(--text-muted)]">
+                              Buy &amp; Hold
+                            </span>
                           </div>
                         </div>
                       </div>
@@ -1251,6 +1485,48 @@ export function PaperPortfolioPanel({
                   </button>
                 )}
               </div>
+              {isSimple ? (
+                <div className="divide-y divide-[var(--border-subtle)]">
+                  {closedPositions.map((c) => {
+                    const win = c.realizedPnlUsd >= 0;
+                    const companyName = getAssetProfile(c.symbol).companyName;
+                    return (
+                      <div
+                        key={c.id}
+                        className="flex items-center justify-between gap-3 py-3"
+                      >
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <AssetLogo symbol={c.symbol} size="sm" />
+                          <span className="truncate text-xs font-semibold text-[var(--text-primary)]">
+                            {companyName}
+                          </span>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-2.5 font-mono tabular-nums">
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10.5px] font-bold ${
+                              win
+                                ? "bg-emerald-500/15 text-[var(--positive)]"
+                                : "bg-red-500/15 text-[var(--negative)]"
+                            }`}
+                          >
+                            {win ? "+" : ""}
+                            {c.realizedPnlPct.toFixed(1)}%
+                          </span>
+                          <span
+                            className={`text-xs font-semibold ${
+                              win ? "text-[var(--positive)]" : "text-[var(--negative)]"
+                            }`}
+                          >
+                            {isArs && ccl > 0
+                              ? `${win ? "+" : "-"}${formatArs(Math.abs(c.realizedPnlUsd) * ccl)}`
+                              : fmtSignedUsd(c.realizedPnlUsd)}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[640px] border-collapse text-left text-xs tabular-nums">
                   <thead className="border-b border-[var(--border-subtle)] text-[11px] font-medium text-[var(--text-muted)]">
@@ -1293,6 +1569,7 @@ export function PaperPortfolioPanel({
                   </tbody>
                 </table>
               </div>
+              )}
             </div>
           )}
         </div>

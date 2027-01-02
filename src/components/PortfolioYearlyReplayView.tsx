@@ -19,6 +19,7 @@ import {
   formatArs,
 } from "@/lib/argentina/cedears";
 import type { AnnualBacktestReport } from "@/lib/portfolio/simulator";
+import { getAssetProfile } from "@/lib/portfolio/fundamentals";
 import type { ExperienceLevel } from "@/lib/ui/experience";
 import { AssetLogo } from "./AssetLogo";
 import {
@@ -44,6 +45,18 @@ function fmtUsd(v: number): string {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;
+}
+
+const MONTHS_ES_SHORT = [
+  "Ene", "Feb", "Mar", "Abr", "May", "Jun",
+  "Jul", "Ago", "Sep", "Oct", "Nov", "Dic",
+];
+
+function formatMonthYearEs(isoDate: string): string {
+  const parts = isoDate.split("-");
+  const yr = parts[0] ?? "";
+  const m = Number(parts[1] ?? "1");
+  return `${MONTHS_ES_SHORT[Math.max(0, Math.min(11, m - 1))]} ${yr}`;
 }
 
 function fmtSignedPct(v: number): string {
@@ -159,6 +172,69 @@ export function PortfolioYearlyReplayView({
             : 0;
           const arsPct = startArs > 0 ? ((endArs - startArs) / startArs) * 100 : 0;
 
+          if (isSimple) {
+            const mainPct = isArs && yrM ? arsPct : s.netReturnPct;
+            const mainUp = mainPct >= 0;
+            return (
+              <button
+                key={rep.year}
+                type="button"
+                onClick={() => {
+                  onSelectYear(rep.year);
+                  setSymbolFilter("ALL");
+                  setOutcomeFilter("ALL");
+                  setSelectedTradeKey(null);
+                }}
+                className={`rounded-2xl border p-5 text-left transition ${
+                  isActive
+                    ? mainUp
+                      ? "border-emerald-500/40 bg-emerald-500/[0.06] shadow-sm"
+                      : "border-red-500/40 bg-red-500/[0.06] shadow-sm"
+                    : "border-[var(--border-subtle)] bg-[var(--bg-card)] hover:border-[var(--border-strong)]"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-bold text-[var(--text-primary)]">
+                    {rep.isYearToDate ? `${rep.year} · En curso` : `Año ${rep.year}`}
+                  </span>
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 font-mono text-xs font-bold tabular-nums ${
+                      mainUp
+                        ? "bg-emerald-500/15 text-[var(--positive)]"
+                        : "bg-red-500/15 text-[var(--negative)]"
+                    }`}
+                  >
+                    {mainUp ? "+" : ""}
+                    {mainPct.toFixed(0)}%
+                  </span>
+                </div>
+
+                <div className="mt-3 text-[11px] font-medium text-[var(--text-secondary)]">
+                  Con{" "}
+                  {isArs && yrM
+                    ? formatArs(startArs)
+                    : `US$ ${rep.initialCapital.toLocaleString("en-US")}`}{" "}
+                  pasabas a
+                </div>
+
+                <div className="mt-1 font-mono text-2xl font-bold tracking-tight tabular-nums text-[var(--text-primary)] sm:text-[26px]">
+                  {isArs && yrM ? formatArs(endArs) : fmtUsd(s.finalEquity)}
+                </div>
+
+                {isArs && yrM && (
+                  <div
+                    className={`mt-1.5 font-mono text-xs font-semibold tabular-nums ${
+                      isUp ? "text-[var(--positive)]" : "text-[var(--negative)]"
+                    }`}
+                  >
+                    {isUp ? "+" : ""}
+                    {s.netReturnPct.toFixed(1)}% en dólares
+                  </div>
+                )}
+              </button>
+            );
+          }
+
           return (
             <button
               key={rep.year}
@@ -256,8 +332,8 @@ export function PortfolioYearlyReplayView({
         })}
       </div>
 
-      {/* Argentina Pesos & Dólares Banner when ARS mode is active */}
-      {isArs && argMacro && (() => {
+      {/* Argentina Pesos & Dólares Banner — Moderado & Pro only */}
+      {!isSimple && isArs && argMacro && (() => {
         const perf = computeArsPerformance({
           usdReturnPct: sim.strategy.netReturnPct,
           fromDate: sim.fromDate,
@@ -324,19 +400,27 @@ export function PortfolioYearlyReplayView({
         <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
           <div>
             <h3 className="text-sm font-semibold text-[var(--text-primary)]">
-              Evolución Ene → Dic {activeReport.year}
+              {isSimple
+                ? `Cómo creció tu plata en ${activeReport.year}`
+                : `Evolución Ene → Dic ${activeReport.year}`}
             </h3>
             <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
-              {sim.fromDate} → {sim.toDate} · {sim.assetsSimulated.length} activos ·{" "}
-              {beatsBh ? "Superó" : "Debajo de"} Buy &amp; Hold por{" "}
-              <span
-                className={`font-mono font-medium ${
-                  beatsBh ? "text-[var(--positive)]" : "text-[var(--text-primary)]"
-                }`}
-              >
-                {sim.alphaPct >= 0 ? "+" : ""}
-                {sim.alphaPct.toFixed(2)} pp
-              </span>
+              {isSimple ? (
+                "Tocá cualquier logo para ver qué empresa compró o vendió la app"
+              ) : (
+                <>
+                  {sim.fromDate} → {sim.toDate} · {sim.assetsSimulated.length} activos ·{" "}
+                  {beatsBh ? "Superó" : "Debajo de"} Buy &amp; Hold por{" "}
+                  <span
+                    className={`font-mono font-medium ${
+                      beatsBh ? "text-[var(--positive)]" : "text-[var(--text-primary)]"
+                    }`}
+                  >
+                    {sim.alphaPct >= 0 ? "+" : ""}
+                    {sim.alphaPct.toFixed(2)} pp
+                  </span>
+                </>
+              )}
             </p>
           </div>
           {!isSimple && (
@@ -360,6 +444,7 @@ export function PortfolioYearlyReplayView({
             isYearToDate={activeReport.isYearToDate}
             symbolFilter={symbolFilter}
             selectedTradeKey={selectedTradeKey}
+            simpleMode={isSimple}
             onSelectTrade={(key) =>
               setSelectedTradeKey((prev) => (prev === key ? null : key))
             }
@@ -497,60 +582,131 @@ export function PortfolioYearlyReplayView({
         </div>
       )}
 
-      {/* Full Chronological Trades Table */}
+      {/* Full Chronological Trades Table (Moderado/Pro) OR Visual Company Cards (Simple) */}
       <div className="overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)]">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-5 py-4">
           <div>
             <h3 className="text-sm font-semibold text-[var(--text-primary)]">
-              Todas las Operaciones de {activeReport.year} ({filteredTrades.length})
+              {isSimple
+                ? `Empresas elegidas en ${activeReport.year} (${filteredTrades.length})`
+                : `Todas las Operaciones de ${activeReport.year} (${filteredTrades.length})`}
             </h3>
             <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
-              Orden cronológico exacto de cada compra y venta que habría ejecutado la cartera
+              {isSimple
+                ? "Tocá una tarjeta para resaltarla en el gráfico de arriba."
+                : "Orden cronológico exacto de cada compra y venta que habría ejecutado la cartera"}
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              value={symbolFilter}
-              onChange={(e) => setSymbolFilter(e.target.value)}
-              className="h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-2.5 font-mono text-xs text-[var(--text-primary)] outline-none"
-            >
-              <option value="ALL">Todos los activos</option>
-              {uniqueSymbols.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
+          {!isSimple && (
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={symbolFilter}
+                onChange={(e) => setSymbolFilter(e.target.value)}
+                className="h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-2.5 font-mono text-xs text-[var(--text-primary)] outline-none"
+              >
+                <option value="ALL">Todos los activos</option>
+                {uniqueSymbols.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
 
-            <div className="flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-0.5 text-xs">
-              {(
-                [
-                  ["ALL", "Todas"],
-                  ["WON", "Ganadas"],
-                  ["LOST", "Perdidas"],
-                ] as const
-              ).map(([val, label]) => (
-                <button
-                  key={val}
-                  type="button"
-                  onClick={() => setOutcomeFilter(val)}
-                  className={`rounded-md px-2.5 py-1 font-medium transition ${
-                    outcomeFilter === val
-                      ? "bg-[var(--bg-card)] text-[var(--text-primary)] shadow-sm"
-                      : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
+              <div className="flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-0.5 text-xs">
+                {(
+                  [
+                    ["ALL", "Todas"],
+                    ["WON", "Ganadas"],
+                    ["LOST", "Perdidas"],
+                  ] as const
+                ).map(([val, label]) => (
+                  <button
+                    key={val}
+                    type="button"
+                    onClick={() => setOutcomeFilter(val)}
+                    className={`rounded-md px-2.5 py-1 font-medium transition ${
+                      outcomeFilter === val
+                        ? "bg-[var(--bg-card)] text-[var(--text-primary)] shadow-sm"
+                        : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
+          )}
         </div>
 
         {filteredTrades.length === 0 ? (
           <div className="py-14 text-center text-xs text-[var(--text-muted)]">
-            No hubo operaciones para los filtros seleccionados en {activeReport.year}.
+            {isSimple
+              ? `No hubo compras en ${activeReport.year}.`
+              : `No hubo operaciones para los filtros seleccionados en ${activeReport.year}.`}
+          </div>
+        ) : isSimple ? (
+          <div className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-2 lg:grid-cols-3">
+            {filteredTrades.map(({ trade: t, key }) => {
+              const win = t.pnlUsd >= 0;
+              const isHeld =
+                t.exitReason === "YEAR_END" || t.exitReason === "END_OF_DATA";
+              const isSelected = selectedTradeKey === key;
+              const companyName = getAssetProfile(t.symbol).companyName;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() =>
+                    setSelectedTradeKey((prev) => (prev === key ? null : key))
+                  }
+                  className={`flex flex-col justify-between gap-3 rounded-xl border p-4 text-left transition ${
+                    isSelected
+                      ? "border-[var(--text-primary)] bg-[var(--bg-subtle)] shadow-sm"
+                      : "border-[var(--border-subtle)] bg-[var(--bg-subtle)]/35 hover:border-[var(--border-strong)]"
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <AssetLogo symbol={t.symbol} size="md" />
+                      <div className="min-w-0">
+                        <div className="truncate text-sm font-bold text-[var(--text-primary)]">
+                          {companyName}
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                          {isHeld
+                            ? `Desde ${formatMonthYearEs(t.entryDate)}`
+                            : `${formatMonthYearEs(t.entryDate)} → ${formatMonthYearEs(t.exitDate)}`}
+                        </div>
+                      </div>
+                    </div>
+                    <span className="shrink-0 rounded-full bg-[var(--bg-card)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)]">
+                      {isHeld ? "En cartera" : "Vendida"}
+                    </span>
+                  </div>
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 font-mono text-xs font-bold tabular-nums ${
+                        win
+                          ? "bg-emerald-500/15 text-[var(--positive)]"
+                          : "bg-red-500/15 text-[var(--negative)]"
+                      }`}
+                    >
+                      {win ? "+" : ""}
+                      {t.pnlPct.toFixed(0)}%
+                    </span>
+                    <span
+                      className={`font-mono text-xs font-semibold tabular-nums ${
+                        win ? "text-[var(--positive)]" : "text-[var(--negative)]"
+                      }`}
+                    >
+                      {win ? "+" : "-"}
+                      {fmtUsd(t.pnlUsd)}
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
           </div>
         ) : (
           <div className="overflow-x-auto">

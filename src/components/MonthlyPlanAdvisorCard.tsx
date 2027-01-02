@@ -104,8 +104,9 @@ export function MonthlyPlanAdvisorCard({
               <PiggyBank className="h-4 w-4 text-[var(--liquidity)]" />
             )}
             <span>
-              ¿Qué hacer este mes con tus {fmtUsd(monthlyUsd)} USD
-              {isArs ? ` (≈ ${formatArs(monthlyUsd * ccl)})` : ""}?
+              {isSimple
+                ? `Tu plan para este mes (${isArs ? formatArs(monthlyUsd * ccl) : `${fmtUsd(monthlyUsd)} USD`})`
+                : `¿Qué hacer este mes con tus ${fmtUsd(monthlyUsd)} USD${isArs ? ` (≈ ${formatArs(monthlyUsd * ccl)})` : ""}?`}
             </span>
           </div>
           <span
@@ -115,7 +116,13 @@ export function MonthlyPlanAdvisorCard({
                 : "bg-[var(--liquidity-soft)] text-[var(--liquidity)]"
             }`}
           >
-            {monthlyCall.action === "BUY" ? "Oportunidad activa" : "Guardar liquidez"}
+            {isSimple
+              ? monthlyCall.action === "BUY"
+                ? "Buen momento para invertir"
+                : "Guardar efectivo este mes"
+              : monthlyCall.action === "BUY"
+                ? "Oportunidad activa"
+                : "Guardar liquidez"}
           </span>
         </div>
 
@@ -129,20 +136,28 @@ export function MonthlyPlanAdvisorCard({
                   className="flex items-start justify-between gap-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3"
                 >
                   <div className="flex min-w-0 items-start gap-2.5">
-                    <AssetLogo symbol={opp.symbol} size="sm" />
+                    <AssetLogo symbol={opp.symbol} size={isSimple ? "md" : "sm"} />
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-mono text-xs font-semibold text-[var(--text-primary)]">
-                          {opp.symbol}
-                        </span>
-                        <span className="text-[11px] text-[var(--text-muted)]">
-                          {opp.companyName}
-                        </span>
+                        {isSimple ? (
+                          <span className="text-xs font-bold text-[var(--text-primary)]">
+                            {opp.companyName}
+                          </span>
+                        ) : (
+                          <>
+                            <span className="font-mono text-xs font-semibold text-[var(--text-primary)]">
+                              {opp.symbol}
+                            </span>
+                            <span className="text-[11px] text-[var(--text-muted)]">
+                              {opp.companyName}
+                            </span>
+                          </>
+                        )}
                       </div>
                       <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-[var(--text-secondary)]">
                         {isSimple ? "Buen precio hoy para sumar." : opp.headline}
                       </p>
-                      {isArs && cedear && (
+                      {!isSimple && isArs && cedear && (
                         <span className="mt-1 inline-block font-mono text-[10px] text-[var(--text-muted)]">
                           {cedear.isLocalArg ? "BYMA" : `CEDEAR ${cedear.ratio}:1`}
                         </span>
@@ -150,12 +165,20 @@ export function MonthlyPlanAdvisorCard({
                     </div>
                   </div>
                   <div className="shrink-0 text-right font-mono tabular-nums">
-                    <div className="text-xs font-semibold text-[var(--positive)]">
-                      {fmtUsd(usd)} USD
-                    </div>
-                    <div className="text-[10px] text-[var(--text-muted)]">
-                      {isArs ? formatArs(usd * ccl) : `${pct}% del mes`}
-                    </div>
+                    {isSimple ? (
+                      <div className="text-sm font-bold text-[var(--positive)]">
+                        {isArs ? formatArs(usd * ccl) : `${fmtUsd(usd)} USD`}
+                      </div>
+                    ) : (
+                      <>
+                        <div className="text-xs font-semibold text-[var(--positive)]">
+                          {fmtUsd(usd)} USD
+                        </div>
+                        <div className="text-[10px] text-[var(--text-muted)]">
+                          {isArs ? formatArs(usd * ccl) : `${pct}% del mes`}
+                        </div>
+                      </>
+                    )}
                   </div>
                 </div>
               );
@@ -164,9 +187,11 @@ export function MonthlyPlanAdvisorCard({
         ) : (
           <div className="mt-2.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3 text-xs text-[var(--text-secondary)]">
             <p className="font-medium text-[var(--text-primary)]">
-              Este mes guardá tus {fmtUsd(monthlyUsd)} USD en efectivo esperando un mejor precio.
+              {isSimple
+                ? `Este mes te conviene guardar tus ${isArs ? formatArs(monthlyUsd * ccl) : `${fmtUsd(monthlyUsd)} USD`} esperando un mejor precio.`
+                : `Este mes guardá tus ${fmtUsd(monthlyUsd)} USD en efectivo esperando un mejor precio.`}
             </p>
-            {monthlyCall.watch.length > 0 && (
+            {!isSimple && monthlyCall.watch.length > 0 && (
               <div className="mt-2 flex flex-wrap gap-2">
                 {monthlyCall.watch.map((w) => (
                   <span
@@ -186,8 +211,8 @@ export function MonthlyPlanAdvisorCard({
         )}
       </div>
 
-      {/* Month-by-month DCA decision history */}
-      {lastHistory.length > 0 && (
+      {/* Month-by-month DCA decision history — Moderado & Pro only */}
+      {!isSimple && lastHistory.length > 0 && (
         <div className="border-t border-[var(--border-subtle)] pt-3">
           <div className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold text-[var(--text-primary)]">
             <CalendarDays className="h-3.5 w-3.5 text-[var(--text-muted)]" />

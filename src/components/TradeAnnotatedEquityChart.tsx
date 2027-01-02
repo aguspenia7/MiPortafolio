@@ -19,6 +19,7 @@ import type {
   SimulatedPortfolioTrade,
   SimulationEquityPoint,
 } from "@/lib/portfolio/simulator";
+import { getAssetProfile } from "@/lib/portfolio/fundamentals";
 import { AssetLogo } from "./AssetLogo";
 
 export interface ChartTradeEvent {
@@ -298,6 +299,7 @@ interface TradeAnnotatedEquityChartProps {
   isYearToDate?: boolean;
   symbolFilter?: string;
   selectedTradeKey?: string | null;
+  simpleMode?: boolean;
   onSelectTrade?: (tradeKey: string, trade: SimulatedPortfolioTrade) => void;
 }
 
@@ -310,6 +312,7 @@ export function TradeAnnotatedEquityChart({
   isYearToDate = false,
   symbolFilter = "ALL",
   selectedTradeKey = null,
+  simpleMode = false,
   onSelectTrade,
 }: TradeAnnotatedEquityChartProps) {
   const [zoomRange, setZoomRange] = useState<[number, number] | null>(null);
@@ -488,13 +491,13 @@ export function TradeAnnotatedEquityChart({
             <span className="inline-flex h-3.5 w-3.5 items-center justify-center rounded-full border-2 border-[#10b981] bg-[#10b981]/15 text-[7px] font-bold text-[#10b981]">
               C
             </span>
-            <span>Compra ({totalBuys})</span>
+            <span>{simpleMode ? `Compras (${totalBuys})` : `Compra (${totalBuys})`}</span>
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="inline-flex h-3.5 w-3.5 items-center justify-center rounded-full border-2 border-[#ef4444] bg-[#ef4444]/15 text-[7px] font-bold text-[#ef4444]">
               V
             </span>
-            <span>Venta / Rotación ({totalSells})</span>
+            <span>{simpleMode ? `Ventas (${totalSells})` : `Venta / Rotación (${totalSells})`}</span>
           </span>
           {symbolFilter !== "ALL" && (
             <span className="rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--text-primary)]">
@@ -506,14 +509,16 @@ export function TradeAnnotatedEquityChart({
         {/* Zoom Toolbar */}
         {equityCurve.length > 16 && (
           <div className="flex flex-wrap items-center gap-1">
-            <button
-              type="button"
-              onClick={handleZoomStart}
-              title="Zoom a los primeros 3 meses (donde suelen agruparse las compras iniciales)"
-              className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
-            >
-              Inicio (3M)
-            </button>
+            {!simpleMode && (
+              <button
+                type="button"
+                onClick={handleZoomStart}
+                title="Zoom a los primeros 3 meses (donde suelen agruparse las compras iniciales)"
+                className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+              >
+                Inicio (3M)
+              </button>
+            )}
             <button
               type="button"
               onClick={handleZoomIn}
@@ -566,14 +571,20 @@ export function TradeAnnotatedEquityChart({
 
       <div className="mb-1.5 flex items-center justify-between text-[10px] text-[var(--text-muted)]">
         <span>
-          {isZoomed
-            ? `Zoom: ${visibleCurve[0]?.date} → ${visibleCurve[visibleCurve.length - 1]?.date} (usá la ruedita para alejar)`
-            : "Usá la ruedita del mouse o arrastrá sobre el gráfico para hacer zoom (tipo TradingView)"}
+          {simpleMode
+            ? isZoomed
+              ? "Zoom activo · ruedita para alejar"
+              : "Usá la ruedita para hacer zoom"
+            : isZoomed
+              ? `Zoom: ${visibleCurve[0]?.date} → ${visibleCurve[visibleCurve.length - 1]?.date} (usá la ruedita para alejar)`
+              : "Usá la ruedita del mouse o arrastrá sobre el gráfico para hacer zoom (tipo TradingView)"}
         </span>
         <span className="hidden sm:inline">
-          {capped
-            ? `Mostrando ${events.length} de ${totalBuys + totalSells} marcas`
-            : "Tocá cualquier logo para ver el detalle"}
+          {simpleMode
+            ? "Tocá un logo para ver la empresa"
+            : capped
+              ? `Mostrando ${events.length} de ${totalBuys + totalSells} marcas`
+              : "Tocá cualquier logo para ver el detalle"}
         </span>
       </div>
 
@@ -626,6 +637,69 @@ export function TradeAnnotatedEquityChart({
                 if (!active || !payload?.length) return null;
                 const pt = payload[0].payload as SimulationEquityPoint;
                 const dayEvents = eventsByDate.get(pt.date) ?? [];
+                if (simpleMode) {
+                  return (
+                    <div className="max-w-[240px] rounded-xl border border-[var(--border-strong)] bg-[var(--bg-card)] px-3 py-2.5 text-[11px] shadow-lg">
+                      <div className="font-mono text-[10px] text-[var(--text-muted)]">
+                        {pt.date}
+                      </div>
+                      <div className="mt-1 flex items-baseline justify-between gap-3">
+                        <span className="text-[var(--text-secondary)]">Tu cartera</span>
+                        <span className="font-mono text-xs font-bold text-[var(--text-primary)]">
+                          {fmtUsd(pt.strategyEquity)}
+                        </span>
+                      </div>
+                      {pt.contributedUsd !== undefined && pt.contributedUsd > 0 && (
+                        <div className="mt-0.5 flex items-baseline justify-between gap-3">
+                          <span className="text-[var(--text-muted)]">Aportaste</span>
+                          <span className="font-mono text-[11px] font-medium text-[var(--text-secondary)]">
+                            {fmtUsd(pt.contributedUsd)}
+                          </span>
+                        </div>
+                      )}
+                      {dayEvents.length > 0 && (
+                        <div className="mt-2 space-y-1.5 border-t border-[var(--border-subtle)] pt-2">
+                          {dayEvents.slice(0, 3).map((ev) => {
+                            const isBuy = ev.side === "BUY";
+                            const companyName = getAssetProfile(ev.symbol).companyName;
+                            return (
+                              <div key={ev.id} className="flex items-center gap-2">
+                                <AssetLogo
+                                  symbol={ev.symbol}
+                                  size="xs"
+                                  className={`rounded-full border-2 p-[1px] ${
+                                    isBuy ? "border-[#10b981]" : "border-[#ef4444]"
+                                  }`}
+                                />
+                                <div className="min-w-0 flex-1 leading-tight">
+                                  <div className="truncate text-[11px] font-semibold text-[var(--text-primary)]">
+                                    {isBuy ? `Compró ${companyName}` : `Vendió ${companyName}`}
+                                  </div>
+                                </div>
+                                {!isBuy && ev.pnlPct !== undefined && (
+                                  <span
+                                    className={`shrink-0 rounded-full px-1.5 py-0.5 font-mono text-[9.5px] font-semibold ${
+                                      (ev.pnlUsd ?? 0) >= 0
+                                        ? "bg-[var(--positive-soft)] text-[var(--positive)]"
+                                        : "bg-[var(--negative-soft)] text-[var(--negative)]"
+                                    }`}
+                                  >
+                                    {fmtSignedPct(ev.pnlPct)}
+                                  </span>
+                                )}
+                              </div>
+                            );
+                          })}
+                          {dayEvents.length > 3 && (
+                            <div className="text-[10px] text-[var(--text-muted)]">
+                              +{dayEvents.length - 3} movimiento(s) más ese día
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                }
                 return (
                   <div className="max-w-[270px] rounded-lg border border-[var(--border-strong)] bg-[var(--bg-card)] px-3 py-2 font-mono text-[11px] shadow-lg">
                     <div className="text-[10px] text-[var(--text-muted)]">
@@ -717,27 +791,29 @@ export function TradeAnnotatedEquityChart({
             <Line
               type="monotone"
               dataKey="strategyEquity"
-              name={strategyLabel}
-              stroke="var(--brand-accent)"
-              strokeWidth={2}
+              name={simpleMode ? "Tu dinero" : strategyLabel}
+              stroke={simpleMode ? "var(--positive)" : "var(--brand-accent)"}
+              strokeWidth={simpleMode ? 2.5 : 2}
               dot={false}
               isAnimationActive={false}
             />
-            <Line
-              type="monotone"
-              dataKey="buyAndHoldEquity"
-              name="Buy & Hold"
-              stroke="var(--chart-benchmark)"
-              strokeWidth={1.5}
-              strokeDasharray="4 4"
-              dot={false}
-              isAnimationActive={false}
-            />
+            {!simpleMode && (
+              <Line
+                type="monotone"
+                dataKey="buyAndHoldEquity"
+                name="Buy & Hold"
+                stroke="var(--chart-benchmark)"
+                strokeWidth={1.5}
+                strokeDasharray="4 4"
+                dot={false}
+                isAnimationActive={false}
+              />
+            )}
             {hasContributedLine && (
               <Line
                 type="stepAfter"
                 dataKey="contributedUsd"
-                name="Capital aportado"
+                name={simpleMode ? "Lo que aportaste" : "Capital aportado"}
                 stroke="#f59e0b"
                 strokeWidth={1.3}
                 strokeDasharray="3 3"

@@ -175,9 +175,11 @@ export function DividendCalculatorPanel({
               : "Calculadora para Vivir de Dividendos"}
           </h1>
           <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">
-            {isArs
-              ? "Armá tu plan en pesos con empresas 100% operables en BYMA (CEDEARs y acciones locales). Los dividendos de CEDEARs se acreditan directo en dólares en tu broker."
-              : "Elegí tu capital y un perfil desde Conservador hasta Extremista para estimar cuánto cobrarías por año, por mes y con reinversión (DRIP) a 10 años."}
+            {isSimple
+              ? "Elegí cuánto querés invertir y mirá cuánto podrías cobrar cada mes en dividendos."
+              : isArs
+                ? "Armá tu plan en pesos con empresas 100% operables en BYMA (CEDEARs y acciones locales). Los dividendos de CEDEARs se acreditan directo en dólares en tu broker."
+                : "Elegí tu capital y un perfil desde Conservador hasta Extremista para estimar cuánto cobrarías por año, por mes y con reinversión (DRIP) a 10 años."}
           </p>
         </div>
 
@@ -258,12 +260,27 @@ export function DividendCalculatorPanel({
               </div>
 
               <div className="mt-4 flex items-baseline justify-between border-t border-[var(--border-subtle)] pt-3 font-mono tabular-nums">
-                <span className="text-lg font-semibold text-[var(--text-primary)]">
-                  {preview.weightedNetYieldPct.toFixed(2)}%
-                </span>
-                <span className="text-[11px] text-[var(--text-secondary)]">
-                  {fmtUsd(preview.monthlyNetUsd)}/mes
-                </span>
+                {isSimple ? (
+                  <>
+                    <span className="text-lg font-bold text-[var(--positive)]">
+                      {isArs
+                        ? `${formatArs(preview.monthlyNetUsd * ccl)}/mes`
+                        : `${fmtUsd(preview.monthlyNetUsd)}/mes`}
+                    </span>
+                    <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                      {preview.weightedNetYieldPct.toFixed(1)}% anual
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <span className="text-lg font-semibold text-[var(--text-primary)]">
+                      {preview.weightedNetYieldPct.toFixed(2)}%
+                    </span>
+                    <span className="text-[11px] text-[var(--text-secondary)]">
+                      {fmtUsd(preview.monthlyNetUsd)}/mes
+                    </span>
+                  </>
+                )}
               </div>
             </button>
           );
@@ -385,61 +402,100 @@ export function DividendCalculatorPanel({
         </div>
       )}
 
-      {/* 4 KPI Summary Cards */}
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <KpiCard
-          label={effectiveTaxPct > 0 ? "Ingreso Anual Neto" : "Ingreso Anual Estimado"}
-          value={fmtUsd2(calc.annualNetUsd)}
-          valueCls="text-[var(--positive)]"
-          sub={
-            isArs
-              ? `≈ ${formatArs(calc.annualNetUsd * ccl)}/año al CCL`
-              : isSimple
-                ? `${fmtUsd2(calc.dailyNetUsd)} por día`
+      {/* KPI Summary Cards */}
+      {isSimple ? (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="rounded-2xl border border-emerald-500/25 bg-emerald-500/[0.06] p-5">
+            <div className="text-xs font-semibold text-[var(--text-secondary)]">
+              Cobrarías por mes
+            </div>
+            <div className="mt-1.5 font-mono text-3xl font-bold tracking-tight tabular-nums text-[var(--positive)] sm:text-4xl">
+              {isArs
+                ? formatArs(calc.monthlyNetUsd * ccl)
+                : fmtUsd2(calc.monthlyNetUsd)}
+            </div>
+            <div className="mt-1.5 font-mono text-xs text-[var(--text-secondary)]">
+              {isArs
+                ? `≈ ${fmtUsd2(calc.monthlyNetUsd)} USD/mes`
+                : `≈ ${fmtUsd2(calc.dailyNetUsd)} por día`}
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5">
+            <div className="text-xs font-semibold text-[var(--text-secondary)]">
+              Cobrarías por año
+            </div>
+            <div className="mt-1.5 font-mono text-3xl font-bold tracking-tight tabular-nums text-[var(--text-primary)] sm:text-4xl">
+              {isArs
+                ? formatArs(calc.annualNetUsd * ccl)
+                : fmtUsd2(calc.annualNetUsd)}
+            </div>
+            <div className="mt-1.5 text-xs text-[var(--text-secondary)]">
+              Si reinvertís 10 años:{" "}
+              <strong className="font-mono font-semibold text-[var(--positive)]">
+                {isArs
+                  ? `${formatArs((year10?.annualDivWithDrip ?? 0) * ccl)}/año`
+                  : `${fmtUsd(year10?.annualDivWithDrip ?? 0)}/año`}
+              </strong>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          <KpiCard
+            label={effectiveTaxPct > 0 ? "Ingreso Anual Neto" : "Ingreso Anual Estimado"}
+            value={fmtUsd2(calc.annualNetUsd)}
+            valueCls="text-[var(--positive)]"
+            sub={
+              isArs
+                ? `≈ ${formatArs(calc.annualNetUsd * ccl)}/año al CCL`
                 : `Bruto: ${fmtUsd(calc.annualGrossUsd)} · ${fmtUsd2(calc.dailyNetUsd)}/día`
-          }
-        />
-        <KpiCard
-          label="Ingreso Mensual Estimado"
-          value={fmtUsd2(calc.monthlyNetUsd)}
-          sub={
-            isArs
-              ? `≈ ${formatArs(calc.monthlyNetUsd * ccl)}/mes · CEDEARs pagan en USD`
-              : `Para $1,000/mes necesitás ~${fmtUsd(calc.capitalFor1000MonthlyUsd)}`
-          }
-        />
-        <KpiCard
-          label="Rendimiento Anual"
-          value={`${calc.weightedNetYieldPct.toFixed(2)}%`}
-          sub={
-            isSimple
-              ? `Cobra ${calc.perAsset.filter((a) => a.payoutFrequency === "MENSUAL").length} pagos mensuales`
-              : `Bruto ${calc.weightedGrossYieldPct.toFixed(2)}% · Crec. div. ${calc.weightedDivGrowthPct >= 0 ? "+" : ""}${calc.weightedDivGrowthPct.toFixed(1)}%/año`
-          }
-        />
-        <KpiCard
-          label={`En 10 años (${effectiveDrip ? "reinvirtiendo" : "cobrando"})`}
-          value={fmtUsd(
-            effectiveDrip ? (year10?.annualDivWithDrip ?? 0) : (year10?.annualDivNoDrip ?? 0),
-          )}
-          sub={`Cap. est. ${fmtUsd(effectiveDrip ? (year10?.capitalWithDrip ?? 0) : (year10?.capitalNoDrip ?? 0))}`}
-        />
-      </div>
+            }
+          />
+          <KpiCard
+            label="Ingreso Mensual Estimado"
+            value={fmtUsd2(calc.monthlyNetUsd)}
+            sub={
+              isArs
+                ? `≈ ${formatArs(calc.monthlyNetUsd * ccl)}/mes · CEDEARs pagan en USD`
+                : `Para $1,000/mes necesitás ~${fmtUsd(calc.capitalFor1000MonthlyUsd)}`
+            }
+          />
+          <KpiCard
+            label="Rendimiento Anual"
+            value={`${calc.weightedNetYieldPct.toFixed(2)}%`}
+            sub={`Bruto ${calc.weightedGrossYieldPct.toFixed(2)}% · Crec. div. ${calc.weightedDivGrowthPct >= 0 ? "+" : ""}${calc.weightedDivGrowthPct.toFixed(1)}%/año`}
+          />
+          <KpiCard
+            label={`En 10 años (${effectiveDrip ? "reinvirtiendo" : "cobrando"})`}
+            value={fmtUsd(
+              effectiveDrip ? (year10?.annualDivWithDrip ?? 0) : (year10?.annualDivNoDrip ?? 0),
+            )}
+            sub={`Cap. est. ${fmtUsd(effectiveDrip ? (year10?.capitalWithDrip ?? 0) : (year10?.capitalNoDrip ?? 0))}`}
+          />
+        </div>
+      )}
 
       {/* 10-Year Projection Chart */}
       <section className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-semibold text-[var(--text-primary)]">
-              Proyección de Dividendos Anuales a 10 Años (USD)
+              {isSimple
+                ? "Cómo crece lo que cobrás cada año"
+                : "Proyección de Dividendos Anuales a 10 Años (USD)"}
             </h3>
             <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
-              Comparativa entre cobrar los dividendos en efectivo vs reinvertirlos automáticamente (DRIP)
+              {isSimple
+                ? "Compará cobrar la plata hoy vs reinvertirla para cobrar más cada año"
+                : "Comparativa entre cobrar los dividendos en efectivo vs reinvertirlos automáticamente (DRIP)"}
             </p>
           </div>
-          <span className="text-[11px] text-[var(--text-muted)]">
-            Estimación ilustrativa con yields actuales — no garantizada
-          </span>
+          {!isSimple && (
+            <span className="text-[11px] text-[var(--text-muted)]">
+              Estimación ilustrativa con yields actuales — no garantizada
+            </span>
+          )}
         </div>
 
         <div className="h-[260px] w-full">
@@ -469,14 +525,18 @@ export function DividendCalculatorPanel({
                     <div className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg-card)] px-3 py-2 font-mono text-[11px] shadow-md">
                       <div className="text-[10px] text-[var(--text-muted)]">{pt.name}</div>
                       <div className="mt-1 font-semibold text-[var(--positive)]">
-                        Con DRIP: {fmtUsd(pt["Con DRIP (reinvierte)"])}/año
+                        {isSimple ? "Si la reinvertís" : "Con DRIP"}:{" "}
+                        {fmtUsd(pt["Con DRIP (reinvierte)"])}/año
                       </div>
                       <div className="text-[var(--text-secondary)]">
-                        Sin DRIP: {fmtUsd(pt["Sin DRIP (cobrás)"])}/año
+                        {isSimple ? "Si cobrás la plata" : "Sin DRIP"}:{" "}
+                        {fmtUsd(pt["Sin DRIP (cobrás)"])}/año
                       </div>
-                      <div className="mt-1 border-t border-[var(--border-subtle)] pt-1 text-[10px] text-[var(--text-muted)]">
-                        Capital c/DRIP: {fmtUsd(pt.capitalWithDrip)}
-                      </div>
+                      {!isSimple && (
+                        <div className="mt-1 border-t border-[var(--border-subtle)] pt-1 text-[10px] text-[var(--text-muted)]">
+                          Capital c/DRIP: {fmtUsd(pt.capitalWithDrip)}
+                        </div>
+                      )}
                     </div>
                   );
                 }}
@@ -484,12 +544,14 @@ export function DividendCalculatorPanel({
               <Legend wrapperStyle={{ fontSize: "11px" }} />
               <Bar
                 dataKey="Sin DRIP (cobrás)"
+                name={isSimple ? "Si cobrás la plata" : "Sin DRIP (cobrás)"}
                 fill="var(--chart-benchmark)"
                 radius={[4, 4, 0, 0]}
                 isAnimationActive={false}
               />
               <Bar
                 dataKey="Con DRIP (reinvierte)"
+                name={isSimple ? "Si la reinvertís" : "Con DRIP (reinvierte)"}
                 fill="var(--positive)"
                 radius={[4, 4, 0, 0]}
                 isAnimationActive={false}
@@ -499,22 +561,69 @@ export function DividendCalculatorPanel({
         </div>
       </section>
 
-      {/* Asset Breakdown Table */}
+      {/* Asset Breakdown Table (Moderado/Pro) or Visual Cards Grid (Simple) */}
       <section className="overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)]">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-5 py-4">
           <div>
             <h3 className="text-sm font-semibold text-[var(--text-primary)]">
-              Composición de la Cartera — {calc.profile.label}
+              {isSimple
+                ? `Empresas que te pagan dividendos (${calc.perAsset.length})`
+                : `Composición de la Cartera — ${calc.profile.label}`}
             </h3>
             <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
               {calc.profile.description}
             </p>
           </div>
-          <span className="font-mono text-xs text-[var(--text-muted)]">
-            {calc.perAsset.length} activos
-          </span>
+          {!isSimple && (
+            <span className="font-mono text-xs text-[var(--text-muted)]">
+              {calc.perAsset.length} activos
+            </span>
+          )}
         </div>
 
+        {isSimple ? (
+          <div className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-2 lg:grid-cols-3">
+            {calc.perAsset.map((a) => {
+              const freqBadge =
+                a.payoutFrequency === "MENSUAL"
+                  ? "Paga cada mes"
+                  : a.payoutFrequency === "TRIMESTRAL"
+                    ? "Cada 3 meses"
+                    : a.payoutFrequency === "SEMESTRAL"
+                      ? "Cada 6 meses"
+                      : "Periódico";
+              return (
+                <div
+                  key={a.symbol}
+                  className="flex flex-col justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/40 p-4"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <AssetLogo symbol={a.symbol} size="md" />
+                      <div className="min-w-0">
+                        <div className="truncate text-sm font-bold text-[var(--text-primary)]">
+                          {a.companyName}
+                        </div>
+                        <div className="text-[11px] text-[var(--text-muted)]">
+                          {a.weightPct.toFixed(0)}% de tu cartera
+                        </div>
+                      </div>
+                    </div>
+                    <span className="shrink-0 rounded-full bg-[var(--bg-card)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)]">
+                      {freqBadge}
+                    </span>
+                  </div>
+                  <div className="font-mono text-base font-bold tabular-nums text-[var(--positive)]">
+                    +
+                    {isArs
+                      ? `${formatArs(a.monthlyNetUsd * ccl)}/mes`
+                      : `${fmtUsd2(a.monthlyNetUsd)}/mes`}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[740px] border-collapse text-left text-xs tabular-nums">
             <thead className="border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[11px] font-medium text-[var(--text-muted)]">
@@ -546,14 +655,12 @@ export function DividendCalculatorPanel({
                                 : `CEDEAR ${spec.bymaTicker} ${spec.ratio}:1`}
                             </span>
                           )}
-                          {!isSimple && (
-                            <span className="rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)]">
-                              {a.qualityTier}
-                            </span>
-                          )}
+                          <span className="rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)]">
+                            {a.qualityTier}
+                          </span>
                         </div>
                         <div className="font-sans text-[11px] text-[var(--text-secondary)]">
-                          {a.companyName}{isSimple ? "" : ` · ${a.sector}`}
+                          {a.companyName} · {a.sector}
                         </div>
                       </div>
                     </div>
@@ -582,6 +689,7 @@ export function DividendCalculatorPanel({
             </tbody>
           </table>
         </div>
+        )}
       </section>
     </div>
   );

@@ -150,11 +150,13 @@ export function OpportunityTable({
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-5 py-4">
         <div>
           <h3 className="text-sm font-semibold text-[var(--text-primary)]">
-            {isSimple ? "Empresas de esta cartera" : "Plan de Compra y Precios Objetivo"}
+            {isSimple
+              ? `Empresas de esta cartera (${opportunities.length})`
+              : "Plan de Compra y Precios Objetivo"}
           </h3>
           <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
             {isSimple
-              ? "Tocá cualquier empresa para ver si conviene comprar hoy o esperar."
+              ? "Tocá una empresa para saber qué hace y por qué está en tu cartera."
               : "Hacé clic en un activo para ver soportes, resistencias y el análisis completo"}
           </p>
         </div>
@@ -231,6 +233,61 @@ export function OpportunityTable({
       ) : opportunities.length === 0 ? (
         <div className="py-12 text-center text-xs text-[var(--text-muted)]">
           No hay activos para analizar en esta cartera.
+        </div>
+      ) : isSimple ? (
+        <div className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-2">
+          {opportunities.map((opp) => {
+            const isSelected = selectedSymbol?.toUpperCase() === opp.symbol.toUpperCase();
+            const inPortfolio = openBySymbol.has(opp.symbol.toUpperCase());
+            const cedear = isArs ? getCedearSpec(opp.symbol) : null;
+            const cedearPxArs =
+              cedear && ccl > 0 ? computeCedearPriceArs(opp.currentPrice, ccl, cedear.ratio) : null;
+            const badge = inPortfolio
+              ? { label: "En tu cartera", cls: "bg-[var(--brand-accent-soft)] text-[var(--brand-accent)]" }
+              : opp.status === "BUY_NOW"
+                ? { label: "Buen precio hoy", cls: "bg-emerald-500/15 text-[var(--positive)]" }
+                : opp.status === "NEAR_ZONE"
+                  ? { label: "Casi en precio", cls: "bg-amber-500/15 text-[var(--warning)]" }
+                  : opp.status === "AVOID_DOWNTREND"
+                    ? { label: "Evitar hoy", cls: "bg-red-500/15 text-[var(--negative)]" }
+                    : { label: "Esperando precio", cls: "bg-[var(--bg-subtle)] text-[var(--text-secondary)]" };
+
+            return (
+              <button
+                key={opp.symbol}
+                type="button"
+                onClick={() => onSelectSymbol(opp.symbol)}
+                className={`flex flex-col justify-between gap-3 rounded-xl border p-4 text-left transition ${
+                  isSelected
+                    ? "border-[var(--text-primary)] bg-[var(--bg-subtle)] shadow-sm"
+                    : "border-[var(--border-subtle)] bg-[var(--bg-subtle)]/30 hover:border-[var(--border-strong)]"
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <AssetLogo symbol={opp.symbol} size="md" />
+                    <div className="min-w-0">
+                      <div className="truncate text-sm font-bold text-[var(--text-primary)]">
+                        {opp.companyName}
+                      </div>
+                      <div className="truncate text-[11px] text-[var(--text-muted)]">
+                        {opp.sector}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-2">
+                  <span className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold ${badge.cls}`}>
+                    {badge.label}
+                  </span>
+                  <span className="font-mono text-sm font-bold tabular-nums text-[var(--text-primary)]">
+                    {isArs && cedearPxArs !== null ? formatArs(cedearPxArs) : fmtAssetPx(opp.currentPrice)}
+                  </span>
+                </div>
+              </button>
+            );
+          })}
         </div>
       ) : (
         <div className="overflow-x-auto">
@@ -466,7 +523,7 @@ export function OpportunityInspectorCard({
           <AssetLogo symbol={opp.symbol} size="lg" />
           <div className="min-w-0">
             <h3 className="truncate text-[15px] font-semibold tracking-tight text-[var(--text-primary)]">
-              {opp.companyName} ({opp.symbol})
+              {isSimple ? opp.companyName : `${opp.companyName} (${opp.symbol})`}
             </h3>
             <p className="mt-0.5 text-xs text-[var(--text-muted)]">
               {isSimple
@@ -516,20 +573,30 @@ export function OpportunityInspectorCard({
                 ))}
             </div>
             {isArs && (
-              <div className="mt-1 flex flex-wrap items-center gap-2 font-mono text-[11px] text-[var(--text-muted)]">
-                <span>US$ {opp.currentPrice.toFixed(2)} en EE.UU.</span>
-                {cedear ? (
-                  <span className="rounded bg-[var(--brand-accent-soft)] px-1.5 py-0.5 font-sans text-[10px] font-medium text-[var(--brand-accent)]">
-                    {cedear.isProxy
-                      ? `${cedear.proxyNote} (${cedear.ratio}:1)`
-                      : cedear.isLocalArg
-                        ? `Acción Argentina · BYMA ${cedear.bymaTicker} (${cedear.ratio}:1)`
-                        : `CEDEAR ${cedear.bymaTicker} · Ratio ${cedear.ratio}:1`}
-                  </span>
-                ) : (
-                  <span className="font-sans text-[10px]">No cotiza como CEDEAR en BYMA</span>
-                )}
-              </div>
+              isSimple ? (
+                cedear && (
+                  <div className="mt-1.5">
+                    <span className="inline-flex rounded-full bg-[var(--brand-accent-soft)] px-2.5 py-0.5 text-[10.5px] font-medium text-[var(--brand-accent)]">
+                      Operable en pesos en Argentina
+                    </span>
+                  </div>
+                )
+              ) : (
+                <div className="mt-1 flex flex-wrap items-center gap-2 font-mono text-[11px] text-[var(--text-muted)]">
+                  <span>US$ {opp.currentPrice.toFixed(2)} en EE.UU.</span>
+                  {cedear ? (
+                    <span className="rounded bg-[var(--brand-accent-soft)] px-1.5 py-0.5 font-sans text-[10px] font-medium text-[var(--brand-accent)]">
+                      {cedear.isProxy
+                        ? `${cedear.proxyNote} (${cedear.ratio}:1)`
+                        : cedear.isLocalArg
+                          ? `Acción Argentina · BYMA ${cedear.bymaTicker} (${cedear.ratio}:1)`
+                          : `CEDEAR ${cedear.bymaTicker} · Ratio ${cedear.ratio}:1`}
+                    </span>
+                  ) : (
+                    <span className="font-sans text-[10px]">No cotiza como CEDEAR en BYMA</span>
+                  )}
+                </div>
+              )
             )}
           </div>
         );
@@ -582,7 +649,9 @@ export function OpportunityInspectorCard({
         <div className={isSimple ? "" : "border-t border-[var(--border-subtle)] pt-2.5"}>
           <div className="flex flex-wrap items-center justify-between gap-1">
             <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-              Por qué vale la pena ({opp.companyName})
+              {isSimple
+                ? `¿Por qué elegimos ${opp.companyName}?`
+                : `Por qué vale la pena (${opp.companyName})`}
             </span>
             {!isSimple && (
               <span className="rounded border border-[var(--border-subtle)] bg-[var(--bg-card)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-primary)]">
@@ -595,7 +664,7 @@ export function OpportunityInspectorCard({
           </p>
           {opp.growthDrivers && opp.growthDrivers.length > 0 && (
             <ul className="mt-2 space-y-1 text-[11px] text-[var(--text-secondary)]">
-              {opp.growthDrivers.map((drv, idx) => (
+              {(isSimple ? opp.growthDrivers.slice(0, 2) : opp.growthDrivers).map((drv, idx) => (
                 <li key={idx} className="flex items-start gap-1.5">
                   <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-[var(--positive)]" />
                   <span>{drv}</span>
@@ -750,13 +819,19 @@ export function OpportunityInspectorCard({
             </span>
           </div>
           <p className="mt-1.5 text-[11px] leading-relaxed text-[var(--text-secondary)]">
-            {openPos
-              ? `Comprada en $${openPos.entryPrice.toFixed(2)} (${openPos.unrealizedPnlPct >= 0 ? "+" : ""}${openPos.unrealizedPnlPct.toFixed(1)}%). MiPortafolio mantiene esta posición y solo rotará automáticamente si surge una oportunidad superior.`
-              : opp.status === "BUY_NOW"
-                ? "MiPortafolio prioriza esta acción en su próxima compra automática o al ingresar tu aporte mensual."
-                : opp.status === "AVOID_DOWNTREND"
-                  ? "La app mantiene la liquidez protegida fuera de este activo hasta confirmar recuperación estructural."
-                  : `La app todavía no compra: espera una entrada más favorable cerca de ${fmtAssetPx(opp.targetBuyPrice)}.`}
+            {isSimple
+              ? openPos
+                ? "Ya está en tu cartera y la app la cuida automáticamente."
+                : opp.status === "BUY_NOW"
+                  ? "Está a buen precio hoy: la app la prioriza en la próxima compra."
+                  : "La app espera un mejor precio antes de comprarla."
+              : openPos
+                ? `Comprada en $${openPos.entryPrice.toFixed(2)} (${openPos.unrealizedPnlPct >= 0 ? "+" : ""}${openPos.unrealizedPnlPct.toFixed(1)}%). MiPortafolio mantiene esta posición y solo rotará automáticamente si surge una oportunidad superior.`
+                : opp.status === "BUY_NOW"
+                  ? "MiPortafolio prioriza esta acción en su próxima compra automática o al ingresar tu aporte mensual."
+                  : opp.status === "AVOID_DOWNTREND"
+                    ? "La app mantiene la liquidez protegida fuera de este activo hasta confirmar recuperación estructural."
+                    : `La app todavía no compra: espera una entrada más favorable cerca de ${fmtAssetPx(opp.targetBuyPrice)}.`}
           </p>
         </div>
 
