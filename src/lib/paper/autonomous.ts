@@ -1,6 +1,7 @@
 import { computeATR, computeEMA, computeRSI } from "@/lib/backtest/indicators";
 import { prisma } from "@/lib/db";
 import { fetchHistoricalCandles } from "@/lib/market";
+import { isRegularMarketOpen } from "@/lib/market/hours";
 import { getAssetProfile, QualityTier } from "@/lib/portfolio/fundamentals";
 import {
   BarOpportunityEvaluation,
@@ -172,7 +173,7 @@ export function computeAssetRegime(
     timeframe: meta.timeframe,
     currentPrice,
     liveVenue:
-      meta.liveVenue ?? (meta.market === "CRYPTO" ? "BINANCE_24_7" : "HYPERLIQUID_24_7"),
+      meta.liveVenue ?? (meta.market === "CRYPTO" ? "BINANCE_24_7" : "YAHOO_MARKET"),
     ema20,
     ema50,
     ema200,
@@ -548,6 +549,8 @@ export async function runAutonomousPortfoliosEngine(
 
       const executedCloses: PlannedClose[] = [];
       for (const c of plan.closes) {
+        const posMarket = (openRows.find((p) => p.id === c.positionId)?.market ?? inferSymbolMarket(c.symbol)) as MarketType;
+        if (!isRegularMarketOpen(posMarket).isOpen) continue;
         try {
           await closePaperPosition(c.positionId, c.exitPrice, c.reason);
           executedCloses.push(c);
@@ -559,6 +562,7 @@ export async function runAutonomousPortfoliosEngine(
 
       const executedOpens: PlannedOpen[] = [];
       for (const o of plan.opens) {
+        if (!isRegularMarketOpen(o.market).isOpen) continue;
         try {
           await openPaperPosition(
             {
@@ -1175,8 +1179,13 @@ export async function runInstitutionalLiveEngine(targetAccountId?: string): Prom
   openedSymbols: string[];
   scannedSymbols: number;
   elapsedMs: number;
+  usaMarketOpen: boolean;
+  usaSessionLabel: string;
+  deferredCount: number;
 }> {
   const startedAt = Date.now();
+  const usaStatus = isRegularMarketOpen("USA");
+  let deferredCount = 0;
   await ensurePresetPortfolios();
   await syncAllPortfolios({ syncPrices: true });
 
@@ -1186,7 +1195,16 @@ export async function runInstitutionalLiveEngine(targetAccountId?: string): Prom
   });
 
   if (accounts.length === 0) {
-    return { totalOpened: 0, totalClosed: 0, openedSymbols: [], scannedSymbols: 0, elapsedMs: Date.now() - startedAt };
+    return {
+      totalOpened: 0,
+      totalClosed: 0,
+      openedSymbols: [],
+      scannedSymbols: 0,
+      elapsedMs: Date.now() - startedAt,
+      usaMarketOpen: usaStatus.isOpen,
+      usaSessionLabel: usaStatus.label,
+      deferredCount: 0,
+    };
   }
 
   const symbolSet = new Set<string>();
@@ -1342,8 +1360,15 @@ export async function runInstitutionalLiveEngine(targetAccountId?: string): Prom
       });
 
       const dateKey = new Date().toISOString().slice(0, 10);
+      let deferredHere = 0;
       const executedCloses: InstitutionalPlannedClose[] = [];
       for (const c of plan.closes) {
+        const posMarket = (openRows.find((p) => p.id === c.positionId)?.market ?? inferSymbolMarket(c.symbol)) as MarketType;
+        if (!isRegularMarketOpen(posMarket).isOpen) {
+          deferredHere++;
+          deferredCount++;
+          continue;
+        }
         try {
           if (c.sellPct < 100) {
             await partialClosePaperPosition(c.positionId, c.exitPrice, c.sellPct, c.reason);
@@ -1359,6 +1384,11 @@ export async function runInstitutionalLiveEngine(targetAccountId?: string): Prom
 
       const executedOpens: InstitutionalPlannedOpen[] = [];
       for (const o of plan.opens) {
+        if (!isRegularMarketOpen(o.market).isOpen) {
+          deferredHere++;
+          deferredCount++;
+          continue;
+        }
         try {
           await openPaperPosition(
             {
@@ -1415,11 +1445,16 @@ export async function runInstitutionalLiveEngine(targetAccountId?: string): Prom
         });
       }
 
+      const decisionSummary =
+        deferredHere > 0 && executedOpens.length === 0 && executedCloses.length === 0
+          ? `Mercado EE.UU. cerrado (${usaStatus.label}) · ${deferredHere} operación(es) en espera para la apertura regular (09:30–16:00 ET).`
+          : plan.summary;
+
       await prisma.paperAccount.update({
         where: { id: acc.id },
         data: {
           lastDecisionAt: new Date(),
-          lastDecisionSummary: plan.summary,
+          lastDecisionSummary: decisionSummary,
         },
       });
     } catch (err) {
@@ -1433,5 +1468,8 @@ export async function runInstitutionalLiveEngine(targetAccountId?: string): Prom
     openedSymbols,
     scannedSymbols: allSymbols.length,
     elapsedMs: Date.now() - startedAt,
+    usaMarketOpen: usaStatus.isOpen,
+    usaSessionLabel: usaStatus.label,
+    deferredCount,
   };
 }

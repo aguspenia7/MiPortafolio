@@ -32,6 +32,7 @@ import {
   CurrencyMode,
   isValidCurrencyMode,
 } from "@/lib/argentina/cedears";
+import { MarketSessionStatus, isRegularMarketOpen } from "@/lib/market/hours";
 import type { PortfolioNotificationItem } from "@/lib/paper/notifications";
 import type {
   PaperPortfolioState,
@@ -81,6 +82,7 @@ export function BacktestStudioClient() {
   const [focusYear, setFocusYear] = useState<number | null>(null);
   const [initialPortfolioTab, setInitialPortfolioTab] = useState<WorkspaceTab | null>(null);
   const [editingPortfolio, setEditingPortfolio] = useState<EditablePortfolioTarget | null>(null);
+  const [usaMarketStatus, setUsaMarketStatus] = useState<MarketSessionStatus | null>(null);
   const backfillTriggeredRef = React.useRef(false);
 
   const [showBuilderModal, setShowBuilderModal] = useState(false);
@@ -108,6 +110,14 @@ export function BacktestStudioClient() {
     error: null,
     payload: null,
   });
+
+  useEffect(() => {
+    setUsaMarketStatus(isRegularMarketOpen("USA"));
+    const id = setInterval(() => {
+      setUsaMarketStatus(isRegularMarketOpen("USA"));
+    }, 60_000);
+    return () => clearInterval(id);
+  }, []);
 
   useEffect(() => {
     setIsDark(document.documentElement.classList.contains("dark"));
@@ -511,9 +521,19 @@ export function BacktestStudioClient() {
       setLeaderboard(json.leaderboard as PortfoliosLeaderboardResponse);
       void syncPortfolio(false, selectedAccountId);
       void fetchNotifications();
-      showToast(
-        `Estudio listo (${(json.elapsedMs / 1000).toFixed(1)}s) · ${json.autoOpenedCount} compra(s) en oportunidad real.`,
-      );
+      if (
+        json.marketStatus &&
+        !json.marketStatus.usaOpen &&
+        json.marketStatus.deferredCount > 0
+      ) {
+        showToast(
+          `Mercado EE.UU. cerrado (${json.marketStatus.usaSessionLabel}) · ${json.marketStatus.deferredCount} orden(es) aguardando la apertura regular (09:30–16:00 ET).`,
+        );
+      } else {
+        showToast(
+          `Estudio listo (${(json.elapsedMs / 1000).toFixed(1)}s) · ${json.autoOpenedCount} compra(s) en oportunidad real.`,
+        );
+      }
     } catch {
       setError("Error de red buscando oportunidades.");
     } finally {
@@ -706,6 +726,26 @@ export function BacktestStudioClient() {
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
+            {usaMarketStatus && (
+              <span
+                title={`${usaMarketStatus.label} (${usaMarketStatus.nyTimeLabel}) · ${usaMarketStatus.scheduleNote}`}
+                className={`hidden h-9 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-medium md:inline-flex ${
+                  usaMarketStatus.isOpen
+                    ? "border-emerald-500/25 bg-[var(--positive-soft)] text-[var(--positive)]"
+                    : "border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-secondary)]"
+                }`}
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    usaMarketStatus.isOpen
+                      ? "animate-pulse bg-[var(--positive)]"
+                      : "bg-[var(--text-muted)]"
+                  }`}
+                />
+                {usaMarketStatus.shortLabel}
+              </span>
+            )}
+
             <button
               type="button"
               onClick={() => {

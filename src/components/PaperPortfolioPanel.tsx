@@ -1437,6 +1437,10 @@ export function PaperPortfolioPanel({
               <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
                 Cada compra, venta o rotación automática ejecutada en esta cartera con fecha, cantidad y monto exacto.
               </p>
+              <p className="mt-1 inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-muted)]">
+                <ShieldCheck className="h-3.5 w-3.5 text-[var(--positive)]" />
+                Solo horario regular (09:30–16:00 ET) · Precios reales de mercado (sin pre-market ni after-hours)
+              </p>
             </div>
             <button
               type="button"

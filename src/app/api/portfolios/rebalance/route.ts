@@ -17,6 +17,11 @@ export async function POST() {
       autoOpenedSymbols: engineRes.openedSymbols,
       scannedPairs: engineRes.scannedSymbols,
       activeSignalsCount: engineRes.totalOpened + engineRes.totalClosed,
+      marketStatus: {
+        usaOpen: engineRes.usaMarketOpen,
+        usaSessionLabel: engineRes.usaSessionLabel,
+        deferredCount: engineRes.deferredCount,
+      },
     });
   } catch (err) {
     const message =

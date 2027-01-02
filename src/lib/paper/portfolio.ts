@@ -1,5 +1,6 @@
 import { randomUUID } from "crypto";
 import { ensureSqliteWal, prisma } from "@/lib/db";
+import { isRegularMarketOpen } from "@/lib/market/hours";
 import { RadarSignal } from "@/lib/radar/evaluator";
 import type { AnnualBacktestReport } from "@/lib/portfolio/simulator";
 import { MarketType } from "@/lib/types";
@@ -597,16 +598,25 @@ export interface OpenPaperPositionInput {
   enforceCashReserve?: boolean;
   customAllocatedUsd?: number;
   minCashFloorPctOverride?: number;
+  skipMarketHoursCheck?: boolean;
 }
 
 export async function openPaperPosition(
   input: OpenPaperPositionInput,
   accountId = DEFAULT_ACCOUNT_ID,
 ) {
+  if (!input.skipMarketHoursCheck) {
+    const marketStatus = isRegularMarketOpen(input.market);
+    if (!marketStatus.isOpen) {
+      throw new Error(
+        `Mercado cerrado (${marketStatus.label}): las compras de acciones y ETFs se ejecutan solo en horario regular (Lun–Vie 09:30–16:00 ET), sin pre-market ni after-hours.`,
+      );
+    }
+  }
   await ensurePaperAccount(accountId);
   const symbol = input.symbol.trim().toUpperCase();
   const broker = getActiveBroker("PAPER");
-  const defaultVenue = input.market === "CRYPTO" ? "BINANCE_24_7" : "HYPERLIQUID_24_7";
+  const defaultVenue = input.market === "CRYPTO" ? "BINANCE_24_7" : "YAHOO_MARKET";
 
   const created = await prisma.$transaction(
     async (tx) => {
@@ -812,10 +822,19 @@ export async function closePaperPosition(
   positionId: string,
   exitPrice: number,
   closeReason: CloseReason,
+  options?: { skipMarketHoursCheck?: boolean },
 ) {
   const existing = await prisma.paperPosition.findUnique({ where: { id: positionId } });
   if (!existing || existing.status !== "OPEN") {
     throw new Error("La posición no existe o ya fue cerrada.");
+  }
+  if (closeReason !== "YEAR_END" && !options?.skipMarketHoursCheck) {
+    const marketStatus = isRegularMarketOpen(existing.market as MarketType);
+    if (!marketStatus.isOpen) {
+      throw new Error(
+        `Mercado cerrado (${marketStatus.label}): las ventas de acciones y ETFs se ejecutan solo en horario regular (Lun–Vie 09:30–16:00 ET), sin pre-market ni after-hours.`,
+      );
+    }
   }
 
   const broker = getActiveBroker("PAPER");
@@ -894,15 +913,24 @@ export async function partialClosePaperPosition(
   exitPrice: number,
   sellPct: number,
   closeReason: CloseReason = "MANUAL",
+  options?: { skipMarketHoursCheck?: boolean },
 ) {
   const safePct = Math.max(10, Math.min(100, sellPct));
   if (safePct >= 99.5) {
-    return closePaperPosition(positionId, exitPrice, closeReason);
+    return closePaperPosition(positionId, exitPrice, closeReason, options);
   }
 
   const existing = await prisma.paperPosition.findUnique({ where: { id: positionId } });
   if (!existing || existing.status !== "OPEN") {
     throw new Error("La posición no existe o ya fue cerrada.");
+  }
+  if (closeReason !== "YEAR_END" && !options?.skipMarketHoursCheck) {
+    const marketStatus = isRegularMarketOpen(existing.market as MarketType);
+    if (!marketStatus.isOpen) {
+      throw new Error(
+        `Mercado cerrado (${marketStatus.label}): las ventas de acciones y ETFs se ejecutan solo en horario regular (Lun–Vie 09:30–16:00 ET), sin pre-market ni after-hours.`,
+      );
+    }
   }
 
   const fraction = safePct / 100;
@@ -1732,6 +1760,7 @@ export async function autoFollowSignals(
 
   const openedSymbols: string[] = [];
   for (const sig of ranked) {
+    if (!isRegularMarketOpen(sig.market).isOpen) continue;
     try {
       await openPaperPosition(
         {

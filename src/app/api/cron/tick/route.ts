@@ -37,6 +37,9 @@ async function handleTick(req: NextRequest, forceScanQuery?: boolean) {
         autoClosedCount: res.totalClosed,
         openedSymbols: res.openedSymbols,
         elapsedMs: res.elapsedMs,
+        usaMarketOpen: res.usaMarketOpen,
+        usaSessionLabel: res.usaSessionLabel,
+        deferredCount: res.deferredCount,
       };
     }
 
