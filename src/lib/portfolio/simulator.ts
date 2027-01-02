@@ -23,12 +23,33 @@ export interface PortfolioSimulationInput {
   toTime?: number; // Unix seconds — strict causal cutoff (candles > toTime are physically discarded)
   years: number;
   initialCapital: number;
+  /** When > 0, starts with `monthlyContributionUsd` on day 1 and adds that amount each calendar month */
+  monthlyContributionUsd?: number;
   investorStrategy: InvestorStrategyId;
   riskProfile: RiskProfile | string;
   minCashReservePct: number;
   allocationPct: number;
   maxOpenPositions: number;
   feePct?: number;
+}
+
+export interface MonthlyContributionBuy {
+  symbol: string;
+  amountUsd: number;
+  price: number;
+  reason: string;
+}
+
+export interface MonthlyContributionAction {
+  month: string; // YYYY-MM
+  depositedUsd: number;
+  totalContributedUsd: number;
+  bought: MonthlyContributionBuy[];
+  action: "BUY" | "HOLD_CASH";
+  summary: string;
+  endEquityUsd: number;
+  endCashUsd: number;
+  endCashPct: number;
 }
 
 export interface AnnualBacktestReport {
@@ -64,6 +85,13 @@ export interface SimulationEquityPoint {
   buyAndHoldEquity: number;
   cashUsd: number;
   cashPct: number;
+  /** Intraday peak cash % reached right after a sale/trim before instant reinvestment */
+  intradayPeakCashPct?: number;
+  soldProceedsUsd?: number;
+  boughtUsd?: number;
+  cashEventSummary?: string;
+  /** Cumulative contributed capital (only set when monthlyContributionUsd > 0) */
+  contributedUsd?: number;
   drawdownPct: number;
   buyAndHoldDrawdownPct: number;
   openPositions: number;
@@ -143,6 +171,9 @@ export interface PortfolioSimulationResult {
   };
   alphaPct: number;
   drawdownReductionPct: number;
+  monthlyContributionUsd: number;
+  totalContributedUsd: number;
+  monthlyPlanHistory: MonthlyContributionAction[];
   finalCashUsd: number;
   finalOpenPositions: SimulatedOpenPositionSnapshot[];
   equityCurve: SimulationEquityPoint[];
@@ -267,13 +298,20 @@ function downsampleCurve(
   maxPoints = 260,
 ): SimulationEquityPoint[] {
   if (points.length <= maxPoints) return points;
-  const out: SimulationEquityPoint[] = [];
+  const keepIdx = new Set<number>([0, points.length - 1]);
   const step = (points.length - 1) / (maxPoints - 1);
   for (let i = 0; i < maxPoints; i++) {
-    const idx = i === maxPoints - 1 ? points.length - 1 : Math.round(i * step);
-    out.push(points[idx]);
+    keepIdx.add(i === maxPoints - 1 ? points.length - 1 : Math.round(i * step));
   }
-  return out;
+  // Always retain sale/liquidity-spike days so the chart never drops intraday columns
+  for (let i = 0; i < points.length; i++) {
+    if ((points[i].soldProceedsUsd ?? 0) > 0) {
+      keepIdx.add(i);
+    }
+  }
+  return Array.from(keepIdx)
+    .sort((a, b) => a - b)
+    .map((idx) => points[idx]);
 }
 
 /**
@@ -308,6 +346,9 @@ export function simulatePortfolioOpportunities(
     minCashReservePct,
   } = input;
   const feeRate = (input.feePct ?? 0.1) / 100;
+  const monthlyContributionUsd = Math.max(0, Number(input.monthlyContributionUsd) || 0);
+  const isMonthlyMode = monthlyContributionUsd > 0;
+  const startCashCapital = isMonthlyMode ? monthlyContributionUsd : initialCapital;
 
   // STRICT CAUSAL CUTOFF: physically discard any candle after `toTime` BEFORE computing indicators!
   const fromDay = Math.floor(fromTime / 86_400) * 86_400;
@@ -365,7 +406,10 @@ export function simulatePortfolioOpportunities(
       },
       alphaPct: 0,
       drawdownReductionPct: 0,
-      finalCashUsd: initialCapital,
+      monthlyContributionUsd,
+      totalContributedUsd: startCashCapital,
+      monthlyPlanHistory: [],
+      finalCashUsd: startCashCapital,
       finalOpenPositions: [],
       equityCurve: [],
       trades: [],
@@ -373,7 +417,7 @@ export function simulatePortfolioOpportunities(
     };
   }
 
-  const perAssetBhCapital = initialCapital / validInputs.length;
+  const perAssetBhCapital = startCashCapital / validInputs.length;
   const prepared: PreparedAsset[] = validInputs.map((a) => {
     const profile = getAssetProfile(a.symbol, a.market);
     const ctx = precomputeOpportunityContext(a.candles);
@@ -449,12 +493,18 @@ export function simulatePortfolioOpportunities(
   }
   const timeline = Array.from(daySet).sort((a, b) => a - b);
 
-  let cash = initialCapital;
-  let finalCashUsd = initialCapital;
+  let cash = startCashCapital;
+  let totalContributedUsd = startCashCapital;
+  let finalCashUsd = startCashCapital;
   // Scale-invariant minimum ticket sizes: keeps exact $50/$80 floors for $10k+ accounts
-  // while letting small starter accounts ($100–$1,000) execute proportionally without staying 100% cash.
-  const minOrderUsd = Math.max(1, Math.min(80, initialCapital * 0.008));
-  const minBuyHardUsd = Math.max(0.5, Math.min(50, initialCapital * 0.005));
+  // while letting small starter accounts ($100–$1,000) or monthly DCA ($50–$500/mo) execute cleanly.
+  const orderScaleBase = isMonthlyMode ? monthlyContributionUsd : initialCapital;
+  const minOrderUsd = isMonthlyMode
+    ? Math.max(1, Math.min(80, orderScaleBase * 0.25))
+    : Math.max(1, Math.min(80, orderScaleBase * 0.008));
+  const minBuyHardUsd = isMonthlyMode
+    ? Math.max(0.5, Math.min(50, orderScaleBase * 0.15))
+    : Math.max(0.5, Math.min(50, orderScaleBase * 0.005));
   let finalOpenPositions: SimulatedOpenPositionSnapshot[] = [];
   const openMap = new Map<string, OpenSimPosition>();
   const lastKnownClose = new Map<string, number>();
@@ -469,12 +519,37 @@ export function simulatePortfolioOpportunities(
 
   const trades: SimulatedPortfolioTrade[] = [];
   const curve: SimulationEquityPoint[] = [];
-  let peakStrategy = initialCapital;
+  const monthlyPlanHistory: MonthlyContributionAction[] = [];
+  let activeMonthKey = timeline.length > 0 ? dateStr(timeline[0]).slice(0, 7) : "";
+  let activeMonthDeposited = isMonthlyMode ? monthlyContributionUsd : 0;
+  let activeMonthBuys: MonthlyContributionBuy[] = [];
+
+  // Per-day intraday cash trackers (captures sale -> cash spike column -> instant buy)
+  let daySoldProceedsUsd = 0;
+  let dayBoughtUsd = 0;
+  let dayPeakCashUsd = cash;
+  let daySoldSymbols: string[] = [];
+  let dayBoughtSymbols: string[] = [];
+  let isClosingLastDayBookkeeping = false;
+
+  let peakStrategy = startCashCapital;
   let maxStrategyDd = 0;
-  let peakBh = initialCapital;
+  let peakBh = startCashCapital;
   let maxBhDd = 0;
   let cashPctSum = 0;
   let daysAbove50Cash = 0;
+
+  // Track cumulative Buy & Hold shares & invested capital per asset (supports monthly deposits)
+  const bhSharesMap = new Map<string, number>();
+  const bhRawCostMap = new Map<string, number>();
+  const bhRawShareRefMap = new Map<string, number>();
+  for (const p of prepared) {
+    bhSharesMap.set(p.symbol, p.bhShares);
+    const startBar = p.candles[p.firstVisibleIdx];
+    const startRaw = startBar?.rawClose ?? p.bhInitialClose;
+    bhRawCostMap.set(p.symbol, perAssetBhCapital);
+    bhRawShareRefMap.set(p.symbol, startRaw > 0 ? (perAssetBhCapital / (1 + feeRate)) / startRaw : 0);
+  }
 
   const markPositionValue = (pos: OpenSimPosition): number => {
     const px = lastKnownClose.get(pos.symbol) ?? pos.avgEntryPrice;
@@ -505,6 +580,16 @@ export function simulatePortfolioOpportunities(
     const safeRaw = rawPrice > 0 ? rawPrice : price;
 
     cash -= allocUsd;
+    dayBoughtUsd += allocUsd;
+    dayBoughtSymbols.push(asset.symbol);
+    if (isMonthlyMode) {
+      activeMonthBuys.push({
+        symbol: asset.symbol,
+        amountUsd: round2(allocUsd),
+        price: round2(price),
+        reason,
+      });
+    }
     const existing = openMap.get(asset.symbol);
     if (!existing) {
       openMap.set(asset.symbol, {
@@ -573,6 +658,11 @@ export function simulatePortfolioOpportunities(
     totalDividendUsd += divUsd;
 
     cash += netProceeds;
+    if (!isClosingLastDayBookkeeping) {
+      daySoldProceedsUsd += netProceeds;
+      daySoldSymbols.push(pos.symbol);
+      if (cash > dayPeakCashUsd) dayPeakCashUsd = cash;
+    }
 
     const holdingDays = Math.max(1, Math.round((dayTs - pos.entryTime) / 86_400));
     trades.push({
@@ -608,6 +698,15 @@ export function simulatePortfolioOpportunities(
   for (let d = 0; d < timeline.length; d++) {
     const dayTs = timeline[d];
     const isLastDay = d === timeline.length - 1;
+    const dayMonthKey = dateStr(dayTs).slice(0, 7);
+
+    // Reset intraday cash event trackers
+    daySoldProceedsUsd = 0;
+    dayBoughtUsd = 0;
+    dayPeakCashUsd = cash;
+    daySoldSymbols = [];
+    dayBoughtSymbols = [];
+    isClosingLastDayBookkeeping = false;
 
     // Evaluate every asset causally for today
     const evalsToday = new Map<string, ReturnType<typeof evaluateStrategyAtBar>>();
@@ -630,6 +729,52 @@ export function simulatePortfolioOpportunities(
           ),
         );
       }
+    }
+
+    // Monthly DCA deposit on first trading day of each new calendar month
+    if (isMonthlyMode && d > 0 && dayMonthKey !== activeMonthKey) {
+      const prevEq = computeEquity();
+      const prevCashPct = prevEq > 0 ? round2((cash / prevEq) * 100) : 100;
+      const boughtSummary =
+        activeMonthBuys.length > 0
+          ? `Compró ${Array.from(new Set(activeMonthBuys.map((b) => b.symbol))).join(", ")} ($${round2(activeMonthBuys.reduce((s, b) => s + b.amountUsd, 0)).toFixed(0)})`
+          : `Guardó los $${activeMonthDeposited.toFixed(0)} en efectivo esperando mejor precio`;
+      monthlyPlanHistory.push({
+        month: activeMonthKey,
+        depositedUsd: round2(activeMonthDeposited),
+        totalContributedUsd: round2(totalContributedUsd),
+        bought: activeMonthBuys,
+        action: activeMonthBuys.length > 0 ? "BUY" : "HOLD_CASH",
+        summary: boughtSummary,
+        endEquityUsd: round2(prevEq),
+        endCashUsd: round2(cash),
+        endCashPct: prevCashPct,
+      });
+
+      activeMonthKey = dayMonthKey;
+      activeMonthDeposited = monthlyContributionUsd;
+      activeMonthBuys = [];
+
+      cash += monthlyContributionUsd;
+      dayPeakCashUsd = Math.max(dayPeakCashUsd, cash);
+      totalContributedUsd += monthlyContributionUsd;
+
+      // Mirror identical monthly deposit in Buy & Hold benchmark
+      const perAssetAdd = monthlyContributionUsd / prepared.length;
+      const netAdd = perAssetAdd / (1 + feeRate);
+      for (const p of prepared) {
+        const px = lastKnownClose.get(p.symbol) ?? p.bhInitialClose;
+        const rawPx = lastKnownRawClose.get(p.symbol) ?? px;
+        if (px > 0) bhSharesMap.set(p.symbol, (bhSharesMap.get(p.symbol) ?? 0) + netAdd / px);
+        if (rawPx > 0) {
+          bhRawShareRefMap.set(p.symbol, (bhRawShareRefMap.get(p.symbol) ?? 0) + netAdd / rawPx);
+          bhRawCostMap.set(p.symbol, (bhRawCostMap.get(p.symbol) ?? 0) + perAssetAdd);
+        }
+      }
+
+      // Bump peaks proportionally on deposit so deposit cash isn't miscounted as drawdown
+      peakStrategy += monthlyContributionUsd;
+      peakBh += monthlyContributionUsd;
     }
 
     const soldToday = new Set<string>();
@@ -982,9 +1127,11 @@ export function simulatePortfolioOpportunities(
 
       for (const p of prepared) {
         const mark = lastKnownClose.get(p.symbol) ?? p.bhInitialClose;
-        bhEquity += p.bhShares * mark * (1 - feeRate);
+        const sh = bhSharesMap.get(p.symbol) ?? p.bhShares;
+        bhEquity += sh * mark * (1 - feeRate);
       }
 
+      isClosingLastDayBookkeeping = true;
       const eodReason: SimulatedPortfolioTrade["exitReason"] =
         toTime !== undefined ? "YEAR_END" : "END_OF_DATA";
       for (const pos of Array.from(openMap.values())) {
@@ -996,7 +1143,8 @@ export function simulatePortfolioOpportunities(
       strategyEquity = computeEquity();
       for (const p of prepared) {
         const mark = lastKnownClose.get(p.symbol) ?? p.bhInitialClose;
-        bhEquity += p.bhShares * mark;
+        const sh = bhSharesMap.get(p.symbol) ?? p.bhShares;
+        bhEquity += sh * mark;
       }
     }
 
@@ -1010,8 +1158,22 @@ export function simulatePortfolioOpportunities(
     if (bhDdPct > maxBhDd) maxBhDd = bhDdPct;
 
     const cashPct = strategyEquity > 0 ? (cashForPoint / strategyEquity) * 100 : 100;
+    const peakCashVal = Math.max(cashForPoint, dayPeakCashUsd);
+    const intradayPeakCashPct =
+      strategyEquity > 0 ? round2(Math.min(100, (peakCashVal / strategyEquity) * 100)) : 100;
     cashPctSum += cashPct;
     if (cashPct >= 50) daysAbove50Cash++;
+
+    let cashEventSummary: string | undefined;
+    if (daySoldProceedsUsd > 0) {
+      const sList = Array.from(new Set(daySoldSymbols)).join(", ");
+      const bList = Array.from(new Set(dayBoughtSymbols)).join(", ");
+      if (dayBoughtUsd > 0) {
+        cashEventSummary = `Vendió ${sList} (liberó hasta ${intradayPeakCashPct.toFixed(0)}% efectivo) → compró ${bList}`;
+      } else {
+        cashEventSummary = `Vendió ${sList} → pasó a ${cashPct.toFixed(0)}% en efectivo`;
+      }
+    }
 
     curve.push({
       time: dayTs,
@@ -1020,19 +1182,47 @@ export function simulatePortfolioOpportunities(
       buyAndHoldEquity: round2(bhEquity),
       cashUsd: round2(cashForPoint),
       cashPct: round2(cashPct),
+      intradayPeakCashPct,
+      soldProceedsUsd: daySoldProceedsUsd > 0 ? round2(daySoldProceedsUsd) : undefined,
+      boughtUsd: dayBoughtUsd > 0 ? round2(dayBoughtUsd) : undefined,
+      cashEventSummary,
+      contributedUsd: isMonthlyMode ? round2(totalContributedUsd) : undefined,
       drawdownPct: round2(ddPct),
       buyAndHoldDrawdownPct: round2(bhDdPct),
       openPositions: openCountForPoint,
     });
   }
 
+  // Finalize final month entry in monthly DCA mode
+  if (isMonthlyMode && timeline.length > 0) {
+    const lastPt = curve[curve.length - 1];
+    const boughtSummary =
+      activeMonthBuys.length > 0
+        ? `Compró ${Array.from(new Set(activeMonthBuys.map((b) => b.symbol))).join(", ")} ($${round2(activeMonthBuys.reduce((s, b) => s + b.amountUsd, 0)).toFixed(0)})`
+        : `Guardó los $${activeMonthDeposited.toFixed(0)} en efectivo esperando mejor precio`;
+    monthlyPlanHistory.push({
+      month: activeMonthKey,
+      depositedUsd: round2(activeMonthDeposited),
+      totalContributedUsd: round2(totalContributedUsd),
+      bought: activeMonthBuys,
+      action: activeMonthBuys.length > 0 ? "BUY" : "HOLD_CASH",
+      summary: boughtSummary,
+      endEquityUsd: lastPt?.strategyEquity ?? round2(cash),
+      endCashUsd: lastPt?.cashUsd ?? round2(cash),
+      endCashPct: lastPt?.cashPct ?? 100,
+    });
+  }
+
   const finalPoint = curve[curve.length - 1];
-  const finalStrategy = finalPoint?.strategyEquity ?? initialCapital;
-  const finalBh = finalPoint?.buyAndHoldEquity ?? initialCapital;
-  const netReturnUsd = round2(finalStrategy - initialCapital);
-  const netReturnPct = round2(((finalStrategy - initialCapital) / initialCapital) * 100);
-  const bhReturnUsd = round2(finalBh - initialCapital);
-  const bhReturnPct = round2(((finalBh - initialCapital) / initialCapital) * 100);
+  const baseCapitalRef = isMonthlyMode ? totalContributedUsd : initialCapital;
+  const finalStrategy = finalPoint?.strategyEquity ?? baseCapitalRef;
+  const finalBh = finalPoint?.buyAndHoldEquity ?? baseCapitalRef;
+  const netReturnUsd = round2(finalStrategy - baseCapitalRef);
+  const netReturnPct =
+    baseCapitalRef > 0 ? round2(((finalStrategy - baseCapitalRef) / baseCapitalRef) * 100) : 0;
+  const bhReturnUsd = round2(finalBh - baseCapitalRef);
+  const bhReturnPct =
+    baseCapitalRef > 0 ? round2(((finalBh - baseCapitalRef) / baseCapitalRef) * 100) : 0;
 
   const spanYears =
     timeline.length >= 2
@@ -1040,12 +1230,12 @@ export function simulatePortfolioOpportunities(
       : years;
 
   const strategyCagr =
-    finalStrategy > 0
-      ? round2((Math.pow(finalStrategy / initialCapital, 1 / spanYears) - 1) * 100)
+    finalStrategy > 0 && baseCapitalRef > 0
+      ? round2((Math.pow(finalStrategy / baseCapitalRef, 1 / spanYears) - 1) * 100)
       : -100;
   const bhCagr =
-    finalBh > 0
-      ? round2((Math.pow(finalBh / initialCapital, 1 / spanYears) - 1) * 100)
+    finalBh > 0 && baseCapitalRef > 0
+      ? round2((Math.pow(finalBh / baseCapitalRef, 1 / spanYears) - 1) * 100)
       : -100;
 
   let wins = 0;
@@ -1105,24 +1295,32 @@ export function simulatePortfolioOpportunities(
 
   const dividendReturnUsd = round2(totalDividendUsd);
   const dividendReturnPct =
-    initialCapital > 0 ? round2((totalDividendUsd / initialCapital) * 100) : 0;
+    baseCapitalRef > 0 ? round2((totalDividendUsd / baseCapitalRef) * 100) : 0;
   const priceReturnUsd = round2(netReturnUsd - dividendReturnUsd);
   const priceReturnPct = round2(netReturnPct - dividendReturnPct);
 
   let bhDivSumUsd = 0;
   for (const p of prepared) {
-    const startBar = p.candles[p.firstVisibleIdx];
-    const startRaw = startBar?.rawClose ?? p.bhInitialClose;
     const endAdj = lastKnownClose.get(p.symbol) ?? p.bhInitialClose;
     const endRaw = lastKnownRawClose.get(p.symbol) ?? endAdj;
-    const totM = p.bhInitialClose > 0 ? endAdj / p.bhInitialClose : 1;
-    const pxM = startRaw > 0 ? endRaw / startRaw : totM;
-    const dPct = totM > 0 && pxM > 0 ? Math.max(0, totM / pxM - 1) : 0;
-    bhDivSumUsd += perAssetBhCapital * dPct;
+    if (isMonthlyMode) {
+      const shAdj = bhSharesMap.get(p.symbol) ?? 0;
+      const shRaw = bhRawShareRefMap.get(p.symbol) ?? 0;
+      const endAdjVal = shAdj * endAdj;
+      const endRawVal = shRaw * endRaw;
+      bhDivSumUsd += Math.max(0, endAdjVal - endRawVal);
+    } else {
+      const startBar = p.candles[p.firstVisibleIdx];
+      const startRaw = startBar?.rawClose ?? p.bhInitialClose;
+      const totM = p.bhInitialClose > 0 ? endAdj / p.bhInitialClose : 1;
+      const pxM = startRaw > 0 ? endRaw / startRaw : totM;
+      const dPct = totM > 0 && pxM > 0 ? Math.max(0, totM / pxM - 1) : 0;
+      bhDivSumUsd += perAssetBhCapital * dPct;
+    }
   }
   const bhDividendReturnUsd = round2(bhDivSumUsd);
   const bhDividendReturnPct =
-    initialCapital > 0 ? round2((bhDivSumUsd / initialCapital) * 100) : 0;
+    baseCapitalRef > 0 ? round2((bhDivSumUsd / baseCapitalRef) * 100) : 0;
   const bhPriceReturnUsd = round2(bhReturnUsd - bhDividendReturnUsd);
   const bhPriceReturnPct = round2(bhReturnPct - bhDividendReturnPct);
 
@@ -1164,6 +1362,9 @@ export function simulatePortfolioOpportunities(
     },
     alphaPct: round2(netReturnPct - bhReturnPct),
     drawdownReductionPct: round2(maxBhDd - maxStrategyDd),
+    monthlyContributionUsd: round2(monthlyContributionUsd),
+    totalContributedUsd: round2(baseCapitalRef),
+    monthlyPlanHistory,
     finalCashUsd,
     finalOpenPositions,
     equityCurve: downsampleCurve(curve, 260),
@@ -1174,13 +1375,14 @@ export function simulatePortfolioOpportunities(
 
 /**
  * Runs genuine year-by-year isolated Low-Turnover Institutional Buy & Hold simulations starting fresh
- * at `initialCapital` on January 1 of each calendar year, physically discarding every candle
- * after Dec 31 so zero future information can ever leak into decisions.
+ * at `initialCapital` (or `monthlyContributionUsd` per month) on January 1 of each calendar year,
+ * physically discarding every candle after Dec 31 so zero future information can ever leak into decisions.
  */
 export function simulateCalendarYears(params: {
   assets: SimulationAssetInput[];
   years: number[];
   initialCapital: number;
+  monthlyContributionUsd?: number;
   investorStrategy: InvestorStrategyId;
   riskProfile: RiskProfile | string;
   minCashReservePct: number;
@@ -1199,6 +1401,7 @@ export function simulateCalendarYears(params: {
       toTime,
       years: 1,
       initialCapital: params.initialCapital,
+      monthlyContributionUsd: params.monthlyContributionUsd,
       investorStrategy: params.investorStrategy,
       riskProfile: params.riskProfile,
       minCashReservePct: params.minCashReservePct,
@@ -1208,7 +1411,10 @@ export function simulateCalendarYears(params: {
     });
     return {
       year,
-      initialCapital: params.initialCapital,
+      initialCapital:
+        params.monthlyContributionUsd && params.monthlyContributionUsd > 0
+          ? simulation.totalContributedUsd
+          : params.initialCapital,
       isYearToDate: year >= currentUtcYear,
       simulation,
     };

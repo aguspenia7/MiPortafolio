@@ -52,6 +52,7 @@ import {
 } from "./PortfolioOpportunitiesView";
 import { PortfolioSimulationView } from "./PortfolioSimulationView";
 import { PortfolioYearlyReplayView } from "./PortfolioYearlyReplayView";
+import { MonthlyPlanAdvisorCard } from "./MonthlyPlanAdvisorCard";
 import {
   PortfolioOperationsList,
   TradeAnnotatedEquityChart,
@@ -161,6 +162,8 @@ export function PaperPortfolioPanel({
   const [confirmReset, setConfirmReset] = useState(false);
 
   const [simYears, setSimYears] = useState<1 | 2 | 3>(2);
+  const [fundingMode, setFundingMode] = useState<"LUMP_SUM" | "MONTHLY">("LUMP_SUM");
+  const [monthlyUsd, setMonthlyUsd] = useState<number>(100);
   const [studyLoading, setStudyLoading] = useState(false);
   const [studyError, setStudyError] = useState<string | null>(null);
   const [studyWarnings, setStudyWarnings] = useState<string[]>([]);
@@ -193,46 +196,55 @@ export function PaperPortfolioPanel({
   const strategyKey = portfolio?.account.investorStrategy ?? "";
   const reserveKey = portfolio?.account.minCashReservePct ?? 25;
 
-  const fetchStudy = useCallback(async (targetId: string, yearsVal: 1 | 2 | 3) => {
-    if (!targetId) return;
-    setStudyLoading(true);
-    setStudyError(null);
-    try {
-      const res = await fetch(
-        `/api/portfolios/${encodeURIComponent(targetId)}/analyze?years=${yearsVal}`,
-      );
-      const json = await res.json();
-      if (!res.ok) {
-        setStudyError(json.error || "No se pudo analizar la cartera.");
-        return;
+  const fetchStudy = useCallback(
+    async (targetId: string, yearsVal: 1 | 2 | 3, monthlyVal = 0) => {
+      if (!targetId) return;
+      setStudyLoading(true);
+      setStudyError(null);
+      try {
+        const qs = new URLSearchParams({ years: String(yearsVal) });
+        if (monthlyVal > 0) qs.set("monthlyUsd", String(Math.round(monthlyVal)));
+        const res = await fetch(
+          `/api/portfolios/${encodeURIComponent(targetId)}/analyze?${qs.toString()}`,
+        );
+        const json = await res.json();
+        if (!res.ok) {
+          setStudyError(json.error || "No se pudo analizar la cartera.");
+          return;
+        }
+        const nextOpps = (json.opportunities ?? []) as AssetOpportunityAnalysis[];
+        const nextAnnual = (json.annualBacktests ?? []) as AnnualBacktestReport[];
+        setOpportunities(nextOpps);
+        setSimulation((json.simulation ?? null) as PortfolioSimulationResult | null);
+        setAnnualReports(nextAnnual);
+        setSelectedReplayYear((prev) =>
+          prev && nextAnnual.some((r) => r.year === prev)
+            ? prev
+            : (nextAnnual[0]?.year ?? null),
+        );
+        setStudyWarnings((json.warnings ?? []) as string[]);
+        setSelectedSymbol((prev) =>
+          prev && nextOpps.some((o) => o.symbol === prev)
+            ? prev
+            : (nextOpps[0]?.symbol ?? null),
+        );
+      } catch {
+        setStudyError("Error de red analizando oportunidades y simulación.");
+      } finally {
+        setStudyLoading(false);
       }
-      const nextOpps = (json.opportunities ?? []) as AssetOpportunityAnalysis[];
-      const nextAnnual = (json.annualBacktests ?? []) as AnnualBacktestReport[];
-      setOpportunities(nextOpps);
-      setSimulation((json.simulation ?? null) as PortfolioSimulationResult | null);
-      setAnnualReports(nextAnnual);
-      setSelectedReplayYear((prev) =>
-        prev && nextAnnual.some((r) => r.year === prev)
-          ? prev
-          : (nextAnnual[0]?.year ?? null),
-      );
-      setStudyWarnings((json.warnings ?? []) as string[]);
-      setSelectedSymbol((prev) =>
-        prev && nextOpps.some((o) => o.symbol === prev)
-          ? prev
-          : (nextOpps[0]?.symbol ?? null),
-      );
-    } catch {
-      setStudyError("Error de red analizando oportunidades y simulación.");
-    } finally {
-      setStudyLoading(false);
-    }
-  }, []);
+    },
+    [],
+  );
 
   useEffect(() => {
     if (!accountId) return;
-    void fetchStudy(accountId, simYears);
-  }, [accountId, simYears, symbolsKey, strategyKey, reserveKey, fetchStudy]);
+    const activeMonthly = fundingMode === "MONTHLY" ? Math.max(20, monthlyUsd || 100) : 0;
+    const timer = setTimeout(() => {
+      void fetchStudy(accountId, simYears, activeMonthly);
+    }, fundingMode === "MONTHLY" ? 280 : 0);
+    return () => clearTimeout(timer);
+  }, [accountId, simYears, fundingMode, monthlyUsd, symbolsKey, strategyKey, reserveKey, fetchStudy]);
 
   if (!portfolio) {
     return (
@@ -344,10 +356,14 @@ export function PaperPortfolioPanel({
               Carteras
             </button>
           )}
-          <span className="text-[var(--border-strong)]">/</span>
-          <span className="text-xs font-medium text-[var(--text-muted)]">
-            {riskMeta.label} · {stratMeta.shortLabel}
-          </span>
+          {!isSimple && (
+            <>
+              <span className="text-[var(--border-strong)]">/</span>
+              <span className="text-xs font-medium text-[var(--text-muted)]">
+                {riskMeta.label} · {stratMeta.shortLabel}
+              </span>
+            </>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -380,7 +396,11 @@ export function PaperPortfolioPanel({
             type="button"
             onClick={() => {
               void onSyncNow();
-              void fetchStudy(account.id, simYears);
+              void fetchStudy(
+                account.id,
+                simYears,
+                fundingMode === "MONTHLY" ? Math.max(20, monthlyUsd || 100) : 0,
+              );
             }}
             disabled={syncing || studyLoading}
             className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-xs font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)] disabled:opacity-50"
@@ -522,12 +542,14 @@ export function PaperPortfolioPanel({
       {/* Clean Sub-navigation Underline Tabs */}
       <div className="flex items-center gap-6 overflow-x-auto border-b border-[var(--border-subtle)] pb-px">
         <SubTab active={subTab === "PLAN"} onClick={() => setSubTab("PLAN")}>
-          {isSimple ? "Resumen & Compras" : "Plan de Compra & Simulación"}
+          {isSimple ? "Resumen" : "Plan de Compra & Simulación"}
         </SubTab>
         <SubTab active={subTab === "ANNUAL"} onClick={() => setSubTab("ANNUAL")}>
-          {annualReports.length > 0
-            ? `Historial ${annualReports.map((r) => r.year).join(" · ")}`
-            : "Historial Anual"}
+          {isSimple
+            ? "Año por año"
+            : annualReports.length > 0
+              ? `Historial ${annualReports.map((r) => r.year).join(" · ")}`
+              : "Historial Anual"}
         </SubTab>
         {!isSimple && (
           <SubTab active={subTab === "SIMULATION"} onClick={() => setSubTab("SIMULATION")}>
@@ -536,7 +558,7 @@ export function PaperPortfolioPanel({
         )}
         <SubTab active={subTab === "LIVE"} onClick={() => setSubTab("LIVE")}>
           {isSimple
-            ? `Mis Inversiones (${openPositions.length})`
+            ? "Mis Inversiones"
             : `Posiciones & Historial (${openPositions.length})`}
         </SubTab>
       </div>
@@ -578,7 +600,7 @@ export function PaperPortfolioPanel({
                   {summary.totalReturnPct.toFixed(2)}% USD en {account.cycleYear}
                   {account.cycleYear < 2027 ? " (desde 01/01)" : " (en vivo)"}
                 </span>
-                {simulation && (
+                {!isSimple && simulation && (
                   <span className="font-mono text-xs text-[var(--text-muted)] tabular-nums">
                     · Sim. {simYears}A: {simulation.strategy.netReturnPct >= 0 ? "+" : ""}
                     {simulation.strategy.netReturnPct.toFixed(1)}%
@@ -596,11 +618,12 @@ export function PaperPortfolioPanel({
                 </div>
                 <p className="mt-2 text-xs text-[var(--text-secondary)]">
                   <strong className="font-mono font-medium text-[var(--text-primary)]">
-                    {cashPct.toFixed(0)}% en efectivo (
+                    {cashPct.toFixed(0)}% disponible (
                     {isArs ? formatArs(summary.cashUsd * ccl) : fmtUsd(summary.cashUsd)})
                   </strong>{" "}
-                  esperando oportunidades · {investedPct.toFixed(0)}% invertido · Piso mínimo{" "}
-                  {account.minCashReservePct}%
+                  {isSimple
+                    ? "esperando buenos precios."
+                    : `esperando oportunidades · ${investedPct.toFixed(0)}% invertido · Piso mínimo ${account.minCashReservePct}%`}
                 </p>
               </div>
             </div>
@@ -610,16 +633,47 @@ export function PaperPortfolioPanel({
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-                    Rendimiento acumulado
+                    {fundingMode === "MONTHLY"
+                      ? `Aportando US$ ${monthlyUsd}/mes`
+                      : "Rendimiento acumulado"}
                   </h2>
                   <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-                    {simulation
-                      ? `Siguiendo nuestras oportunidades vs invertir todo el día 1 (Buy & Hold)`
-                      : `Calculando simulación histórica de ${simYears} años...`}
+                    {fundingMode === "MONTHLY"
+                      ? `Qué habría pasado sumando US$ ${monthlyUsd} cada mes siguiendo las oportunidades de la app`
+                      : isSimple
+                        ? "Cuánto hubieras ganado siguiendo las compras de esta cartera."
+                        : `Siguiendo nuestras oportunidades vs invertir todo el día 1 (Buy & Hold)`}
                   </p>
                 </div>
 
-                <div className="flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-0.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  {/* Lump Sum vs Monthly DCA toggle */}
+                  <div className="flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-0.5 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setFundingMode("LUMP_SUM")}
+                      className={`rounded-md px-2.5 py-1 font-semibold transition ${
+                        fundingMode === "LUMP_SUM"
+                          ? "bg-[var(--bg-card)] text-[var(--text-primary)] shadow-sm"
+                          : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      }`}
+                    >
+                      Capital único
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFundingMode("MONTHLY")}
+                      className={`rounded-md px-2.5 py-1 font-semibold transition ${
+                        fundingMode === "MONTHLY"
+                          ? "bg-[var(--bg-card)] text-[var(--text-primary)] shadow-sm"
+                          : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      }`}
+                    >
+                      Por mes
+                    </button>
+                  </div>
+
+                  <div className="flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-0.5">
                   {([1, 2, 3] as const).map((y) => (
                     <button
                       key={y}
@@ -636,7 +690,46 @@ export function PaperPortfolioPanel({
                     </button>
                   ))}
                 </div>
+                </div>
               </div>
+
+              {/* Monthly DCA amount controls */}
+              {fundingMode === "MONTHLY" && (
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3 py-2 text-xs">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                      Aporte mensual (USD):
+                    </span>
+                    {[50, 100, 200, 500].map((amt) => (
+                      <button
+                        key={amt}
+                        type="button"
+                        onClick={() => setMonthlyUsd(amt)}
+                        className={`rounded-md border px-2 py-0.5 font-mono text-[11px] font-semibold transition ${
+                          monthlyUsd === amt
+                            ? "border-[var(--text-primary)] bg-[var(--bg-card)] text-[var(--text-primary)]"
+                            : "border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                        }`}
+                      >
+                        ${amt}
+                      </button>
+                    ))}
+                    <input
+                      type="number"
+                      min={20}
+                      max={100000}
+                      value={monthlyUsd}
+                      onChange={(e) => setMonthlyUsd(Math.max(20, Number(e.target.value) || 0))}
+                      className="h-7 w-20 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 font-mono text-[11px] text-[var(--text-primary)] outline-none"
+                    />
+                  </div>
+                  {isArs && ccl > 0 && (
+                    <span className="font-mono text-[10.5px] text-[var(--text-muted)]">
+                      ≈ {formatArs(monthlyUsd * ccl)}/mes al CCL
+                    </span>
+                  )}
+                </div>
+              )}
 
               <div className="mt-4 w-full">
                 {studyLoading && !simulation ? (
@@ -666,19 +759,46 @@ export function PaperPortfolioPanel({
               {simulation && (
                 <div
                   className={`mt-4 grid gap-3 border-t border-[var(--border-subtle)] pt-4 ${
-                    isSimple ? "grid-cols-2" : "grid-cols-2 sm:grid-cols-4"
+                    isSimple
+                      ? fundingMode === "MONTHLY"
+                        ? "grid-cols-2 sm:grid-cols-3"
+                        : "grid-cols-2"
+                      : "grid-cols-2 sm:grid-cols-4"
                   }`}
                 >
+                  {fundingMode === "MONTHLY" && (
+                    <MiniMetric
+                      label="Total aportado"
+                      value={fmtUsd(simulation.totalContributedUsd)}
+                      sub={`${simulation.monthlyPlanHistory.length} meses`}
+                    />
+                  )}
                   <MiniMetric
-                    label={isSimple ? "Si la seguías" : "Estrategia"}
-                    value={`${simulation.strategy.netReturnPct >= 0 ? "+" : ""}${simulation.strategy.netReturnPct.toFixed(1)}%`}
+                    label={
+                      fundingMode === "MONTHLY"
+                        ? "Tendrías hoy"
+                        : isSimple
+                          ? "Si la seguías"
+                          : "Estrategia"
+                    }
+                    value={
+                      fundingMode === "MONTHLY"
+                        ? `${fmtUsd(simulation.strategy.finalEquity)} (${simulation.strategy.netReturnPct >= 0 ? "+" : ""}${simulation.strategy.netReturnPct.toFixed(1)}%)`
+                        : `${simulation.strategy.netReturnPct >= 0 ? "+" : ""}${simulation.strategy.netReturnPct.toFixed(1)}%`
+                    }
                     positive={simulation.strategy.netReturnPct >= 0}
                   />
                   <MiniMetric
-                    label={isSimple ? "Si comprabas todo día 1" : "Buy & Hold"}
+                    label={
+                      fundingMode === "MONTHLY"
+                        ? "Si comprabas ciego"
+                        : isSimple
+                          ? "Si comprabas todo día 1"
+                          : "Buy & Hold"
+                    }
                     value={`${simulation.buyAndHold.netReturnPct >= 0 ? "+" : ""}${simulation.buyAndHold.netReturnPct.toFixed(1)}%`}
                   />
-                  {!isSimple && (
+                  {!isSimple && fundingMode === "LUMP_SUM" && (
                     <>
                       <MiniMetric
                         label="Caída máxima"
@@ -692,7 +812,25 @@ export function PaperPortfolioPanel({
                       />
                     </>
                   )}
+                  {!isSimple && fundingMode === "MONTHLY" && (
+                    <MiniMetric
+                      label="Caja promedio"
+                      value={`${simulation.strategy.avgCashPct.toFixed(0)}% USD`}
+                      sub={`${simulation.strategy.totalTrades} compras/ventas`}
+                    />
+                  )}
                 </div>
+              )}
+
+              {fundingMode === "MONTHLY" && (
+                <MonthlyPlanAdvisorCard
+                  monthlyUsd={Math.max(20, monthlyUsd || 100)}
+                  opportunities={opportunities}
+                  simulation={simulation}
+                  currencyMode={currencyMode}
+                  argMacro={argMacro}
+                  experienceLevel={experienceLevel}
+                />
               )}
 
               {simulation && simulation.trades.length > 0 && (

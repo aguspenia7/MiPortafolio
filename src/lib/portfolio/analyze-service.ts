@@ -29,6 +29,7 @@ export interface PortfolioStudyAndSimulationParams {
   investorStrategy: InvestorStrategyId;
   riskProfile: RiskProfile | string;
   initialCapital: number;
+  monthlyContributionUsd?: number;
   minCashReservePct: number;
   allocationPct: number;
   maxOpenPositions: number;
@@ -182,6 +183,7 @@ export async function runPortfolioStudyAndSimulation(
     fromTime: rollingVisibleFromTime,
     years,
     initialCapital: params.initialCapital,
+    monthlyContributionUsd: params.monthlyContributionUsd,
     investorStrategy: params.investorStrategy,
     riskProfile: params.riskProfile,
     minCashReservePct: params.minCashReservePct,
@@ -204,6 +206,7 @@ export async function runPortfolioStudyAndSimulation(
     assets: simAssets,
     years: targetYears,
     initialCapital: params.initialCapital,
+    monthlyContributionUsd: params.monthlyContributionUsd,
     investorStrategy: params.investorStrategy,
     riskProfile: params.riskProfile,
     minCashReservePct: params.minCashReservePct,

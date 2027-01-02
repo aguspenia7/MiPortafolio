@@ -122,6 +122,7 @@ type HubTab =
   | "ALL"
   | "CEDEARS"
   | "ARGENTINA"
+  | "PHARMA"
   | "CONSERVATIVE"
   | "QUALITY"
   | "GROWTH"
@@ -234,6 +235,9 @@ export function PortfoliosHubPanel({
   const argentinaList = basePortfolios.filter(
     (p) => p.category === "ARGENTINA" && matchesSearch(p),
   );
+  const pharmaList = basePortfolios.filter(
+    (p) => p.category === "PHARMA" && matchesSearch(p),
+  );
   const conservativeList = basePortfolios.filter(
     (p) => (p.riskProfile === "CONSERVADOR" || p.category === "BONDS") && matchesSearch(p),
   );
@@ -250,8 +254,16 @@ export function PortfoliosHubPanel({
     (p) =>
       (p.category === "TECH" ||
         p.category === "AI" ||
+        p.category === "PHARMA" ||
         p.category === "CRYPTO" ||
         p.riskProfile === "AGRESIVO") &&
+      matchesSearch(p),
+  );
+  const argAllList = basePortfolios.filter(
+    (p) =>
+      (p.category === "CEDEARS" ||
+        p.category === "ARGENTINA" ||
+        isPortfolioCedearFriendly(p.symbols)) &&
       matchesSearch(p),
   );
   const customs = basePortfolios.filter((p) => !p.isPreset && matchesSearch(p));
@@ -259,18 +271,22 @@ export function PortfoliosHubPanel({
 
   const rawVisibleList: PortfolioLeaderboardCard[] =
     tab === "CEDEARS"
-      ? cedearsList
+      ? isSimple
+        ? argAllList
+        : cedearsList
       : tab === "ARGENTINA"
         ? argentinaList
-        : tab === "CONSERVATIVE"
-          ? conservativeList
-          : tab === "QUALITY"
-            ? qualityList
-            : tab === "GROWTH"
-              ? growthList
-              : tab === "CUSTOM"
-                ? customs
-                : allFiltered;
+        : tab === "PHARMA"
+          ? pharmaList
+          : tab === "CONSERVATIVE"
+            ? conservativeList
+            : tab === "QUALITY"
+              ? qualityList
+              : tab === "GROWTH"
+                ? growthList
+                : tab === "CUSTOM"
+                  ? customs
+                  : allFiltered;
 
   const trackById = new Map<string, HistoricalTrackRecord | null>();
   for (const p of rawVisibleList) {
@@ -528,33 +544,60 @@ export function PortfoliosHubPanel({
       {/* Clean Underline Filter Bar */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-5 overflow-x-auto border-b border-[var(--border-subtle)] pb-px">
-          <TabLink active={tab === "ALL"} onClick={() => setTab("ALL")}>
-            Todas ({allFiltered.length})
-          </TabLink>
-          <TabLink active={tab === "CEDEARS"} onClick={() => setTab("CEDEARS")}>
-            CEDEARs ({cedearsList.length})
-          </TabLink>
-          <TabLink active={tab === "ARGENTINA"} onClick={() => setTab("ARGENTINA")}>
-            Acciones Arg ({argentinaList.length})
-          </TabLink>
-          <TabLink active={tab === "CONSERVATIVE"} onClick={() => setTab("CONSERVATIVE")}>
-            Conservadoras
-          </TabLink>
-          <TabLink active={tab === "QUALITY"} onClick={() => setTab("QUALITY")}>
-            Calidad &amp; Refugio
-          </TabLink>
-          <TabLink active={tab === "GROWTH"} onClick={() => setTab("GROWTH")}>
-            Crecimiento &amp; Tech
-          </TabLink>
-          {!isLive2027 && (
-            <TabLink active={tab === "CUSTOM"} onClick={() => setTab("CUSTOM")}>
-              Mis Carteras ({customs.length})
-            </TabLink>
-          )}
-          {!isSimple && !isLive2027 && (
-            <TabLink active={tab === "HISTORY"} onClick={() => setTab("HISTORY")}>
-              Historial Anual
-            </TabLink>
+          {isSimple ? (
+            <>
+              <TabLink active={tab === "ALL"} onClick={() => setTab("ALL")}>
+                Todas ({allFiltered.length})
+              </TabLink>
+              <TabLink active={tab === "CEDEARS"} onClick={() => setTab("CEDEARS")}>
+                Para Argentina
+              </TabLink>
+              <TabLink active={tab === "CONSERVATIVE"} onClick={() => setTab("CONSERVATIVE")}>
+                Tranquilas
+              </TabLink>
+              <TabLink active={tab === "GROWTH"} onClick={() => setTab("GROWTH")}>
+                Crecimiento
+              </TabLink>
+              {!isLive2027 && customs.length > 0 && (
+                <TabLink active={tab === "CUSTOM"} onClick={() => setTab("CUSTOM")}>
+                  Mis Carteras ({customs.length})
+                </TabLink>
+              )}
+            </>
+          ) : (
+            <>
+              <TabLink active={tab === "ALL"} onClick={() => setTab("ALL")}>
+                Todas ({allFiltered.length})
+              </TabLink>
+              <TabLink active={tab === "CEDEARS"} onClick={() => setTab("CEDEARS")}>
+                CEDEARs ({cedearsList.length})
+              </TabLink>
+              <TabLink active={tab === "ARGENTINA"} onClick={() => setTab("ARGENTINA")}>
+                Acciones Arg ({argentinaList.length})
+              </TabLink>
+              <TabLink active={tab === "PHARMA"} onClick={() => setTab("PHARMA")}>
+                Salud &amp; Farma ({pharmaList.length})
+              </TabLink>
+              <TabLink active={tab === "CONSERVATIVE"} onClick={() => setTab("CONSERVATIVE")}>
+                Conservadoras
+              </TabLink>
+              <TabLink active={tab === "QUALITY"} onClick={() => setTab("QUALITY")}>
+                Calidad &amp; Refugio
+              </TabLink>
+              <TabLink active={tab === "GROWTH"} onClick={() => setTab("GROWTH")}>
+                Crecimiento &amp; Tech
+              </TabLink>
+              {!isLive2027 && (
+                <TabLink active={tab === "CUSTOM"} onClick={() => setTab("CUSTOM")}>
+                  Mis Carteras ({customs.length})
+                </TabLink>
+              )}
+              {!isLive2027 && (
+                <TabLink active={tab === "HISTORY"} onClick={() => setTab("HISTORY")}>
+                  Historial Anual
+                </TabLink>
+              )}
+            </>
           )}
         </div>
 
@@ -786,35 +829,35 @@ export function PortfoliosHubPanel({
                             />
                           </div>
 
-                          {/* Historical average & cash discipline bar */}
-                          <div className="mt-5">
-                            <div className="mb-1.5 flex items-center justify-between text-[11px] tabular-nums">
-                              <span className="text-[var(--text-secondary)]">
-                                Promedio anual:{" "}
-                                <strong
-                                  className={
-                                    track.avgAnnualUsdPct >= 0
-                                      ? "font-semibold text-[var(--positive)]"
-                                      : "font-semibold text-[var(--negative)]"
-                                  }
-                                >
-                                  {track.avgAnnualUsdPct >= 0 ? "+" : ""}
-                                  {track.avgAnnualUsdPct.toFixed(1)}% USD
-                                </strong>
-                              </span>
-                              {!isSimple && (
+                          {/* Historical average & cash discipline bar — hidden in ultra-clean Simple mode */}
+                          {!isSimple && (
+                            <div className="mt-5">
+                              <div className="mb-1.5 flex items-center justify-between text-[11px] tabular-nums">
+                                <span className="text-[var(--text-secondary)]">
+                                  Promedio anual:{" "}
+                                  <strong
+                                    className={
+                                      track.avgAnnualUsdPct >= 0
+                                        ? "font-semibold text-[var(--positive)]"
+                                        : "font-semibold text-[var(--negative)]"
+                                    }
+                                  >
+                                    {track.avgAnnualUsdPct >= 0 ? "+" : ""}
+                                    {track.avgAnnualUsdPct.toFixed(1)}% USD
+                                  </strong>
+                                </span>
                                 <span className="text-[var(--text-muted)]">
                                   Reserva mín. {p.minCashReservePct}% efectivo
                                 </span>
-                              )}
+                              </div>
+                              <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
+                                <div
+                                  className="h-full rounded-full bg-[var(--positive)] transition-all"
+                                  style={{ width: `${consistencyPct}%` }}
+                                />
+                              </div>
                             </div>
-                            <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-subtle)]">
-                              <div
-                                className="h-full rounded-full bg-[var(--positive)] transition-all"
-                                style={{ width: `${consistencyPct}%` }}
-                              />
-                            </div>
-                          </div>
+                          )}
                         </>
                       );
                     }
@@ -911,7 +954,8 @@ export function PortfoliosHubPanel({
                     );
                   })()}
 
-                  {/* Simulated 3-Year Strip (2026 YTD, 2025 & 2024) */}
+                  {/* Simulated 3-Year Strip (2026 YTD, 2025 & 2024) — Moderado & Pro */}
+                  {!isSimple && (
                   <div className="mt-4 rounded-lg border border-[var(--border-subtle)]/80 bg-[var(--bg-subtle)] px-3 py-2.5">
                     <div className="mb-1.5 flex items-center justify-between text-[10px] font-medium text-[var(--text-muted)]">
                       <span>
@@ -991,6 +1035,7 @@ export function PortfoliosHubPanel({
                       </div>
                     )}
                   </div>
+                  )}
                 </div>
 
                 {/* Footer logos + tickers + status */}
@@ -1000,14 +1045,18 @@ export function PortfoliosHubPanel({
                       symbols={p.symbols.length > 0 ? p.symbols : ["SPY", "QQQ", "TLT", "GOLD"]}
                       max={4}
                     />
-                    <span className="hidden truncate font-mono text-[10.5px] text-[var(--text-muted)] sm:inline">
-                      {p.symbols.length === 0 ? "Global" : p.symbols.slice(0, 3).join(" · ")}
-                    </span>
+                    {!isSimple && (
+                      <span className="hidden truncate font-mono text-[10.5px] text-[var(--text-muted)] sm:inline">
+                        {p.symbols.length === 0 ? "Global" : p.symbols.slice(0, 3).join(" · ")}
+                      </span>
+                    )}
                   </div>
                   <span className="shrink-0 font-mono text-[10.5px] font-medium text-[var(--text-secondary)]">
-                    {!isLive2027 && p.isPreset
-                      ? `${p.cycleYear}: ${p.summary.totalReturnPct >= 0 ? "+" : ""}${p.summary.totalReturnPct.toFixed(1)}%`
-                      : fmtRelativeTime(p.lastDecisionAt)}
+                    {isSimple
+                      ? "Ver cartera →"
+                      : !isLive2027 && p.isPreset
+                        ? `${p.cycleYear}: ${p.summary.totalReturnPct >= 0 ? "+" : ""}${p.summary.totalReturnPct.toFixed(1)}%`
+                        : fmtRelativeTime(p.lastDecisionAt)}
                   </span>
                 </div>
               </div>

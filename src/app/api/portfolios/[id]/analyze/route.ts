@@ -21,6 +21,11 @@ export async function GET(
 
   const rawYears = Number(req.nextUrl.searchParams.get("years") ?? "2");
   const years: 1 | 2 | 3 = rawYears === 1 ? 1 : rawYears === 3 ? 3 : 2;
+  const rawMonthly = Number(req.nextUrl.searchParams.get("monthlyUsd") ?? "0");
+  const monthlyContributionUsd =
+    Number.isFinite(rawMonthly) && rawMonthly > 0
+      ? Math.min(100_000, Math.round(rawMonthly))
+      : 0;
 
   try {
     const account = await ensurePaperAccount(id);
@@ -35,6 +40,7 @@ export async function GET(
       investorStrategy: account.investorStrategy as InvestorStrategyId,
       riskProfile: account.riskProfile,
       initialCapital: account.initialBalance || 10000,
+      monthlyContributionUsd,
       minCashReservePct: account.minCashReservePct ?? 25,
       allocationPct: account.allocationPct || 16,
       maxOpenPositions: account.maxOpenPositions || 5,
@@ -42,8 +48,8 @@ export async function GET(
       years,
     });
 
-    // Persist simulated calendar-year results so the Portfolios Hub displays 2025 & 2024 instantly
-    if (study.annualBacktests.length > 0) {
+    // Only persist canonical lump-sum ($10k) results so Hub cards are never overwritten by DCA queries
+    if (monthlyContributionUsd === 0 && study.annualBacktests.length > 0) {
       await saveSimulatedAnnualResults(account.id, study.annualBacktests).catch(() => {});
     }
 
@@ -53,6 +59,7 @@ export async function GET(
       investorStrategy: account.investorStrategy,
       minCashReservePct: account.minCashReservePct,
       years,
+      monthlyContributionUsd,
       openSymbols: portfolioState.openPositions.map((p) => p.symbol.toUpperCase()),
       ...study,
     });

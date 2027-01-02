@@ -8,6 +8,7 @@ export type PortfolioCategory =
   | "SP500_BONDS"
   | "BONDS"
   | "DIVIDENDS"
+  | "PHARMA"
   | "GOLD"
   | "CRYPTO"
   | "COMMODITIES"
@@ -95,6 +96,7 @@ export const EQUITY_ETFS = new Set<string>([
   "IBIT",
   "VYM",
   "VIG",
+  "XLV",
   "JEPI",
   "JEPQ",
   "QYLD",
@@ -233,6 +235,11 @@ export const CATEGORY_META: Record<
     label: "Calidad & Dividendos",
     badgeClass: "border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-secondary)]",
     dotClass: "bg-[#059669] dark:bg-[#22c55e]",
+  },
+  PHARMA: {
+    label: "Farmacias & Salud",
+    badgeClass: "border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-secondary)]",
+    dotClass: "bg-[#0d9488] dark:bg-[#14b8a6]",
   },
   GOLD: {
     label: "Oro & Refugio",
@@ -414,6 +421,26 @@ export const PORTFOLIO_THEMES: PortfolioThemeDef[] = [
     suggestedStrategy: "DALIO_ALL_WEATHER",
     symbols: ["BRENTOIL", "CL", "NATGAS", "GOLD", "SILVER", "COPPER"],
     badgeClass: "border-yellow-500/35 bg-yellow-500/10 text-yellow-200",
+  },
+  {
+    id: "pharma",
+    label: "Farmacias, Salud & Biotech",
+    shortDesc: "Líderes farmacéuticos y biotecnología (LLY, NVO, ABBV, UNH, MRNA, PFE).",
+    category: "PHARMA",
+    suggestedRisk: "MODERADO",
+    suggestedStrategy: "BUFFETT_VALUE",
+    symbols: ["LLY", "NVO", "ABBV", "UNH", "JNJ", "MRK", "PFE", "MRNA", "AMGN", "GILD"],
+    badgeClass: "border-teal-500/35 bg-teal-500/10 text-teal-200",
+  },
+  {
+    id: "consumer_finance",
+    label: "Consumo, Retail & Finanzas",
+    shortDesc: "Marcas globales y bancos líderes (WMT, COST, MCD, DIS, NKE, MA, BAC).",
+    category: "DIVIDENDS",
+    suggestedRisk: "CONSERVADOR",
+    suggestedStrategy: "BUFFETT_VALUE",
+    symbols: ["WMT", "COST", "MCD", "DIS", "NKE", "PEP", "HD", "MA", "BAC", "GS"],
+    badgeClass: "border-emerald-500/35 bg-emerald-500/10 text-emerald-200",
   },
   {
     id: "crypto",
@@ -684,6 +711,23 @@ export const PRESET_PORTFOLIOS: PresetPortfolioDef[] = [
     initialBalance: 10000,
   },
   {
+    id: "preset-pharma",
+    name: "Farmacéuticas, Salud & Biotech",
+    description:
+      "Gigantes de la salud y biotecnología (Eli Lilly, Novo Nordisk, AbbVie, UnitedHealth, J&J, Merck, Pfizer, Moderna, Amgen, Gilead) buscando oportunidades reales.",
+    category: "PHARMA",
+    riskProfile: "MODERADO",
+    investorStrategy: "BUFFETT_VALUE",
+    minCashReservePct: 20,
+    symbols: ["LLY", "NVO", "ABBV", "UNH", "JNJ", "MRK", "PFE", "MRNA", "AMGN", "GILD"],
+    allowShorts: false,
+    maxLeverage: 1,
+    autoLeverage: false,
+    allocationPct: 16,
+    maxOpenPositions: 7,
+    initialBalance: 10000,
+  },
+  {
     id: "preset-crypto",
     name: "Cripto Líderes 24/7",
     description:
@@ -792,3 +836,161 @@ export function getAnnualCycleProgress(now = new Date()): AnnualCycleProgress {
     progressPct,
   };
 }
+
+export interface CatalogAssetItem {
+  symbol: string;
+  name: string;
+}
+
+export interface CatalogSectorGroup {
+  sector: string;
+  items: CatalogAssetItem[];
+}
+
+export const EXPANDED_ASSET_CATALOG: CatalogSectorGroup[] = [
+  {
+    sector: "Salud & Farma",
+    items: [
+      { symbol: "MRNA", name: "Moderna" },
+      { symbol: "LLY", name: "Eli Lilly" },
+      { symbol: "NVO", name: "Novo Nordisk" },
+      { symbol: "PFE", name: "Pfizer" },
+      { symbol: "ABBV", name: "AbbVie" },
+      { symbol: "UNH", name: "UnitedHealth" },
+      { symbol: "JNJ", name: "Johnson & Johnson" },
+      { symbol: "MRK", name: "Merck" },
+      { symbol: "AMGN", name: "Amgen" },
+      { symbol: "GILD", name: "Gilead Sciences" },
+      { symbol: "BMY", name: "Bristol-Myers Squibb" },
+      { symbol: "AZN", name: "AstraZeneca" },
+      { symbol: "ISRG", name: "Intuitive Surgical" },
+      { symbol: "TMO", name: "Thermo Fisher" },
+      { symbol: "VRTX", name: "Vertex Pharma" },
+      { symbol: "XLV", name: "ETF Salud USA" },
+    ],
+  },
+  {
+    sector: "Tech & IA",
+    items: [
+      { symbol: "NVDA", name: "NVIDIA" },
+      { symbol: "AAPL", name: "Apple" },
+      { symbol: "MSFT", name: "Microsoft" },
+      { symbol: "GOOGL", name: "Alphabet (Google)" },
+      { symbol: "AMZN", name: "Amazon" },
+      { symbol: "META", name: "Meta Platforms" },
+      { symbol: "AMD", name: "AMD" },
+      { symbol: "AVGO", name: "Broadcom" },
+      { symbol: "TSM", name: "TSMC" },
+      { symbol: "ASML", name: "ASML" },
+      { symbol: "MU", name: "Micron" },
+      { symbol: "PLTR", name: "Palantir" },
+      { symbol: "ARM", name: "Arm Holdings" },
+      { symbol: "NFLX", name: "Netflix" },
+      { symbol: "ORCL", name: "Oracle" },
+      { symbol: "CRM", name: "Salesforce" },
+      { symbol: "ADBE", name: "Adobe" },
+      { symbol: "INTC", name: "Intel" },
+      { symbol: "QCOM", name: "Qualcomm" },
+      { symbol: "TXN", name: "Texas Instruments" },
+      { symbol: "CRWD", name: "CrowdStrike" },
+      { symbol: "PANW", name: "Palo Alto Networks" },
+      { symbol: "UBER", name: "Uber" },
+      { symbol: "SPOT", name: "Spotify" },
+      { symbol: "SHOP", name: "Shopify" },
+      { symbol: "BABA", name: "Alibaba" },
+      { symbol: "TSLA", name: "Tesla" },
+      { symbol: "MELI", name: "MercadoLibre" },
+    ],
+  },
+  {
+    sector: "Consumo & Finanzas",
+    items: [
+      { symbol: "BRK-B", name: "Berkshire Hathaway" },
+      { symbol: "KO", name: "Coca-Cola" },
+      { symbol: "PEP", name: "PepsiCo" },
+      { symbol: "PG", name: "Procter & Gamble" },
+      { symbol: "WMT", name: "Walmart" },
+      { symbol: "COST", name: "Costco" },
+      { symbol: "MCD", name: "McDonald's" },
+      { symbol: "SBUX", name: "Starbucks" },
+      { symbol: "NKE", name: "Nike" },
+      { symbol: "DIS", name: "Disney" },
+      { symbol: "HD", name: "Home Depot" },
+      { symbol: "JPM", name: "JPMorgan Chase" },
+      { symbol: "V", name: "Visa" },
+      { symbol: "MA", name: "Mastercard" },
+      { symbol: "BAC", name: "Bank of America" },
+      { symbol: "GS", name: "Goldman Sachs" },
+      { symbol: "C", name: "Citigroup" },
+      { symbol: "PYPL", name: "PayPal" },
+      { symbol: "NU", name: "Nu Holdings" },
+    ],
+  },
+  {
+    sector: "Energía & Industria",
+    items: [
+      { symbol: "XOM", name: "ExxonMobil" },
+      { symbol: "CVX", name: "Chevron" },
+      { symbol: "PBR", name: "Petrobras" },
+      { symbol: "CAT", name: "Caterpillar" },
+      { symbol: "BA", name: "Boeing" },
+      { symbol: "LMT", name: "Lockheed Martin" },
+      { symbol: "GE", name: "GE Aerospace" },
+      { symbol: "GOLD", name: "Oro" },
+      { symbol: "SILVER", name: "Plata" },
+      { symbol: "COPPER", name: "Cobre" },
+    ],
+  },
+  {
+    sector: "Argentina (BYMA)",
+    items: [
+      { symbol: "YPF", name: "YPF" },
+      { symbol: "GGAL", name: "Grupo Galicia" },
+      { symbol: "BMA", name: "Banco Macro" },
+      { symbol: "PAM", name: "Pampa Energía" },
+      { symbol: "VIST", name: "Vista Energy" },
+      { symbol: "TGS", name: "Transportadora Gas Sur" },
+      { symbol: "CEPU", name: "Central Puerto" },
+      { symbol: "BBAR", name: "BBVA Argentina" },
+      { symbol: "GLOB", name: "Globant" },
+      { symbol: "LOMA", name: "Loma Negra" },
+      { symbol: "CRESY", name: "Cresud" },
+      { symbol: "IRS", name: "IRSA" },
+      { symbol: "EDN", name: "Edenor" },
+      { symbol: "SUPV", name: "Supervielle" },
+    ],
+  },
+  {
+    sector: "ETFs & Bonos",
+    items: [
+      { symbol: "SPY", name: "S&P 500" },
+      { symbol: "QQQ", name: "Nasdaq 100" },
+      { symbol: "DIA", name: "Dow Jones" },
+      { symbol: "IWM", name: "Russell 2000" },
+      { symbol: "SCHD", name: "Dividendos USA" },
+      { symbol: "VYM", name: "Vanguard High Div" },
+      { symbol: "JEPI", name: "JPMorgan Income" },
+      { symbol: "O", name: "Realty Income" },
+      { symbol: "GLD", name: "ETF Oro" },
+      { symbol: "IBIT", name: "ETF Bitcoin" },
+      { symbol: "TLT", name: "Bonos Tesoro 20A+" },
+      { symbol: "IEF", name: "Bonos Tesoro 7-10A" },
+      { symbol: "SHY", name: "Bonos Tesoro 1-3A" },
+      { symbol: "BND", name: "Bonos Total USA" },
+      { symbol: "LQD", name: "Bonos Corporativos IG" },
+      { symbol: "TIP", name: "Bonos Inflación TIPS" },
+    ],
+  },
+  {
+    sector: "Cripto",
+    items: [
+      { symbol: "BTCUSDT", name: "Bitcoin" },
+      { symbol: "ETHUSDT", name: "Ethereum" },
+      { symbol: "SOLUSDT", name: "Solana" },
+      { symbol: "BNBUSDT", name: "BNB" },
+      { symbol: "LINKUSDT", name: "Chainlink" },
+      { symbol: "AVAXUSDT", name: "Avalanche" },
+      { symbol: "AAVEUSDT", name: "Aave" },
+    ],
+  },
+];

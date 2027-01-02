@@ -9,6 +9,7 @@ import {
   getCedearSpec,
 } from "@/lib/argentina/cedears";
 import {
+  EXPANDED_ASSET_CATALOG,
   INVESTOR_STRATEGY_LIST,
   InvestorStrategyId,
   PORTFOLIO_THEMES,
@@ -62,6 +63,8 @@ export function PortfolioBuilderModal({
     "SCHD",
   ]);
   const [customTicker, setCustomTicker] = useState("");
+  const [catalogSector, setCatalogSector] = useState<string>("Salud & Farma");
+  const [showCatalog, setShowCatalog] = useState(false);
   const [name, setName] = useState("Mi Cartera Calidad & Bonos");
   const [riskProfile, setRiskProfile] = useState<RiskProfile>("CONSERVADOR");
   const [investorStrategy, setInvestorStrategy] =
@@ -570,7 +573,7 @@ export function PortfolioBuilderModal({
                       handleAddCustomTicker();
                     }
                   }}
-                  placeholder="Agregar ticker (ej. KO, V, JPM, TLT, AGG, BTCUSDT)..."
+                  placeholder="Agregar ticker (ej. MRNA, LLY, WMT, NU, TLT, BTCUSDT)..."
                   className="h-9 flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 font-mono text-xs text-[var(--text-primary)] placeholder-[var(--text-muted)] outline-none focus:border-[var(--border-strong)]"
                 />
                 <button
@@ -581,7 +584,77 @@ export function PortfolioBuilderModal({
                   <Plus className="h-3.5 w-3.5" />
                   Agregar
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setShowCatalog((v) => !v)}
+                  className="inline-flex h-9 items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-xs font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                >
+                  {showCatalog ? "Ocultar catálogo" : "Explorar +90"}
+                </button>
               </div>
+
+              {showCatalog && (
+                <div className="mt-3 space-y-2.5 border-t border-[var(--border-subtle)] pt-3">
+                  <div className="flex flex-wrap gap-1.5">
+                    {EXPANDED_ASSET_CATALOG.map((grp) => (
+                      <button
+                        key={grp.sector}
+                        type="button"
+                        onClick={() => setCatalogSector(grp.sector)}
+                        className={`rounded-full border px-2.5 py-1 text-[10.5px] font-medium transition ${
+                          catalogSector === grp.sector
+                            ? "border-[var(--text-primary)] bg-[var(--bg-card)] text-[var(--text-primary)]"
+                            : "border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                        }`}
+                      >
+                        {grp.sector}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto">
+                    {(
+                      EXPANDED_ASSET_CATALOG.find((g) => g.sector === catalogSector)?.items ??
+                      []
+                    ).map((item) => {
+                      const already = symbols.includes(item.symbol);
+                      const cedear = isArs ? getCedearSpec(item.symbol) : null;
+                      return (
+                        <button
+                          key={item.symbol}
+                          type="button"
+                          onClick={() => {
+                            if (already) {
+                              handleRemoveSymbol(item.symbol);
+                            } else if (symbols.length < 15) {
+                              setSymbols((prev) => [...prev, item.symbol]);
+                              setPreviewStudy(null);
+                              setError(null);
+                            } else {
+                              setError("Máximo 15 activos por cartera.");
+                            }
+                          }}
+                          className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] transition ${
+                            already
+                              ? "border-[var(--positive)] bg-[var(--positive-soft)] text-[var(--positive)]"
+                              : "border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-primary)] hover:border-[var(--border-strong)]"
+                          }`}
+                        >
+                          <AssetLogo symbol={item.symbol} size="xs" />
+                          <span className="font-mono font-semibold">{item.symbol}</span>
+                          <span className="hidden text-[10px] text-[var(--text-muted)] sm:inline">
+                            {item.name}
+                          </span>
+                          {cedear && (
+                            <span className="font-mono text-[9px] text-[var(--text-muted)]">
+                              {cedear.ratio}:1
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 

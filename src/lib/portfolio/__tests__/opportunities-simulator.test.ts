@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { classifyAssetType, getAnnualReplayYears } from "@/lib/paper/presets";
+import { getCedearSpec } from "@/lib/argentina/cedears";
+import { PRESET_PORTFOLIOS, classifyAssetType, getAnnualReplayYears } from "@/lib/paper/presets";
 import { calculateDividendProjection } from "@/lib/portfolio/dividends";
+import { getAssetProfile } from "@/lib/portfolio/fundamentals";
 import { analyzeAssetOpportunity } from "@/lib/portfolio/opportunities";
 import {
   simulateCalendarYears,
@@ -555,6 +557,80 @@ describe("Multi-year causal portfolio simulator", () => {
     expect(smallRep.simulation.strategy.totalTrades).toBeGreaterThan(0);
     expect(smallRep.simulation.strategy.avgCashPct).toBeLessThan(90);
     expect(Math.abs(smallRep.simulation.strategy.netReturnPct - largeRep.simulation.strategy.netReturnPct)).toBeLessThan(1.0);
+  });
+
+  it("simulates monthly DCA contributions ($100/mo), verifies intraday sale cash spikes, and exposes Pharma/MRNA preset", () => {
+    const startSec = Math.floor(Date.UTC(2024, 0, 1) / 1000);
+    const makePath = (start: number, driftPerDay: number, phase = 0): Candle[] => {
+      const out: Candle[] = [];
+      let base = start;
+      for (let i = 0; i < 730; i++) {
+        // Flip leadership sharply after day 450 to trigger a quarterly rotation (sale + instant buy)
+        const step =
+          phase === 1 && i > 450
+            ? -0.0045
+            : phase === 3 && i > 450
+              ? 0.0025
+              : driftPerDay;
+        base = Math.max(10, base * (1 + step));
+        const wave = Math.sin((i + phase) / 7) * 0.015;
+        const px = Math.max(10, base * (1 + wave));
+        const prev = i > 0 ? out[i - 1].close : px;
+        out.push({
+          time: startSec + i * 86_400,
+          open: prev,
+          high: Math.max(prev, px) * 1.005,
+          low: Math.min(prev, px) * 0.995,
+          close: px,
+          volume: 10_000_000,
+        });
+      }
+      return out;
+    };
+
+    const assets = [
+      { symbol: "MRNA", market: "USA" as const, candles: makePath(100, 0.0008, 1) },
+      { symbol: "LLY", market: "USA" as const, candles: makePath(700, 0.0007, 2) },
+      { symbol: "NVO", market: "USA" as const, candles: makePath(120, 0.0005, 3) },
+      { symbol: "ABBV", market: "USA" as const, candles: makePath(160, 0.0004, 4) },
+    ];
+
+    const [dca2025] = simulateCalendarYears({
+      assets,
+      years: [2025],
+      initialCapital: 100,
+      monthlyContributionUsd: 100,
+      investorStrategy: "BUFFETT_VALUE",
+      riskProfile: "MODERADO",
+      minCashReservePct: 20,
+      allocationPct: 20,
+      maxOpenPositions: 4,
+      feePct: 0.1,
+    });
+
+    const sim = dca2025.simulation;
+    expect(sim.monthlyContributionUsd).toBe(100);
+    expect(sim.monthlyPlanHistory.length).toBe(12);
+    expect(sim.totalContributedUsd).toBe(1200);
+    expect(sim.equityCurve.every((p) => (p.contributedUsd ?? 0) >= 100)).toBe(true);
+    expect(sim.strategy.totalTrades).toBeGreaterThan(0);
+
+    // Every day records an intraday peak >= closing cash %
+    expect(sim.equityCurve.every((p) => (p.intradayPeakCashPct ?? 0) >= p.cashPct)).toBe(true);
+
+    // If a real rotation happened, that day exposes a positive intraday cash column
+    const rotationDays = sim.equityCurve.filter((p) => (p.soldProceedsUsd ?? 0) > 0);
+    for (const day of rotationDays) {
+      expect(day.intradayPeakCashPct ?? 0).toBeGreaterThan(day.cashPct);
+      expect(day.cashEventSummary).toBeTruthy();
+    }
+
+    // Verify new Pharma preset & MRNA profile + CEDEAR spec
+    const pharmaPreset = PRESET_PORTFOLIOS.find((p) => p.id === "preset-pharma");
+    expect(pharmaPreset).toBeDefined();
+    expect(pharmaPreset?.symbols).toContain("MRNA");
+    expect(getAssetProfile("MRNA").companyName).toBe("Moderna");
+    expect(getCedearSpec("MRNA")?.ratio).toBe(19);
   });
 });
 

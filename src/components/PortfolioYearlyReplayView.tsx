@@ -4,9 +4,11 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, ShieldCheck, TrendingDown, TrendingUp } from "lucide-react";
 import {
   Area,
-  AreaChart,
+  Bar,
   CartesianGrid,
+  ComposedChart,
   ResponsiveContainer,
+  Tooltip,
   XAxis,
   YAxis,
 } from "recharts";
@@ -124,6 +126,18 @@ export function PortfolioYearlyReplayView({
 
   const sim = activeReport.simulation;
   const beatsBh = sim.alphaPct >= 0;
+  const liquidityData = useMemo(
+    () =>
+      sim.equityCurve.map((pt) => ({
+        ...pt,
+        saleColumnPct:
+          (pt.soldProceedsUsd ?? 0) > 0 && (pt.intradayPeakCashPct ?? 0) > pt.cashPct
+            ? pt.intradayPeakCashPct
+            : null,
+      })),
+    [sim.equityCurve],
+  );
+  const saleColumnCount = liquidityData.filter((d) => d.saleColumnPct !== null).length;
 
   return (
     <div className="flex flex-col gap-6">
@@ -305,19 +319,21 @@ export function PortfolioYearlyReplayView({
         );
       })()}
 
-      {/* Zero Look-Ahead Verification Banner */}
-      <div className="flex flex-wrap items-start gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-4 py-3 text-xs text-[var(--text-secondary)]">
-        <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[var(--positive)]" />
-        <div>
-          <strong className="text-[var(--text-primary)]">
-            Buy &amp; Hold institucional de baja rotación (cero look-ahead bias):
-          </strong>{" "}
-          al evaluar {activeReport.year}, se descartó físicamente cualquier vela posterior al
-          31/12/{activeReport.year}. Invierte el núcleo en los líderes de mayor calidad y tendencia
-          6–12M, protege una reserva táctica de efectivo para caídas reales (no ruido) y solo revisa
-          rotaciones una vez por trimestre.
+      {/* Zero Look-Ahead Verification Banner — Moderado & Pro only */}
+      {!isSimple && (
+        <div className="flex flex-wrap items-start gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-4 py-3 text-xs text-[var(--text-secondary)]">
+          <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[var(--positive)]" />
+          <div>
+            <strong className="text-[var(--text-primary)]">
+              Buy &amp; Hold institucional de baja rotación (cero look-ahead bias):
+            </strong>{" "}
+            al evaluar {activeReport.year}, se descartó físicamente cualquier vela posterior al
+            31/12/{activeReport.year}. Invierte el núcleo en los líderes de mayor calidad y tendencia
+            6–12M, protege una reserva táctica de efectivo para caídas reales (no ruido) y solo revisa
+            rotaciones una vez por trimestre.
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Selected Year Equity Curve */}
       <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5">
@@ -339,13 +355,15 @@ export function PortfolioYearlyReplayView({
               </span>
             </p>
           </div>
-          <span className="font-mono text-xs text-[var(--text-muted)]">
-            {sim.strategy.dividendReturnPct >= 0.05
-              ? `Precio ${fmtSignedPct(sim.strategy.priceReturnPct)} · Div. +${sim.strategy.dividendReturnPct.toFixed(1)}% · `
-              : ""}
-            PF {sim.strategy.profitFactor >= 999 ? "∞" : sim.strategy.profitFactor.toFixed(2)} ·
-            Liquidez prom. {sim.strategy.avgCashPct.toFixed(0)}%
-          </span>
+          {!isSimple && (
+            <span className="font-mono text-xs text-[var(--text-muted)]">
+              {sim.strategy.dividendReturnPct >= 0.05
+                ? `Precio ${fmtSignedPct(sim.strategy.priceReturnPct)} · Div. +${sim.strategy.dividendReturnPct.toFixed(1)}% · `
+                : ""}
+              PF {sim.strategy.profitFactor >= 999 ? "∞" : sim.strategy.profitFactor.toFixed(2)} ·
+              Liquidez prom. {sim.strategy.avgCashPct.toFixed(0)}%
+            </span>
+          )}
         </div>
 
         <div className="w-full">
@@ -363,16 +381,24 @@ export function PortfolioYearlyReplayView({
           />
         </div>
 
-        {/* Mini Liquidity % strip — Intermedio & Pro */}
+        {/* Mini Liquidity % strip with intraday sale-spike columns — Intermedio & Pro */}
         {!isSimple && (
           <div className="mt-5 border-t border-[var(--border-subtle)] pt-4">
-            <div className="mb-2 flex items-center justify-between text-[11px] text-[var(--text-muted)]">
-              <span>Porcentaje en efectivo durante {activeReport.year}</span>
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
+              <div className="flex flex-wrap items-center gap-3">
+                <span>Porcentaje en efectivo durante {activeReport.year}</span>
+                {saleColumnCount > 0 && (
+                  <span className="inline-flex items-center gap-1.5 text-[10.5px] text-[#10b981]">
+                    <span className="inline-block h-2.5 w-1.5 rounded-sm bg-[#10b981]" />
+                    Columna verde = liquidez liberada por venta antes de recomprar ({saleColumnCount})
+                  </span>
+                )}
+              </div>
               <span className="font-mono">Prom. {sim.strategy.avgCashPct.toFixed(1)}% USD</span>
             </div>
-            <div className="h-[100px] w-full">
+            <div className="h-[115px] w-full">
               <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={sim.equityCurve}>
+                <ComposedChart data={liquidityData}>
                   <defs>
                     <linearGradient id="yearlyCashGrad" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="5%" stopColor="var(--liquidity)" stopOpacity={0.22} />
@@ -390,6 +416,30 @@ export function PortfolioYearlyReplayView({
                     tickFormatter={(v: number) => `${v}%`}
                     width={36}
                   />
+                  <Tooltip
+                    content={({ active, payload }) => {
+                      if (!active || !payload?.length) return null;
+                      const pt = payload[0].payload as typeof liquidityData[number];
+                      return (
+                        <div className="max-w-[260px] rounded-lg border border-[var(--border-strong)] bg-[var(--bg-card)] px-2.5 py-1.5 font-mono text-[10px] shadow-md">
+                          <div className="text-[var(--text-muted)]">{pt.date}</div>
+                          <div className="mt-0.5 font-medium text-[var(--text-primary)]">
+                            Cierre: {pt.cashPct.toFixed(1)}% ({fmtUsd(pt.cashUsd)})
+                          </div>
+                          {pt.saleColumnPct != null && (
+                            <div className="font-semibold text-[#10b981]">
+                              Pico al vender: {pt.saleColumnPct.toFixed(1)}%
+                            </div>
+                          )}
+                          {pt.cashEventSummary && (
+                            <div className="mt-0.5 font-sans text-[10px] text-[var(--text-secondary)]">
+                              {pt.cashEventSummary}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    }}
+                  />
                   <Area
                     type="monotone"
                     dataKey="cashPct"
@@ -398,15 +448,23 @@ export function PortfolioYearlyReplayView({
                     fill="url(#yearlyCashGrad)"
                     isAnimationActive={false}
                   />
-                </AreaChart>
+                  <Bar
+                    dataKey="saleColumnPct"
+                    barSize={6}
+                    fill="#10b981"
+                    fillOpacity={0.8}
+                    radius={[3, 3, 0, 0]}
+                    isAnimationActive={false}
+                  />
+                </ComposedChart>
               </ResponsiveContainer>
             </div>
           </div>
         )}
       </div>
 
-      {/* Per-Asset Breakdown for Selected Year */}
-      {sim.perAssetStats.length > 0 && (
+      {/* Per-Asset Breakdown for Selected Year — Moderado & Pro */}
+      {!isSimple && sim.perAssetStats.length > 0 && (
         <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5">
           <h3 className="mb-3 text-sm font-semibold text-[var(--text-primary)]">
             Aporte por Activo en {activeReport.year}

@@ -1,11 +1,13 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { ChevronLeft, ChevronRight, RotateCcw, ZoomIn, ZoomOut } from "lucide-react";
 import {
   CartesianGrid,
   Legend,
   Line,
   LineChart,
+  ReferenceArea,
   ReferenceDot,
   ResponsiveContainer,
   Tooltip,
@@ -242,19 +244,113 @@ export function TradeAnnotatedEquityChart({
   selectedTradeKey = null,
   onSelectTrade,
 }: TradeAnnotatedEquityChartProps) {
+  const [zoomRange, setZoomRange] = useState<[number, number] | null>(null);
+  const [dragStartDate, setDragStartDate] = useState<string | null>(null);
+  const [dragEndDate, setDragEndDate] = useState<string | null>(null);
+  const [hoveredEventId, setHoveredEventId] = useState<string | null>(null);
+
+  // Reset zoom if underlying dataset changes substantially (e.g. switched portfolio or 1A/2A/3A)
+  const curveSignature = `${equityCurve[0]?.date ?? ""}|${equityCurve[equityCurve.length - 1]?.date ?? ""}|${equityCurve.length}`;
+  useEffect(() => {
+    setZoomRange(null);
+    setDragStartDate(null);
+    setDragEndDate(null);
+  }, [curveSignature]);
+
+  const visibleCurve = useMemo(() => {
+    if (!zoomRange || equityCurve.length < 4) return equityCurve;
+    const s = Math.max(0, Math.min(equityCurve.length - 2, zoomRange[0]));
+    const e = Math.max(s + 1, Math.min(equityCurve.length - 1, zoomRange[1]));
+    return equityCurve.slice(s, e + 1);
+  }, [equityCurve, zoomRange]);
+
+  const hasContributedLine = useMemo(
+    () => visibleCurve.some((p) => (p.contributedUsd ?? 0) > 0),
+    [visibleCurve],
+  );
+
   const { events, totalBuys, totalSells, eventsByDate } = useMemo(
     () =>
       buildChartTradeEvents({
-        equityCurve,
+        equityCurve: visibleCurve,
         trades,
         isYearToDate,
         symbolFilter,
-        maxMarkers: 28,
+        maxMarkers: zoomRange ? 40 : 28,
       }),
-    [equityCurve, trades, isYearToDate, symbolFilter],
+    [visibleCurve, trades, isYearToDate, symbolFilter, zoomRange],
   );
 
-  const [hoveredEventId, setHoveredEventId] = useState<string | null>(null);
+  const isZoomed = zoomRange !== null;
+  const minWindow = Math.min(12, Math.max(4, equityCurve.length));
+
+  const applyZoom = (nextStart: number, nextEnd: number) => {
+    if (equityCurve.length <= minWindow) return;
+    const s = Math.max(0, Math.min(equityCurve.length - minWindow, nextStart));
+    const e = Math.max(s + minWindow - 1, Math.min(equityCurve.length - 1, nextEnd));
+    if (s === 0 && e === equityCurve.length - 1) {
+      setZoomRange(null);
+    } else {
+      setZoomRange([s, e]);
+    }
+  };
+
+  const handleZoomIn = () => {
+    const curStart = zoomRange ? zoomRange[0] : 0;
+    const curEnd = zoomRange ? zoomRange[1] : equityCurve.length - 1;
+    const span = curEnd - curStart + 1;
+    if (span <= minWindow) return;
+    const nextSpan = Math.max(minWindow, Math.round(span * 0.55));
+    const center = Math.round((curStart + curEnd) / 2);
+    const half = Math.floor(nextSpan / 2);
+    applyZoom(center - half, center + half);
+  };
+
+  const handleZoomOut = () => {
+    if (!zoomRange) return;
+    const span = zoomRange[1] - zoomRange[0] + 1;
+    const nextSpan = Math.min(equityCurve.length, Math.round(span * 1.65));
+    if (nextSpan >= equityCurve.length) {
+      setZoomRange(null);
+      return;
+    }
+    const center = Math.round((zoomRange[0] + zoomRange[1]) / 2);
+    const half = Math.floor(nextSpan / 2);
+    applyZoom(center - half, center + half);
+  };
+
+  const handlePan = (direction: -1 | 1) => {
+    if (!zoomRange) return;
+    const span = zoomRange[1] - zoomRange[0] + 1;
+    const shift = Math.max(3, Math.round(span * 0.35)) * direction;
+    let s = zoomRange[0] + shift;
+    let e = zoomRange[1] + shift;
+    if (s < 0) {
+      s = 0;
+      e = Math.min(equityCurve.length - 1, span - 1);
+    } else if (e >= equityCurve.length) {
+      e = equityCurve.length - 1;
+      s = Math.max(0, e - span + 1);
+    }
+    setZoomRange([s, e]);
+  };
+
+  const handleZoomStart = () => {
+    const targetSpan = Math.min(equityCurve.length, Math.max(minWindow, 65));
+    applyZoom(0, targetSpan - 1);
+  };
+
+  const handleMouseUp = () => {
+    if (dragStartDate && dragEndDate && dragStartDate !== dragEndDate) {
+      const i1 = equityCurve.findIndex((p) => p.date === dragStartDate);
+      const i2 = equityCurve.findIndex((p) => p.date === dragEndDate);
+      if (i1 >= 0 && i2 >= 0) {
+        applyZoom(Math.min(i1, i2), Math.max(i1, i2));
+      }
+    }
+    setDragStartDate(null);
+    setDragEndDate(null);
+  };
 
   if (equityCurve.length === 0) {
     return (
@@ -270,25 +366,21 @@ export function TradeAnnotatedEquityChart({
   const capped = symbolFilter === "ALL" && totalBuys + totalSells > events.length;
 
   return (
-    <div className="w-full">
-      {/* Marker legend */}
+    <div className="w-full select-none">
+      {/* Marker legend + Zoom/Pan controls */}
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
         <div className="flex flex-wrap items-center gap-3">
           <span className="inline-flex items-center gap-1.5">
             <span className="inline-flex h-3.5 w-3.5 items-center justify-center rounded-full border-2 border-[#10b981] bg-[#10b981]/15 text-[7px] font-bold text-[#10b981]">
               C
             </span>
-            <span>
-              Compra ({totalBuys})
-            </span>
+            <span>Compra ({totalBuys})</span>
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="inline-flex h-3.5 w-3.5 items-center justify-center rounded-full border-2 border-[#ef4444] bg-[#ef4444]/15 text-[7px] font-bold text-[#ef4444]">
               V
             </span>
-            <span>
-              Venta / Rotación ({totalSells})
-            </span>
+            <span>Venta / Rotación ({totalSells})</span>
           </span>
           {symbolFilter !== "ALL" && (
             <span className="rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--text-primary)]">
@@ -296,18 +388,101 @@ export function TradeAnnotatedEquityChart({
             </span>
           )}
         </div>
-        <span className="text-[10.5px]">
+
+        {/* Zoom Toolbar */}
+        {equityCurve.length > 16 && (
+          <div className="flex flex-wrap items-center gap-1">
+            <button
+              type="button"
+              onClick={handleZoomStart}
+              title="Zoom a los primeros 3 meses (donde suelen agruparse las compras iniciales)"
+              className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+            >
+              Inicio (3M)
+            </button>
+            <button
+              type="button"
+              onClick={handleZoomIn}
+              title="Acercar"
+              className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+            >
+              <ZoomIn className="h-3 w-3" />
+            </button>
+            <button
+              type="button"
+              onClick={handleZoomOut}
+              disabled={!isZoomed}
+              title="Alejar"
+              className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] disabled:opacity-35"
+            >
+              <ZoomOut className="h-3 w-3" />
+            </button>
+            {isZoomed && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => handlePan(-1)}
+                  title="Mover izquierda"
+                  className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handlePan(1)}
+                  title="Mover derecha"
+                  className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                >
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setZoomRange(null)}
+                  title="Ver todo el período"
+                  className="inline-flex items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg-card)] px-2 py-0.5 text-[10.5px] font-semibold text-[var(--text-primary)]"
+                >
+                  <RotateCcw className="h-2.5 w-2.5" />
+                  Todo
+                </button>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+
+      <div className="mb-1.5 flex items-center justify-between text-[10px] text-[var(--text-muted)]">
+        <span>
+          {isZoomed
+            ? `Zoom: ${visibleCurve[0]?.date} → ${visibleCurve[visibleCurve.length - 1]?.date}`
+            : "Arrastrá sobre el gráfico para hacer zoom en cualquier tramo"}
+        </span>
+        <span className="hidden sm:inline">
           {capped
-            ? `Mostrando ${events.length} de ${totalBuys + totalSells} marcas · Tocá un logo para ver el detalle`
-            : "Tocá cualquier logo del gráfico para ver cuánto rindió y por qué"}
+            ? `Mostrando ${events.length} de ${totalBuys + totalSells} marcas`
+            : "Tocá cualquier logo para ver el detalle"}
         </span>
       </div>
 
-      <div style={{ height }} className="w-full">
+      <div style={{ height }} className="w-full cursor-crosshair">
         <ResponsiveContainer width="100%" height="100%">
           <LineChart
-            data={equityCurve}
+            data={visibleCurve}
             margin={{ top: 44, right: 20, left: 4, bottom: 30 }}
+            onMouseDown={(state) => {
+              if (state && typeof state.activeLabel === "string") {
+                setDragStartDate(state.activeLabel);
+                setDragEndDate(state.activeLabel);
+              }
+            }}
+            onMouseMove={(state) => {
+              if (dragStartDate && state && typeof state.activeLabel === "string") {
+                setDragEndDate(state.activeLabel);
+              }
+            }}
+            onMouseUp={handleMouseUp}
+            onMouseLeave={() => {
+              if (dragStartDate) handleMouseUp();
+            }}
           >
             <CartesianGrid
               strokeDasharray="3 3"
@@ -348,9 +523,19 @@ export function TradeAnnotatedEquityChart({
                     <div className="text-[var(--text-secondary)]">
                       Buy &amp; Hold: {fmtUsd(pt.buyAndHoldEquity)}
                     </div>
+                    {pt.contributedUsd !== undefined && pt.contributedUsd > 0 && (
+                      <div className="text-[var(--text-muted)]">
+                        Aportado: {fmtUsd(pt.contributedUsd)}
+                      </div>
+                    )}
                     <div className="mt-0.5 text-[var(--text-muted)]">
                       Liquidez: {pt.cashPct.toFixed(0)}% ({pt.openPositions} abiertas)
                     </div>
+                    {pt.cashEventSummary && (
+                      <div className="mt-1 font-sans text-[10px] font-medium text-[#10b981]">
+                        {pt.cashEventSummary}
+                      </div>
+                    )}
 
                     {dayEvents.length > 0 && (
                       <div className="mt-2 space-y-1.5 border-t border-[var(--border-subtle)] pt-2">
@@ -434,6 +619,27 @@ export function TradeAnnotatedEquityChart({
               dot={false}
               isAnimationActive={false}
             />
+            {hasContributedLine && (
+              <Line
+                type="stepAfter"
+                dataKey="contributedUsd"
+                name="Capital aportado"
+                stroke="#f59e0b"
+                strokeWidth={1.3}
+                strokeDasharray="3 3"
+                dot={false}
+                isAnimationActive={false}
+              />
+            )}
+            {dragStartDate && dragEndDate && dragStartDate !== dragEndDate && (
+              <ReferenceArea
+                x1={dragStartDate}
+                x2={dragEndDate}
+                strokeOpacity={0.35}
+                fill="var(--brand-accent)"
+                fillOpacity={0.18}
+              />
+            )}
 
             {events.map((ev) => {
               const isBuy = ev.side === "BUY";

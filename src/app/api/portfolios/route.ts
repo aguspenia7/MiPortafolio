@@ -33,6 +33,7 @@ const createPortfolioSchema = z.object({
       "SP500_BONDS",
       "BONDS",
       "DIVIDENDS",
+      "PHARMA",
       "GOLD",
       "CRYPTO",
       "COMMODITIES",

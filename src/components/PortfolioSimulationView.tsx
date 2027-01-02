@@ -1,11 +1,12 @@
 "use client";
 
-import React from "react";
+import React, { useMemo } from "react";
 import { Loader2, RefreshCw, TrendingDown, TrendingUp } from "lucide-react";
 import {
   Area,
-  AreaChart,
+  Bar,
   CartesianGrid,
+  ComposedChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -72,6 +73,18 @@ export function PortfolioSimulationView({
     simulation;
   const beatsBh = alphaPct >= 0;
   const lowerDd = drawdownReductionPct >= 0;
+  const liquidityData = useMemo(
+    () =>
+      equityCurve.map((pt) => ({
+        ...pt,
+        saleColumnPct:
+          (pt.soldProceedsUsd ?? 0) > 0 && (pt.intradayPeakCashPct ?? 0) > pt.cashPct
+            ? pt.intradayPeakCashPct
+            : null,
+      })),
+    [equityCurve],
+  );
+  const saleColumnCount = liquidityData.filter((d) => d.saleColumnPct !== null).length;
 
   return (
     <div className="flex flex-col gap-5">
@@ -209,19 +222,27 @@ export function PortfolioSimulationView({
         </div>
       </div>
 
-      {/* Historical Cash % */}
+      {/* Historical Cash % with intraday sale-spike columns */}
       <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5">
-        <div className="mb-3 flex items-center justify-between">
-          <h4 className="text-sm font-semibold text-[var(--text-primary)]">
-            Porcentaje en Efectivo (Liquidez Protegida)
-          </h4>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-3">
+            <h4 className="text-sm font-semibold text-[var(--text-primary)]">
+              Porcentaje en Efectivo (Liquidez Protegida)
+            </h4>
+            {saleColumnCount > 0 && (
+              <span className="inline-flex items-center gap-1.5 text-[11px] text-[#10b981]">
+                <span className="inline-block h-2.5 w-1.5 rounded-sm bg-[#10b981]" />
+                Columna verde = liquidez liberada por venta ({saleColumnCount})
+              </span>
+            )}
+          </div>
           <span className="font-mono text-xs text-[var(--text-secondary)]">
             Prom. {strategy.avgCashPct.toFixed(1)}%
           </span>
         </div>
-        <div className="h-[150px] w-full">
+        <div className="h-[165px] w-full">
           <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={equityCurve}>
+            <ComposedChart data={liquidityData}>
               <defs>
                 <linearGradient id="cashAreaGrad" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="5%" stopColor="var(--liquidity)" stopOpacity={0.2} />
@@ -249,13 +270,23 @@ export function PortfolioSimulationView({
               <Tooltip
                 content={({ active, payload }) => {
                   if (!active || !payload?.length) return null;
-                  const pt = payload[0].payload as typeof equityCurve[number];
+                  const pt = payload[0].payload as typeof liquidityData[number];
                   return (
-                    <div className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg-card)] px-2.5 py-1.5 font-mono text-[10px] shadow-md">
+                    <div className="max-w-[260px] rounded-lg border border-[var(--border-strong)] bg-[var(--bg-card)] px-2.5 py-1.5 font-mono text-[10px] shadow-md">
                       <div className="text-[var(--text-muted)]">{pt.date}</div>
                       <div className="font-medium text-[var(--text-primary)]">
-                        Efectivo: {pt.cashPct.toFixed(1)}% ({fmtUsd(pt.cashUsd)})
+                        Efectivo al cierre: {pt.cashPct.toFixed(1)}% ({fmtUsd(pt.cashUsd)})
                       </div>
+                      {pt.saleColumnPct != null && (
+                        <div className="font-semibold text-[#10b981]">
+                          Pico al vender: {pt.saleColumnPct.toFixed(1)}%
+                        </div>
+                      )}
+                      {pt.cashEventSummary && (
+                        <div className="mt-0.5 font-sans text-[10px] text-[var(--text-secondary)]">
+                          {pt.cashEventSummary}
+                        </div>
+                      )}
                     </div>
                   );
                 }}
@@ -268,7 +299,15 @@ export function PortfolioSimulationView({
                 fill="url(#cashAreaGrad)"
                 isAnimationActive={false}
               />
-            </AreaChart>
+              <Bar
+                dataKey="saleColumnPct"
+                barSize={6}
+                fill="#10b981"
+                fillOpacity={0.8}
+                radius={[3, 3, 0, 0]}
+                isAnimationActive={false}
+              />
+            </ComposedChart>
           </ResponsiveContainer>
         </div>
       </div>
