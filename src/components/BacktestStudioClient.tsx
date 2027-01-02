@@ -109,6 +109,7 @@ export function BacktestStudioClient() {
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
   const [upgradeReason, setUpgradeReason] = useState<string | null>(null);
   const isPro = Boolean(authUser?.isPro);
+  const canExplorePro = LAUNCH_FREE_MODE || isPro;
 
   const [auditModal, setAuditModal] = useState<{
     open: boolean;
@@ -191,7 +192,7 @@ export function BacktestStudioClient() {
         const nextUser = (json.user ?? null) as AuthUserDTO | null;
         setAuthUser(nextUser);
         setGoogleEnabled(Boolean(json.googleEnabled));
-        if (!nextUser?.isPro) {
+        if (!nextUser?.isPro && !LAUNCH_FREE_MODE) {
           setExperienceLevel((prev) => (prev === "PRO" ? "INTERMEDIATE" : prev));
         }
       }
@@ -265,7 +266,7 @@ export function BacktestStudioClient() {
 
   const handleChangeExperience = useCallback(
     (next: ExperienceLevel) => {
-      if (next === "PRO" && !isPro) {
+      if (next === "PRO" && !canExplorePro) {
         requestProAccess("Modo Pro completo");
         return;
       }
@@ -279,7 +280,7 @@ export function BacktestStudioClient() {
         setView((prev) => (prev === "RADAR" ? "PORTFOLIOS" : prev));
       }
     },
-    [isPro, requestProAccess],
+    [canExplorePro, requestProAccess],
   );
 
   const toggleTheme = useCallback(() => {
@@ -404,8 +405,14 @@ export function BacktestStudioClient() {
     setAuthUser(null);
     setNotifications([]);
     setByAccountTradeCount({});
-    setExperienceLevel((prev) => (prev === "PRO" ? "INTERMEDIATE" : prev));
-    setView((prev) => (prev === "ADMIN" || prev === "RADAR" ? "PORTFOLIOS" : prev));
+    if (!LAUNCH_FREE_MODE) {
+      setExperienceLevel((prev) => (prev === "PRO" ? "INTERMEDIATE" : prev));
+    }
+    setView((prev) =>
+      prev === "ADMIN" || (!LAUNCH_FREE_MODE && prev === "RADAR")
+        ? "PORTFOLIOS"
+        : prev,
+    );
     await fetchLeaderboard(false);
     showToast("Sesión cerrada.");
   }, [fetchLeaderboard, showToast]);
@@ -802,6 +809,7 @@ export function BacktestStudioClient() {
         experienceLevel={experienceLevel}
         argMacro={argMacro}
         user={authUser}
+        canExplorePro={canExplorePro}
         radarBadge={activeSignals.length}
         myPortfoliosCount={myPortfoliosCount}
         unreadNotificationsCount={unreadNotificationsCount}
@@ -1042,7 +1050,7 @@ export function BacktestStudioClient() {
           )}
 
           {view === "LIVE_2027" &&
-            (isPro ? (
+            (canExplorePro ? (
               <PortfoliosHubPanel
                 mode="LIVE_2027"
                 leaderboard={leaderboard}
@@ -1218,7 +1226,7 @@ export function BacktestStudioClient() {
           )}
 
           {view === "RADAR" &&
-            (isPro ? (
+            (canExplorePro ? (
               <SignalRadarPanel
                 openSymbols={openSymbols}
                 onOpenInDemo={handleOpenInDemo}
@@ -1294,7 +1302,7 @@ export function BacktestStudioClient() {
         currencyMode={currencyMode}
         experienceLevel={experienceLevel}
         isDark={isDark}
-        isPro={isPro}
+        isPro={canExplorePro}
         onChangeCurrency={handleChangeCurrency}
         onChangeExperience={handleChangeExperience}
         onToggleTheme={toggleTheme}

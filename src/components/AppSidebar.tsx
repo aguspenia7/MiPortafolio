@@ -37,6 +37,7 @@ interface AppSidebarProps {
   experienceLevel: ExperienceLevel;
   argMacro: ArgentinaMacroData | null;
   user: AuthUserDTO | null;
+  canExplorePro?: boolean;
   radarBadge?: number;
   myPortfoliosCount?: number;
   unreadNotificationsCount?: number;
@@ -58,6 +59,7 @@ export function AppSidebar({
   experienceLevel,
   argMacro,
   user,
+  canExplorePro,
   radarBadge,
   myPortfoliosCount,
   unreadNotificationsCount,
@@ -73,6 +75,7 @@ export function AppSidebar({
   onChangeExperience,
 }: AppSidebarProps) {
   const isPro = Boolean(user?.isPro);
+  const canExplore = canExplorePro ?? isPro;
   const isAdmin = Boolean(user?.isAdmin);
 
   const navTo = (next: AppNavView) => {
@@ -152,8 +155,8 @@ export function AppSidebar({
           active={view === "LIVE_2027"}
           icon={<Radio className="h-4 w-4" />}
           label="Carteras 2027"
-          badge={isPro ? "En vivo" : undefined}
-          locked={!isPro}
+          badge={canExplore ? "En vivo" : undefined}
+          locked={!canExplore}
           onClick={() => navTo("LIVE_2027")}
         />
         <SidebarItem
@@ -186,8 +189,8 @@ export function AppSidebar({
             active={view === "RADAR"}
             icon={<Activity className="h-4 w-4" />}
             label="Estudio de Mercado"
-            badge={isPro && radarBadge && radarBadge > 0 ? radarBadge : undefined}
-            locked={!isPro}
+            badge={canExplore && radarBadge && radarBadge > 0 ? radarBadge : undefined}
+            locked={!canExplore}
             onClick={() => navTo("RADAR")}
           />
         )}
@@ -317,7 +320,7 @@ export function AppSidebar({
         >
           {EXPERIENCE_LEVELS.map((lvl) => {
             const active = experienceLevel === lvl.id;
-            const proLocked = lvl.id === "PRO" && !isPro;
+            const proLocked = lvl.id === "PRO" && !canExplore;
             return (
               <button
                 key={lvl.id}
