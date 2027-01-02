@@ -17,6 +17,7 @@ import {
   ArgentinaMacroData,
   CurrencyMode,
   formatArs,
+  formatUsdExact,
   isPortfolioCedearFriendly,
 } from "@/lib/argentina/cedears";
 import type {
@@ -812,12 +813,12 @@ export function PortfoliosHubPanel({
                               <div className="min-w-0">
                                 <div className="text-[11px] font-medium text-[var(--text-secondary)]">
                                   {isArs
-                                    ? `Con ${formatArs(track.startArs)} en ${track.firstYear} → hoy tendrías`
-                                    : `Con US$ 10,000 en ${track.firstYear} → hoy tendrías`}
+                                    ? `Con ${formatArs(track.startArs)} (${formatUsdExact(track.startUsd, 0)}) en ${track.firstYear}`
+                                    : `Con ${formatUsdExact(track.startUsd, 0)} en ${track.firstYear}`}
                                 </div>
                                 <div className="mt-1 flex flex-wrap items-center gap-2">
                                   <span className="font-mono text-2xl font-bold tracking-tight tabular-nums text-[var(--text-primary)]">
-                                    {isArs ? formatArs(track.endArs) : fmtUsd(track.endUsd)}
+                                    {isArs ? formatArs(track.endArs) : formatUsdExact(track.endUsd, 0)}
                                   </span>
                                   <span
                                     className={`inline-flex items-center rounded-full px-2 py-0.5 font-mono text-[11px] font-bold tabular-nums ${
@@ -832,7 +833,7 @@ export function PortfoliosHubPanel({
                                 </div>
                                 <div className="mt-1 text-[11px] font-medium text-[var(--text-secondary)]">
                                   {isArs
-                                    ? `${track.cumUsdPct >= 0 ? "+" : ""}${track.cumUsdPct.toFixed(0)}% en dólares · últimos ${track.yearCount} años`
+                                    ? `(${formatUsdExact(track.endUsd, 0)}) · ${track.cumUsdPct >= 0 ? "+" : ""}${track.cumUsdPct.toFixed(0)}% USD · ${track.yearCount} años`
                                     : `En los últimos ${track.yearCount} años`}
                                 </div>
                               </div>
@@ -866,14 +867,14 @@ export function PortfoliosHubPanel({
                               <div className="min-w-0">
                                 <div className="text-[11px] font-medium text-[var(--text-secondary)]">
                                   {isArs
-                                    ? `Arrancó con ${formatArs(startArs)} → hoy`
-                                    : `Arrancó con US$ ${p.summary.initialBalance.toLocaleString("en-US")} → hoy`}
+                                    ? `Arrancó con ${formatArs(startArs)} (${formatUsdExact(p.summary.initialBalance, 0)})`
+                                    : `Arrancó con ${formatUsdExact(p.summary.initialBalance, 0)} → hoy`}
                                 </div>
                                 <div className="mt-1 flex flex-wrap items-center gap-2">
                                   <span className="font-mono text-2xl font-bold tracking-tight tabular-nums text-[var(--text-primary)]">
                                     {isArs
                                       ? formatArs(p.summary.equityUsd * ccl)
-                                      : fmtUsd(p.summary.equityUsd)}
+                                      : formatUsdExact(p.summary.equityUsd, 0)}
                                   </span>
                                   <span
                                     className={`inline-flex items-center rounded-full px-2 py-0.5 font-mono text-[11px] font-bold tabular-nums ${
@@ -886,6 +887,11 @@ export function PortfoliosHubPanel({
                                     {mainPct.toFixed(1)}%
                                   </span>
                                 </div>
+                                {isArs && (
+                                  <div className="mt-0.5 font-mono text-[11px] text-[var(--text-secondary)]">
+                                    ({formatUsdExact(p.summary.equityUsd, 0)})
+                                  </div>
+                                )}
                               </div>
                               <MiniSparkline values={p.sparkline} positive={mainPositive} />
                             </div>
@@ -916,8 +922,13 @@ export function PortfoliosHubPanel({
                               </div>
                               <div className="flex flex-wrap items-center gap-2">
                                 <div className="font-mono text-2xl font-semibold tracking-tight tabular-nums text-[var(--text-primary)]">
-                                  {isArs ? formatArs(track.endArs) : fmtUsd(track.endUsd)}
+                                  {isArs ? formatArs(track.endArs) : formatUsdExact(track.endUsd, 0)}
                                 </div>
+                                {isArs && (
+                                  <span className="font-mono text-[11px] text-[var(--text-secondary)]">
+                                    ({formatUsdExact(track.endUsd, 0)})
+                                  </span>
+                                )}
                                 {isArs && cedearOk && (
                                   <span className="rounded bg-[var(--brand-accent-soft)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--brand-accent)]">
                                     {p.category === "ARGENTINA" ? "BYMA" : "CEDEARs"}
@@ -1022,8 +1033,13 @@ export function PortfoliosHubPanel({
                               <div className="font-mono text-2xl font-semibold tracking-tight tabular-nums text-[var(--text-primary)]">
                                 {isArs
                                   ? formatArs(p.summary.equityUsd * ccl)
-                                  : fmtUsd(p.summary.equityUsd)}
+                                  : formatUsdExact(p.summary.equityUsd, 0)}
                               </div>
+                              {isArs && (
+                                <span className="font-mono text-[11px] text-[var(--text-secondary)]">
+                                  ({formatUsdExact(p.summary.equityUsd, 0)})
+                                </span>
+                              )}
                               {isArs && cedearOk && (
                                 <span className="rounded bg-[var(--brand-accent-soft)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--brand-accent)]">
                                   {p.category === "ARGENTINA" ? "BYMA" : "CEDEARs"}

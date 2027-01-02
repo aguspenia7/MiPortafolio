@@ -28,8 +28,9 @@ import {
 import {
   ArgentinaMacroData,
   CurrencyMode,
-  computeArsPerformance,
+  computeSimulationArsSummary,
   formatArs,
+  formatUsdExact,
 } from "@/lib/argentina/cedears";
 import { getAssetProfile } from "@/lib/portfolio/fundamentals";
 import type {
@@ -608,17 +609,41 @@ export function PaperPortfolioPanel({
                   {isSimple ? "Poniendo un monto inicial" : "Capital inicial único"}
                 </div>
                 <div className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
-                  {isSimple
-                    ? `Entrando una sola vez con ${
-                        isArs && ccl > 0
-                          ? formatArs(account.initialBalance * ccl)
-                          : `US$ ${account.initialBalance.toLocaleString("en-US")}`
-                      }`
-                    : `Entrando con ${
-                        isArs && ccl > 0
-                          ? `${formatArs(account.initialBalance * ccl)} (US$ ${account.initialBalance.toLocaleString("en-US")})`
-                          : `US$ ${account.initialBalance.toLocaleString("en-US")}`
-                      } al inicio del período.`}
+                  {(() => {
+                    const activeRep =
+                      subTab === "ANNUAL"
+                        ? annualReports.find((r) => r.year === selectedReplayYear) ??
+                          annualReports[0] ??
+                          null
+                        : null;
+                    if (isArs && argMacro && activeRep) {
+                      const s = computeSimulationArsSummary({
+                        startUsd: activeRep.initialCapital,
+                        endUsd: activeRep.simulation.strategy.finalEquity,
+                        fromDate: activeRep.simulation.fromDate,
+                        toDate: activeRep.simulation.toDate,
+                        macro: argMacro,
+                        isYearToDate: activeRep.isYearToDate,
+                      });
+                      return `Con ${formatArs(s.startArs)} (${formatUsdExact(s.startUsd, 0)}) · CCL inicio ${activeRep.year}`;
+                    }
+                    if (isArs && argMacro && subTab === "PLAN" && simulation) {
+                      const s = computeSimulationArsSummary({
+                        startUsd: account.initialBalance,
+                        endUsd: simulation.strategy.finalEquity,
+                        fromDate: simulation.fromDate,
+                        toDate: simulation.toDate,
+                        macro: argMacro,
+                      });
+                      return `Con ${formatArs(s.startArs)} (${formatUsdExact(s.startUsd, 0)}) · CCL inicio ${simulation.fromDate.slice(0, 4)}`;
+                    }
+                    if (isArs && ccl > 0) {
+                      return `Con ${formatArs(account.initialBalance * ccl)} (${formatUsdExact(account.initialBalance, 0)}) al CCL de hoy`;
+                    }
+                    return isSimple
+                      ? `Entrando una sola vez con ${formatUsdExact(account.initialBalance, 0)}`
+                      : `Entrando con ${formatUsdExact(account.initialBalance, 0)} al inicio del período.`;
+                  })()}
                 </div>
               </div>
             </button>
@@ -737,32 +762,29 @@ export function PaperPortfolioPanel({
                 </div>
 
                 {simulation ? (() => {
-                  const perf =
+                  const heroStartUsd =
+                    fundingMode === "MONTHLY"
+                      ? simulation.totalContributedUsd
+                      : account.initialBalance;
+                  const heroArs =
                     isArs && argMacro
-                      ? computeArsPerformance({
-                          usdReturnPct: simulation.strategy.netReturnPct,
+                      ? computeSimulationArsSummary({
+                          startUsd: heroStartUsd,
+                          endUsd: simulation.strategy.finalEquity,
                           fromDate: simulation.fromDate,
                           toDate: simulation.toDate,
                           macro: argMacro,
+                          monthlyDeposits:
+                            fundingMode === "MONTHLY"
+                              ? simulation.monthlyPlanHistory
+                              : undefined,
                         })
                       : null;
-                  const fromYear = Number(simulation.fromDate.slice(0, 4));
-                  const startDisplay =
-                    isArs && argMacro
-                      ? formatArs(
-                          account.initialBalance *
-                            (argMacro.annualMacro[fromYear]?.cclStart ?? ccl),
-                        )
-                      : fmtUsd(account.initialBalance);
-                  const endDisplay =
-                    isArs && ccl > 0
-                      ? formatArs(simulation.strategy.finalEquity * ccl)
-                      : fmtUsd(simulation.strategy.finalEquity);
-                  const mainPct =
-                    fundingMode === "LUMP_SUM" && perf
-                      ? perf.arsReturnPct
-                      : simulation.strategy.netReturnPct;
+                  const mainPct = heroArs
+                    ? heroArs.arsReturnPct
+                    : simulation.strategy.netReturnPct;
                   const mainPos = mainPct >= 0;
+                  const usdPos = simulation.strategy.netReturnPct >= 0;
 
                   return (
                     <div
@@ -775,12 +797,15 @@ export function PaperPortfolioPanel({
                       {fundingMode === "LUMP_SUM" ? (
                         <div>
                           <div className="text-xs font-medium text-[var(--text-secondary)]">
-                            Si ponías {startDisplay} hace{" "}
-                            {simYears === 1 ? "1 año" : `${simYears} años`}, hoy tendrías
+                            {heroArs
+                              ? `Si ponías ${formatArs(heroArs.startArs)} (${formatUsdExact(heroArs.startUsd, 0)}) hace ${simYears === 1 ? "1 año" : `${simYears} años`}, hoy tendrías`
+                              : `Si ponías ${formatUsdExact(account.initialBalance, 0)} hace ${simYears === 1 ? "1 año" : `${simYears} años`}, hoy tendrías`}
                           </div>
                           <div className="mt-1.5 flex flex-wrap items-center gap-3">
                             <span className="font-mono text-3xl font-bold tracking-tight tabular-nums text-[var(--text-primary)] sm:text-4xl">
-                              {endDisplay}
+                              {heroArs
+                                ? formatArs(heroArs.endArs)
+                                : formatUsdExact(simulation.strategy.finalEquity)}
                             </span>
                             <span
                               className={`inline-flex items-center rounded-full px-3 py-1 font-mono text-xs font-bold tabular-nums ${
@@ -790,14 +815,22 @@ export function PaperPortfolioPanel({
                               }`}
                             >
                               {mainPos ? "+" : ""}
-                              {mainPct.toFixed(0)}%{perf ? " en pesos" : ""}
+                              {mainPct.toFixed(1)}%{heroArs ? " en pesos" : ""}
                             </span>
                           </div>
-                          {isArs && perf && (
-                            <div className="mt-1.5 font-mono text-xs font-medium text-[var(--text-secondary)]">
-                              {perf.usdReturnPct >= 0 ? "+" : ""}
-                              {perf.usdReturnPct.toFixed(0)}% en dólares (≈{" "}
-                              {fmtUsd(simulation.strategy.finalEquity)} USD)
+                          {heroArs && (
+                            <div className="mt-1.5 flex flex-wrap items-center gap-2 font-mono text-xs tabular-nums">
+                              <span className="font-medium text-[var(--text-secondary)]">
+                                ({formatUsdExact(heroArs.endUsd)})
+                              </span>
+                              <span
+                                className={`font-semibold ${
+                                  usdPos ? "text-[var(--positive)]" : "text-[var(--negative)]"
+                                }`}
+                              >
+                                {usdPos ? "+" : ""}
+                                {heroArs.usdReturnPct.toFixed(1)}% en dólares
+                              </span>
                             </div>
                           )}
                         </div>
@@ -808,10 +841,15 @@ export function PaperPortfolioPanel({
                               Pusiste en total ({simulation.monthlyPlanHistory.length} meses)
                             </div>
                             <div className="mt-1 font-mono text-2xl font-bold tracking-tight tabular-nums text-[var(--text-primary)] sm:text-3xl">
-                              {isArs && ccl > 0
-                                ? formatArs(simulation.totalContributedUsd * ccl)
-                                : fmtUsd(simulation.totalContributedUsd)}
+                              {heroArs
+                                ? formatArs(heroArs.startArs)
+                                : formatUsdExact(simulation.totalContributedUsd, 0)}
                             </div>
+                            {heroArs && (
+                              <div className="mt-0.5 font-mono text-xs text-[var(--text-secondary)]">
+                                ({formatUsdExact(heroArs.startUsd, 0)})
+                              </div>
+                            )}
                           </div>
                           <div>
                             <div className="text-xs font-medium text-[var(--text-secondary)]">
@@ -819,7 +857,9 @@ export function PaperPortfolioPanel({
                             </div>
                             <div className="mt-1 flex flex-wrap items-center gap-2.5">
                               <span className="font-mono text-2xl font-bold tracking-tight tabular-nums text-[var(--text-primary)] sm:text-3xl">
-                                {endDisplay}
+                                {heroArs
+                                  ? formatArs(heroArs.endArs)
+                                  : formatUsdExact(simulation.strategy.finalEquity)}
                               </span>
                               <span
                                 className={`inline-flex items-center rounded-full px-2.5 py-0.5 font-mono text-xs font-bold tabular-nums ${
@@ -829,9 +869,24 @@ export function PaperPortfolioPanel({
                                 }`}
                               >
                                 {mainPos ? "+" : ""}
-                                {simulation.strategy.netReturnPct.toFixed(0)}%
+                                {mainPct.toFixed(1)}%
                               </span>
                             </div>
+                            {heroArs && (
+                              <div className="mt-0.5 flex flex-wrap items-center gap-2 font-mono text-xs tabular-nums">
+                                <span className="text-[var(--text-secondary)]">
+                                  ({formatUsdExact(heroArs.endUsd)})
+                                </span>
+                                <span
+                                  className={`font-semibold ${
+                                    usdPos ? "text-[var(--positive)]" : "text-[var(--negative)]"
+                                  }`}
+                                >
+                                  {usdPos ? "+" : ""}
+                                  {heroArs.usdReturnPct.toFixed(1)}% en dólares
+                                </span>
+                              </div>
+                            )}
                           </div>
                         </div>
                       )}
@@ -974,6 +1029,8 @@ export function PaperPortfolioPanel({
                     selectedTradeKey={selectedSimTradeKey}
                     simpleMode={isSimple}
                     proMode={isPro}
+                    currencyMode={currencyMode}
+                    argMacro={argMacro}
                     onSelectTrade={(key) =>
                       setSelectedSimTradeKey((prev) => (prev === key ? null : key))
                     }
@@ -1064,13 +1121,25 @@ export function PaperPortfolioPanel({
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 {annualReports.slice(0, 3).map((rep) => {
                   const s = rep.simulation.strategy;
-                  const m = isArs && argMacro ? argMacro.annualMacro[rep.year] : null;
-                  const startArs = m ? rep.initialCapital * m.cclStart : rep.initialCapital * ccl;
-                  const endArs = m
-                    ? s.finalEquity * (rep.isYearToDate ? ccl : m.cclEnd)
-                    : s.finalEquity * ccl;
-                  const arsPct = startArs > 0 ? ((endArs - startArs) / startArs) * 100 : 0;
-                  const dispPct = isArs ? arsPct : s.netReturnPct;
+                  const repStartUsd =
+                    rep.simulation.monthlyContributionUsd > 0
+                      ? rep.simulation.totalContributedUsd
+                      : rep.initialCapital;
+                  const yrArs = isArs && argMacro
+                    ? computeSimulationArsSummary({
+                        startUsd: repStartUsd,
+                        endUsd: s.finalEquity,
+                        fromDate: rep.simulation.fromDate,
+                        toDate: rep.simulation.toDate,
+                        macro: argMacro,
+                        isYearToDate: rep.isYearToDate,
+                        monthlyDeposits:
+                          rep.simulation.monthlyContributionUsd > 0
+                            ? rep.simulation.monthlyPlanHistory
+                            : undefined,
+                      })
+                    : null;
+                  const dispPct = yrArs ? yrArs.arsReturnPct : s.netReturnPct;
                   const dispPos = dispPct >= 0;
 
                   if (isSimple) {
@@ -1096,11 +1165,18 @@ export function PaperPortfolioPanel({
                             }`}
                           >
                             {dispPos ? "+" : ""}
-                            {dispPct.toFixed(0)}%
+                            {dispPct.toFixed(1)}%
                           </span>
                         </div>
-                        <div className="font-mono text-lg font-bold tracking-tight tabular-nums text-[var(--text-primary)]">
-                          {isArs ? formatArs(endArs) : fmtUsd(s.finalEquity)}
+                        <div>
+                          <div className="font-mono text-lg font-bold tracking-tight tabular-nums text-[var(--text-primary)]">
+                            {yrArs ? formatArs(yrArs.endArs) : formatUsdExact(s.finalEquity)}
+                          </div>
+                          {yrArs && (
+                            <div className="font-mono text-[10.5px] text-[var(--text-secondary)]">
+                              ({formatUsdExact(yrArs.endUsd)})
+                            </div>
+                          )}
                         </div>
                         <span className="text-[11px] font-medium text-[var(--text-muted)]">
                           Ver año →
@@ -1125,13 +1201,13 @@ export function PaperPortfolioPanel({
                       </div>
                       <div>
                         <div className="text-[10px] text-[var(--text-muted)]">
-                          {isArs
-                            ? `Arrancó: ${formatArs(startArs)}`
-                            : `Arrancó: ${fmtUsd(rep.initialCapital)}`}
+                          {yrArs
+                            ? `Arrancó: ${formatArs(yrArs.startArs)} (${formatUsdExact(yrArs.startUsd, 0)})`
+                            : `Arrancó: ${formatUsdExact(repStartUsd, 0)}`}
                         </div>
                         <div className="mt-0.5 flex flex-wrap items-baseline gap-2 font-mono tabular-nums">
                           <span className="text-[15px] font-semibold text-[var(--text-primary)]">
-                            {isArs ? formatArs(endArs) : fmtUsd(s.finalEquity)}
+                            {yrArs ? formatArs(yrArs.endArs) : formatUsdExact(s.finalEquity)}
                           </span>
                           <span
                             className={`text-[11px] font-semibold ${
@@ -1338,8 +1414,8 @@ export function PaperPortfolioPanel({
                               Invertido:{" "}
                               <span className="font-mono font-medium text-[var(--text-primary)]">
                                 {isArs && ccl > 0
-                                  ? formatArs(p.allocatedUsd * ccl)
-                                  : fmtUsd(p.allocatedUsd)}
+                                  ? `${formatArs(p.allocatedUsd * ccl)} (${formatUsdExact(p.allocatedUsd, 0)})`
+                                  : formatUsdExact(p.allocatedUsd)}
                               </span>
                             </div>
                           </div>
@@ -1361,7 +1437,7 @@ export function PaperPortfolioPanel({
                               }`}
                             >
                               {isArs && ccl > 0
-                                ? `${pnlPos ? "+" : "-"}${formatArs(Math.abs(p.unrealizedPnlUsd) * ccl)}`
+                                ? `${pnlPos ? "+" : "-"}${formatArs(Math.abs(p.unrealizedPnlUsd) * ccl)} (${pnlPos ? "+" : "-"}${formatUsdExact(p.unrealizedPnlUsd)})`
                                 : fmtSignedUsd(p.unrealizedPnlUsd)}
                             </div>
                           </div>

@@ -638,7 +638,7 @@ describe("Multi-year causal portfolio simulator", () => {
     expect(getCedearSpec("MRNA")?.ratio).toBe(19);
   });
 
-  it("populates causal Pro execution theses (MA cross, S/R, RSI, Forward P/E) on analysis & simulated trades", () => {
+  it("populates causal real OHLCV Pro execution theses and uses live Yahoo fundamentals only when provided", () => {
     const startSec = Math.floor(Date.UTC(2024, 0, 1) / 1000);
     const candles: Candle[] = [];
     let base = 100;
@@ -657,7 +657,8 @@ describe("Multi-year causal portfolio simulator", () => {
       });
     }
 
-    const analysis = analyzeAssetOpportunity({
+    // Without liveFundamentals -> NEVER fabricates P/E; still populates real technical indicators
+    const analysisNoFund = analyzeAssetOpportunity({
       symbol: "NVDA",
       market: "USA",
       candles,
@@ -665,13 +666,36 @@ describe("Multi-year causal portfolio simulator", () => {
       primaryStrategy: "MINERVINI_TREND",
     });
 
-    expect(analysis).not.toBeNull();
-    expect(analysis!.proThesis.maCrossState.length).toBeGreaterThan(3);
-    expect(analysis!.proThesis.tags.length).toBeGreaterThanOrEqual(3);
-    expect(analysis!.proThesis.summary.length).toBeGreaterThan(20);
-    expect(analysis!.proThesis.rsi14).not.toBeNull();
-    expect(analysis!.proThesis.forwardPeEst).not.toBeNull();
-    expect(analysis!.proThesis.forwardPeEst!).toBeGreaterThan(0);
+    expect(analysisNoFund).not.toBeNull();
+    expect(analysisNoFund!.proThesis.maCrossState.length).toBeGreaterThan(3);
+    expect(analysisNoFund!.proThesis.tags.length).toBeGreaterThanOrEqual(2);
+    expect(analysisNoFund!.proThesis.summary.length).toBeGreaterThan(20);
+    expect(analysisNoFund!.proThesis.rsi14).not.toBeNull();
+    expect(analysisNoFund!.proThesis.forwardPe).toBeNull();
+    expect(analysisNoFund!.proThesis.fundamentalsSource).toBeNull();
+
+    // With real Yahoo Finance fundamentals -> attaches them truthfully
+    const analysisWithFund = analyzeAssetOpportunity({
+      symbol: "NVDA",
+      market: "USA",
+      candles,
+      visibleFromTime: startSec + 180 * 86_400,
+      primaryStrategy: "MINERVINI_TREND",
+      liveFundamentals: {
+        forwardPe: 29.4,
+        trailingPe: 41.2,
+        evEbitda: 25.1,
+        operatingMarginPct: 61.5,
+        earningsGrowthPct: 33.0,
+        roePct: 92.0,
+        beta: 1.65,
+        dividendYieldPct: 0.03,
+        source: "Yahoo Finance",
+      },
+    });
+    expect(analysisWithFund!.proThesis.forwardPe).toBe(29.4);
+    expect(analysisWithFund!.proThesis.evEbitda).toBe(25.1);
+    expect(analysisWithFund!.proThesis.fundamentalsSource).toBe("Yahoo Finance");
 
     const [rep2025] = simulateCalendarYears({
       assets: [{ symbol: "NVDA", market: "USA", candles }],
@@ -688,9 +712,9 @@ describe("Multi-year causal portfolio simulator", () => {
     expect(rep2025.simulation.trades.length).toBeGreaterThan(0);
     const firstTrade = rep2025.simulation.trades[0];
     expect(firstTrade.entryProThesis).toBeDefined();
-    expect(firstTrade.entryProThesis!.forwardPeEst).not.toBeNull();
-    expect(firstTrade.entryProThesis!.tags.length).toBeGreaterThanOrEqual(3);
-    expect(firstTrade.entryProThesis!.summary).toContain("Fwd P/E");
+    expect(firstTrade.entryProThesis!.forwardPe).toBeNull();
+    expect(firstTrade.entryProThesis!.tags.length).toBeGreaterThanOrEqual(2);
+    expect(firstTrade.entryProThesis!.rsi14).not.toBeNull();
   });
 });
 

@@ -16,11 +16,11 @@ import {
   RadarIndicatorContext,
   precomputeRadarContext,
 } from "@/lib/radar/patterns";
+import type { YahooLiveFundamentals } from "@/lib/market/yahoo";
 import { Candle, MarketType } from "@/lib/types";
 import {
   PayoutFrequency,
   QualityTier,
-  computeCausalValuationSnapshot,
   getAssetProfile,
 } from "./fundamentals";
 
@@ -40,17 +40,16 @@ export interface ProExecutionThesis {
   resistancePrice: number | null;
   distResistancePct: number | null;
   drawdown52wPct: number;
-  forwardPeEst: number | null;
-  pe5yAvg: number | null;
-  peDiscountVs5yPct: number | null;
-  evEbitdaEst: number | null;
+  // Strictly real Yahoo Finance live fundamentals (null when unavailable — never fabricated)
+  forwardPe: number | null;
+  trailingPe: number | null;
+  evEbitda: number | null;
   operatingMarginPct: number | null;
-  epsGrowthPct: number | null;
+  earningsGrowthPct: number | null;
   roePct: number | null;
-  beta: number;
-  bondYtmPct?: number;
-  bondDurationYrs?: number;
-  valuationLabel: string;
+  beta: number | null;
+  dividendYieldPct: number | null;
+  fundamentalsSource: "Yahoo Finance" | null;
 }
 
 export type OpportunityStatus =
@@ -1118,9 +1117,10 @@ export function evaluateStrategyAtBar(
 }
 
 /**
- * Strictly causal institutional technical + fundamental thesis generator for Modo Pro.
+ * Strictly causal institutional technical + real fundamental thesis generator for Modo Pro.
  * Evaluates MA crosses (Golden/Death Cross, EMA 20/50), MACD crosses, S/R distances,
- * RSI/ADX/Z-Score/relative volume, and drawdown-adjusted Forward P/E / EV/EBITDA / YTM.
+ * RSI/ADX/Z-Score/relative volume from real candles. Valuation ratios are attached ONLY when
+ * provided by real live Yahoo Finance data (`liveFundamentals`) — never fabricated.
  */
 export function buildCausalProThesis(params: {
   symbol: string;
@@ -1138,10 +1138,9 @@ export function buildCausalProThesis(params: {
   riskRewardRatio?: number;
   compounderScore?: number;
   status?: OpportunityStatus;
+  liveFundamentals?: YahooLiveFundamentals | null;
 }): ProExecutionThesis {
   const {
-    symbol,
-    assetClass,
     idx,
     candles,
     ctx,
@@ -1155,6 +1154,7 @@ export function buildCausalProThesis(params: {
     riskRewardRatio,
     compounderScore,
     status,
+    liveFundamentals = null,
   } = params;
 
   const ema20 = ctx.ema20[idx] ?? null;
@@ -1265,9 +1265,9 @@ export function buildCausalProThesis(params: {
       ? Math.round(((resistancePrice - price) / price) * 1000) / 10
       : null;
 
-  const val = computeCausalValuationSnapshot(symbol, drawdown52wPct, assetClass);
+  const f = liveFundamentals ?? null;
 
-  // Build 4-5 compact monospace tags
+  // Build 4-5 compact monospace tags using 100% real data only
   const tags: string[] = [maShortTag];
   if (side === "SELL" && resistancePrice !== null) {
     tags.push(`R1 ${fmtPx(resistancePrice)}`);
@@ -1279,14 +1279,12 @@ export function buildCausalProThesis(params: {
 
   if (rsi14 !== null) tags.push(`RSI ${rsi14.toFixed(0)}`);
 
-  if (val.forwardPe !== null) {
-    const discStr =
-      val.peDiscountVs5yPct !== null
-        ? ` (${val.peDiscountVs5yPct >= 0 ? "+" : ""}${val.peDiscountVs5yPct.toFixed(0)}% vs 5A)`
-        : "";
-    tags.push(`Fwd P/E ${val.forwardPe.toFixed(1)}x${discStr}`);
-  } else if (val.bondYtmPct !== undefined) {
-    tags.push(`YTM ${val.bondYtmPct.toFixed(1)}%`);
+  if (f?.forwardPe != null) {
+    tags.push(`Fwd P/E ${f.forwardPe.toFixed(1)}x`);
+  } else if (f?.trailingPe != null) {
+    tags.push(`P/E ${f.trailingPe.toFixed(1)}x`);
+  } else if (drawdown52wPct >= 1) {
+    tags.push(`DD52 −${drawdown52wPct.toFixed(1)}%`);
   }
 
   if (macdBullCross || macdBearCross) {
@@ -1298,7 +1296,7 @@ export function buildCausalProThesis(params: {
   // Build concise, information-dense institutional summary
   const parts: string[] = [];
   if (side === "BUY") {
-    parts.push(actionContext ? `${actionContext}.` : "Entrada técnica y fundamental validada.");
+    parts.push(actionContext ? `${actionContext}.` : "Entrada técnica validada.");
     parts.push(maCrossState + (distEma200Pct !== null ? ` (${distEma200Pct >= 0 ? "+" : ""}${distEma200Pct.toFixed(1)}% vs EMA200).` : "."));
     const levelBits: string[] = [];
     if (supportPrice !== null) levelBits.push(`S1 ${fmtPx(supportPrice)} (${distSupportPct?.toFixed(1)}%)`);
@@ -1313,16 +1311,13 @@ export function buildCausalProThesis(params: {
     if (relVolume !== null && relVolume >= 1.15) oscBits.push(`Vol ${relVolume.toFixed(1)}× 20d`);
     parts.push(oscBits.join(" · ") + ".");
 
-    if (val.forwardPe !== null) {
-      const disc =
-        val.peDiscountVs5yPct !== null
-          ? ` (${val.peDiscountVs5yPct >= 0 ? "+" : ""}${val.peDiscountVs5yPct.toFixed(0)}% vs 5A)`
-          : "";
-      const margin = val.operatingMarginPct !== null ? `, M.Op ${val.operatingMarginPct.toFixed(0)}%` : "";
-      const eps = val.epsGrowthPct !== null ? `, EPS ${val.epsGrowthPct >= 0 ? "+" : ""}${val.epsGrowthPct.toFixed(0)}%` : "";
-      parts.push(`Fwd P/E est. ${val.forwardPe.toFixed(1)}x${disc}${margin}${eps}.`);
-    } else if (val.bondYtmPct !== undefined) {
-      parts.push(`YTM est. ${val.bondYtmPct.toFixed(2)}% · Dur. ${(val.bondDurationYrs ?? 6).toFixed(1)}a.`);
+    if (f && (f.forwardPe != null || f.trailingPe != null)) {
+      const fBits: string[] = [];
+      if (f.forwardPe != null) fBits.push(`Fwd P/E ${f.forwardPe.toFixed(1)}x`);
+      else if (f.trailingPe != null) fBits.push(`P/E ${f.trailingPe.toFixed(1)}x`);
+      if (f.operatingMarginPct != null) fBits.push(`M.Op ${f.operatingMarginPct.toFixed(0)}%`);
+      if (f.earningsGrowthPct != null) fBits.push(`EPS ${f.earningsGrowthPct >= 0 ? "+" : ""}${f.earningsGrowthPct.toFixed(0)}%`);
+      parts.push(`${fBits.join(", ")} (Yahoo Finance).`);
     }
   } else if (side === "SELL") {
     parts.push(actionContext ? `${actionContext}.` : "Señal de cautela / recorte o rotación.");
@@ -1333,8 +1328,8 @@ export function buildCausalProThesis(params: {
     oscBits.push(macdState);
     if (resistancePrice !== null) oscBits.push(`R1 ${fmtPx(resistancePrice)}`);
     parts.push(oscBits.join(" · ") + ".");
-    if (val.forwardPe !== null && status === "TAKE_PROFIT") {
-      parts.push(`Fwd P/E est. ${val.forwardPe.toFixed(1)}x (${val.valuationLabel}).`);
+    if (f?.forwardPe != null && status === "TAKE_PROFIT") {
+      parts.push(`Fwd P/E ${f.forwardPe.toFixed(1)}x (Yahoo Finance).`);
     } else if (compounderScore !== undefined) {
       parts.push(`Compounder ${compounderScore}/100 · DD 52s −${drawdown52wPct.toFixed(1)}%.`);
     }
@@ -1349,8 +1344,8 @@ export function buildCausalProThesis(params: {
     if (rsi14 !== null) bits.push(`RSI ${rsi14.toFixed(0)}`);
     if (adx14 !== null) bits.push(`ADX ${adx14.toFixed(0)}`);
     bits.push(macdState);
-    if (val.forwardPe !== null) bits.push(`Fwd P/E ${val.forwardPe.toFixed(1)}x`);
-    else if (val.bondYtmPct !== undefined) bits.push(`YTM ${val.bondYtmPct.toFixed(1)}%`);
+    if (f?.forwardPe != null) bits.push(`Fwd P/E ${f.forwardPe.toFixed(1)}x`);
+    else if (f?.trailingPe != null) bits.push(`P/E ${f.trailingPe.toFixed(1)}x`);
     parts.push(bits.join(" · ") + ".");
   }
 
@@ -1370,17 +1365,15 @@ export function buildCausalProThesis(params: {
     resistancePrice,
     distResistancePct,
     drawdown52wPct: Math.round(drawdown52wPct * 10) / 10,
-    forwardPeEst: val.forwardPe,
-    pe5yAvg: val.pe5yAvg,
-    peDiscountVs5yPct: val.peDiscountVs5yPct,
-    evEbitdaEst: val.evEbitda,
-    operatingMarginPct: val.operatingMarginPct,
-    epsGrowthPct: val.epsGrowthPct,
-    roePct: val.roePct,
-    beta: val.beta,
-    bondYtmPct: val.bondYtmPct,
-    bondDurationYrs: val.bondDurationYrs,
-    valuationLabel: val.valuationLabel,
+    forwardPe: f?.forwardPe ?? null,
+    trailingPe: f?.trailingPe ?? null,
+    evEbitda: f?.evEbitda ?? null,
+    operatingMarginPct: f?.operatingMarginPct ?? null,
+    earningsGrowthPct: f?.earningsGrowthPct ?? null,
+    roePct: f?.roePct ?? null,
+    beta: f?.beta ?? null,
+    dividendYieldPct: f?.dividendYieldPct ?? null,
+    fundamentalsSource: f ? f.source : null,
   };
 }
 
@@ -1396,8 +1389,9 @@ export function analyzeAssetOpportunity(params: {
   primaryStrategy: InvestorStrategyId;
   livePriceOverride?: number;
   liveVenue?: string;
+  liveFundamentals?: YahooLiveFundamentals | null;
 }): AssetOpportunityAnalysis | null {
-  const { symbol, market, candles, visibleFromTime, primaryStrategy, livePriceOverride, liveVenue } = params;
+  const { symbol, market, candles, visibleFromTime, primaryStrategy, livePriceOverride, liveVenue, liveFundamentals } = params;
   if (candles.length < 60) return null;
 
   const profile = getAssetProfile(symbol, market);
@@ -1552,6 +1546,7 @@ export function analyzeAssetOpportunity(params: {
     riskRewardRatio: ev.riskRewardRatio,
     compounderScore: ev.compounderScore,
     status: finalStatus,
+    liveFundamentals,
   });
 
   return {

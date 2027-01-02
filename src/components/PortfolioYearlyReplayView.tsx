@@ -15,8 +15,9 @@ import {
 import {
   ArgentinaMacroData,
   CurrencyMode,
-  computeArsPerformance,
+  computeSimulationArsSummary,
   formatArs,
+  formatUsdExact,
 } from "@/lib/argentina/cedears";
 import type { AnnualBacktestReport } from "@/lib/portfolio/simulator";
 import { getAssetProfile } from "@/lib/portfolio/fundamentals";
@@ -166,15 +167,27 @@ export function PortfolioYearlyReplayView({
           const s = rep.simulation.strategy;
           const bh = rep.simulation.buyAndHold;
           const isUp = s.netReturnPct >= 0;
-          const yrM = isArs && argMacro ? argMacro.annualMacro[rep.year] : null;
-          const startArs = yrM ? rep.initialCapital * yrM.cclStart : 0;
-          const endArs = yrM
-            ? s.finalEquity * (rep.isYearToDate ? argMacro!.live.ccl : yrM.cclEnd)
-            : 0;
-          const arsPct = startArs > 0 ? ((endArs - startArs) / startArs) * 100 : 0;
+          const repStartUsd =
+            rep.simulation.monthlyContributionUsd > 0
+              ? rep.simulation.totalContributedUsd
+              : rep.initialCapital;
+          const arsSum = isArs && argMacro
+            ? computeSimulationArsSummary({
+                startUsd: repStartUsd,
+                endUsd: s.finalEquity,
+                fromDate: rep.simulation.fromDate,
+                toDate: rep.simulation.toDate,
+                macro: argMacro,
+                isYearToDate: rep.isYearToDate,
+                monthlyDeposits:
+                  rep.simulation.monthlyContributionUsd > 0
+                    ? rep.simulation.monthlyPlanHistory
+                    : undefined,
+              })
+            : null;
 
           if (isSimple) {
-            const mainPct = isArs && yrM ? arsPct : s.netReturnPct;
+            const mainPct = arsSum ? arsSum.arsReturnPct : s.netReturnPct;
             const mainUp = mainPct >= 0;
             return (
               <button
@@ -206,30 +219,33 @@ export function PortfolioYearlyReplayView({
                     }`}
                   >
                     {mainUp ? "+" : ""}
-                    {mainPct.toFixed(0)}%
+                    {mainPct.toFixed(1)}%
                   </span>
                 </div>
 
                 <div className="mt-3 text-[11px] font-medium text-[var(--text-secondary)]">
-                  Con{" "}
-                  {isArs && yrM
-                    ? formatArs(startArs)
-                    : `US$ ${rep.initialCapital.toLocaleString("en-US")}`}{" "}
-                  pasabas a
+                  {arsSum
+                    ? `Con ${formatArs(arsSum.startArs)} (${formatUsdExact(arsSum.startUsd, 0)}) pasabas a`
+                    : `Con ${formatUsdExact(repStartUsd, 0)} pasabas a`}
                 </div>
 
                 <div className="mt-1 font-mono text-2xl font-bold tracking-tight tabular-nums text-[var(--text-primary)] sm:text-[26px]">
-                  {isArs && yrM ? formatArs(endArs) : fmtUsd(s.finalEquity)}
+                  {arsSum ? formatArs(arsSum.endArs) : formatUsdExact(s.finalEquity)}
                 </div>
 
-                {isArs && yrM && (
-                  <div
-                    className={`mt-1.5 font-mono text-xs font-semibold tabular-nums ${
-                      isUp ? "text-[var(--positive)]" : "text-[var(--negative)]"
-                    }`}
-                  >
-                    {isUp ? "+" : ""}
-                    {s.netReturnPct.toFixed(1)}% en dólares
+                {arsSum && (
+                  <div className="mt-1.5 flex flex-wrap items-center gap-2 font-mono text-xs tabular-nums">
+                    <span className="font-medium text-[var(--text-secondary)]">
+                      ({formatUsdExact(arsSum.endUsd)})
+                    </span>
+                    <span
+                      className={`font-semibold ${
+                        isUp ? "text-[var(--positive)]" : "text-[var(--negative)]"
+                      }`}
+                    >
+                      {isUp ? "+" : ""}
+                      {arsSum.usdReturnPct.toFixed(1)}% en dólares
+                    </span>
                   </div>
                 )}
               </button>
@@ -262,28 +278,28 @@ export function PortfolioYearlyReplayView({
               </div>
 
               <div className="mt-2.5 text-[11px] font-medium text-[var(--text-muted)]">
-                {isArs && yrM
-                  ? `Arrancó: ${formatArs(startArs)} (US$ ${rep.initialCapital.toLocaleString("en-US")})`
-                  : `Arrancó: US$ ${rep.initialCapital.toLocaleString("en-US")}`}
+                {arsSum
+                  ? `Arrancó: ${formatArs(arsSum.startArs)} (${formatUsdExact(arsSum.startUsd, 0)})`
+                  : `Arrancó: ${formatUsdExact(repStartUsd, 0)}`}
               </div>
 
               <div className="mt-1 flex flex-wrap items-baseline gap-2.5">
                 <span className="font-mono text-2xl font-semibold tracking-tight tabular-nums text-[var(--text-primary)]">
-                  {isArs && yrM ? formatArs(endArs) : fmtUsd(s.finalEquity)}
+                  {arsSum ? formatArs(arsSum.endArs) : formatUsdExact(s.finalEquity)}
                 </span>
                 <span
                   className={`font-mono text-sm font-semibold tabular-nums ${
-                    (isArs && yrM ? arsPct >= 0 : isUp)
+                    (arsSum ? arsSum.arsReturnPct >= 0 : isUp)
                       ? "text-[var(--positive)]"
                       : "text-[var(--negative)]"
                   }`}
                 >
-                  {isArs && yrM ? fmtSignedPct(arsPct) : fmtSignedPct(s.netReturnPct)}
+                  {arsSum ? fmtSignedPct(arsSum.arsReturnPct) : fmtSignedPct(s.netReturnPct)}
                 </span>
               </div>
-              {isArs && yrM && (
+              {arsSum && (
                 <div className="mt-0.5 font-mono text-[10.5px] text-[var(--text-secondary)]">
-                  En USD: {fmtUsd(s.finalEquity)} ({fmtSignedPct(s.netReturnPct)})
+                  ({formatUsdExact(arsSum.endUsd)}) · {fmtSignedPct(arsSum.usdReturnPct)} USD
                 </div>
               )}
 
@@ -335,11 +351,17 @@ export function PortfolioYearlyReplayView({
 
       {/* Argentina Pesos & Dólares Banner — Moderado & Pro only */}
       {!isSimple && isArs && argMacro && (() => {
-        const perf = computeArsPerformance({
-          usdReturnPct: sim.strategy.netReturnPct,
+        const activeStartUsd =
+          sim.monthlyContributionUsd > 0 ? sim.totalContributedUsd : activeReport.initialCapital;
+        const perf = computeSimulationArsSummary({
+          startUsd: activeStartUsd,
+          endUsd: sim.strategy.finalEquity,
           fromDate: sim.fromDate,
           toDate: sim.toDate,
           macro: argMacro,
+          isYearToDate: activeReport.isYearToDate,
+          monthlyDeposits:
+            sim.monthlyContributionUsd > 0 ? sim.monthlyPlanHistory : undefined,
         });
         return (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -356,8 +378,8 @@ export function PortfolioYearlyReplayView({
                 {perf.arsReturnPct.toFixed(1)}%
               </div>
               <div className="mt-0.5 font-mono text-[10.5px] text-[var(--text-secondary)]">
-                CCL {perf.cclChangePct >= 0 ? "+" : ""}
-                {perf.cclChangePct.toFixed(1)}% en el período
+                {formatArs(perf.startArs)} → {formatArs(perf.endArs)} · CCL {perf.cclChangePct >= 0 ? "+" : ""}
+                {perf.cclChangePct.toFixed(1)}%
               </div>
             </div>
             <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
@@ -372,8 +394,8 @@ export function PortfolioYearlyReplayView({
                 {perf.usdReturnPct >= 0 ? "+" : ""}
                 {perf.usdReturnPct.toFixed(1)}% USD
               </div>
-              <div className="mt-0.5 text-[10.5px] text-[var(--text-secondary)]">
-                Valuado al Dólar CCL real
+              <div className="mt-0.5 font-mono text-[10.5px] text-[var(--text-secondary)]">
+                {formatUsdExact(perf.startUsd, 0)} → {formatUsdExact(perf.endUsd)}
               </div>
             </div>
           </div>
@@ -447,6 +469,8 @@ export function PortfolioYearlyReplayView({
             selectedTradeKey={selectedTradeKey}
             simpleMode={isSimple}
             proMode={isPro}
+            currencyMode={currencyMode}
+            argMacro={argMacro}
             onSelectTrade={(key) =>
               setSelectedTradeKey((prev) => (prev === key ? null : key))
             }
@@ -703,7 +727,7 @@ export function PortfolioYearlyReplayView({
                       }`}
                     >
                       {win ? "+" : "-"}
-                      {fmtUsd(t.pnlUsd)}
+                      {formatUsdExact(t.pnlUsd)}
                     </span>
                   </div>
                 </button>

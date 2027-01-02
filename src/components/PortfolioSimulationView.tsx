@@ -15,7 +15,9 @@ import {
 import {
   ArgentinaMacroData,
   CurrencyMode,
-  computeArsPerformance,
+  computeSimulationArsSummary,
+  formatArs,
+  formatUsdExact,
 } from "@/lib/argentina/cedears";
 import type { PortfolioSimulationResult } from "@/lib/portfolio/simulator";
 import type { ExperienceLevel } from "@/lib/ui/experience";
@@ -141,11 +143,20 @@ export function PortfolioSimulationView({
 
       {/* Argentina ARS & USD Banner */}
       {isArs && argMacro && (() => {
-        const perf = computeArsPerformance({
-          usdReturnPct: strategy.netReturnPct,
+        const startUsd =
+          simulation.monthlyContributionUsd > 0
+            ? simulation.totalContributedUsd
+            : Math.max(1, strategy.finalEquity - strategy.netReturnUsd);
+        const perf = computeSimulationArsSummary({
+          startUsd,
+          endUsd: strategy.finalEquity,
           fromDate: simulation.fromDate,
           toDate: simulation.toDate,
           macro: argMacro,
+          monthlyDeposits:
+            simulation.monthlyContributionUsd > 0
+              ? simulation.monthlyPlanHistory
+              : undefined,
         });
         return (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -153,13 +164,13 @@ export function PortfolioSimulationView({
               label="Retorno en Pesos (ARS)"
               value={fmtSignedPct(perf.arsReturnPct)}
               valueCls={perf.arsReturnPct >= 0 ? "text-[var(--positive)]" : "text-[var(--negative)]"}
-              sub={`CCL ${fmtSignedPct(perf.cclChangePct)} (${simulation.fromDate} → ${simulation.toDate})`}
+              sub={`${formatArs(perf.startArs)} → ${formatArs(perf.endArs)} · CCL ${fmtSignedPct(perf.cclChangePct)}`}
             />
             <KpiCard
               label="Retorno en Dólares (USD)"
               value={`${fmtSignedPct(perf.usdReturnPct)} USD`}
               valueCls={perf.usdReturnPct >= 0 ? "text-[var(--positive)]" : "text-[var(--negative)]"}
-              sub={`Valuado al Dólar CCL real`}
+              sub={`${formatUsdExact(perf.startUsd, 0)} → ${formatUsdExact(perf.endUsd)}`}
             />
           </div>
         );
@@ -218,6 +229,8 @@ export function PortfolioSimulationView({
             strategyLabel="Estrategia MiPortafolio"
             height={305}
             proMode={isPro}
+            currencyMode={currencyMode}
+            argMacro={argMacro}
           />
         </div>
       </div>

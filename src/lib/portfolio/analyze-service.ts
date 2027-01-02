@@ -1,4 +1,5 @@
 import { fetchHistoricalCandles } from "@/lib/market";
+import { YahooLiveFundamentals, fetchYahooLiveFundamentals } from "@/lib/market/yahoo";
 import {
   DEFAULT_GLOBAL_UNIVERSE,
   InvestorStrategyId,
@@ -100,6 +101,10 @@ export async function runPortfolioStudyAndSimulation(
     uniqueSymbols.map((sym) => ({ symbol: sym, market: inferSymbolMarket(sym) })),
   ).catch(() => ({} as Record<string, { price: number; venue: string }>));
 
+  const liveFundamentalsPromise = fetchYahooLiveFundamentals(
+    uniqueSymbols.filter((sym) => inferSymbolMarket(sym) === "USA"),
+  ).catch(() => ({} as Record<string, YahooLiveFundamentals>));
+
   const simAssets: SimulationAssetInput[] = [];
   const fetchedEntries: Array<{
     symbol: string;
@@ -153,7 +158,10 @@ export async function runPortfolioStudyAndSimulation(
     }
   }
 
-  const liveQuotes = await liveQuotesPromise;
+  const [liveQuotes, liveFundamentals] = await Promise.all([
+    liveQuotesPromise,
+    liveFundamentalsPromise,
+  ]);
 
   const opportunities: AssetOpportunityAnalysis[] = [];
   for (const entry of fetchedEntries) {
@@ -166,6 +174,7 @@ export async function runPortfolioStudyAndSimulation(
       primaryStrategy: params.investorStrategy,
       livePriceOverride: quote?.price,
       liveVenue: quote?.venue,
+      liveFundamentals: liveFundamentals[entry.symbol] ?? null,
     });
     if (analysis) {
       opportunities.push(analysis);

@@ -1,4 +1,5 @@
 import { Candle, TIMEFRAME_SECONDS, Timeframe } from "@/lib/types";
+import { TtlCache } from "./cache";
 
 const YAHOO_HOSTS = [
   "https://query1.finance.yahoo.com",
@@ -364,4 +365,180 @@ export async function fetchYahooHistoricalCandles(
     source: timeframe === "4h" ? `${source} · 4h agregadas` : source,
     warning,
   };
+}
+
+export interface YahooLiveFundamentals {
+  forwardPe: number | null;
+  trailingPe: number | null;
+  evEbitda: number | null;
+  operatingMarginPct: number | null;
+  earningsGrowthPct: number | null;
+  roePct: number | null;
+  beta: number | null;
+  dividendYieldPct: number | null;
+  source: "Yahoo Finance";
+}
+
+const fundamentalsCache = new TtlCache<YahooLiveFundamentals | null>(6 * 60 * 60_000, 300);
+
+function validFinite(v: unknown): number | null {
+  return typeof v === "number" && Number.isFinite(v) ? v : null;
+}
+
+function round1Num(v: number | null): number | null {
+  return v !== null ? Math.round(v * 10) / 10 : null;
+}
+
+function round2Num(v: number | null): number | null {
+  return v !== null ? Math.round(v * 100) / 100 : null;
+}
+
+const NON_EQUITY_SPOT = new Set(["GOLD", "SILVER", "COPPER", "OIL", "USOIL", "NATGAS"]);
+
+/**
+ * Fetches ONLY real live fundamental metrics from Yahoo Finance `quoteSummary`.
+ * Never fabricates or estimates missing ratios — returns `null` for unavailable fields.
+ */
+export async function fetchYahooLiveFundamentals(
+  symbols: string[],
+): Promise<Record<string, YahooLiveFundamentals>> {
+  const unique = Array.from(
+    new Set(
+      symbols
+        .map((s) => s.trim().toUpperCase())
+        .filter(
+          (s) =>
+            Boolean(s) &&
+            !s.endsWith("USDT") &&
+            !s.endsWith("USDC") &&
+            !NON_EQUITY_SPOT.has(s),
+        ),
+    ),
+  );
+
+  const out: Record<string, YahooLiveFundamentals> = {};
+  const toFetch: string[] = [];
+  for (const sym of unique) {
+    const cached = fundamentalsCache.get(sym);
+    if (cached !== undefined) {
+      if (cached) out[sym] = cached;
+    } else {
+      toFetch.push(sym);
+    }
+  }
+  if (toFetch.length === 0) return out;
+
+  const mod = await import("yahoo-finance2").catch(() => null);
+  if (!mod) return out;
+
+  const yf = mod.default as unknown as {
+    suppressNotices?: (notices: string[]) => void;
+    quoteSummary?: (
+      symbol: string,
+      opts: { modules: Array<"summaryDetail" | "defaultKeyStatistics" | "financialData"> },
+    ) => Promise<{
+      summaryDetail?: {
+        forwardPE?: number;
+        trailingPE?: number;
+        beta?: number;
+        dividendYield?: number;
+        trailingAnnualDividendYield?: number;
+      };
+      defaultKeyStatistics?: {
+        forwardPE?: number;
+        enterpriseToEbitda?: number;
+        beta?: number;
+        beta3Year?: number;
+      };
+      financialData?: {
+        operatingMargins?: number;
+        earningsGrowth?: number;
+        returnOnEquity?: number;
+      };
+    }>;
+  };
+
+  if (typeof yf.suppressNotices === "function") {
+    try {
+      yf.suppressNotices(["yahooSurvey", "ripHistorical"]);
+    } catch {
+      // ignore
+    }
+  }
+  if (typeof yf.quoteSummary !== "function") return out;
+
+  const BATCH_SIZE = 6;
+  for (let i = 0; i < toFetch.length; i += BATCH_SIZE) {
+    const batch = toFetch.slice(i, i + BATCH_SIZE);
+    const settled = await Promise.allSettled(
+      batch.map(async (sym) => {
+        const timeoutPromise = new Promise<null>((resolve) =>
+          setTimeout(() => resolve(null), 4_500),
+        );
+        const queryPromise = yf
+          .quoteSummary!(sym, {
+            modules: ["summaryDetail", "defaultKeyStatistics", "financialData"],
+          })
+          .catch(() => null);
+
+        const res = await Promise.race([queryPromise, timeoutPromise]);
+        if (!res) {
+          fundamentalsCache.set(sym, null);
+          return null;
+        }
+
+        const sd = res.summaryDetail;
+        const ks = res.defaultKeyStatistics;
+        const fd = res.financialData;
+
+        const forwardPe = round1Num(validFinite(sd?.forwardPE) ?? validFinite(ks?.forwardPE));
+        const trailingPe = round1Num(validFinite(sd?.trailingPE));
+        const evEbitda = round1Num(validFinite(ks?.enterpriseToEbitda));
+        const opRaw = validFinite(fd?.operatingMargins);
+        const egRaw = validFinite(fd?.earningsGrowth);
+        const roeRaw = validFinite(fd?.returnOnEquity);
+        const divRaw = validFinite(sd?.dividendYield) ?? validFinite(sd?.trailingAnnualDividendYield);
+        const beta = round2Num(
+          validFinite(sd?.beta) ?? validFinite(ks?.beta) ?? validFinite(ks?.beta3Year),
+        );
+
+        const parsed: YahooLiveFundamentals = {
+          forwardPe: forwardPe !== null && forwardPe > 0 && forwardPe < 500 ? forwardPe : null,
+          trailingPe: trailingPe !== null && trailingPe > 0 && trailingPe < 500 ? trailingPe : null,
+          evEbitda: evEbitda !== null && evEbitda > 0 && evEbitda < 300 ? evEbitda : null,
+          operatingMarginPct: opRaw !== null ? round1Num(opRaw * 100) : null,
+          earningsGrowthPct: egRaw !== null ? round1Num(egRaw * 100) : null,
+          roePct: roeRaw !== null ? round1Num(roeRaw * 100) : null,
+          beta,
+          dividendYieldPct: divRaw !== null && divRaw >= 0 && divRaw < 1 ? round2Num(divRaw * 100) : null,
+          source: "Yahoo Finance",
+        };
+
+        const hasAny =
+          parsed.forwardPe !== null ||
+          parsed.trailingPe !== null ||
+          parsed.evEbitda !== null ||
+          parsed.operatingMarginPct !== null ||
+          parsed.earningsGrowthPct !== null ||
+          parsed.roePct !== null ||
+          parsed.beta !== null ||
+          parsed.dividendYieldPct !== null;
+
+        if (!hasAny) {
+          fundamentalsCache.set(sym, null);
+          return null;
+        }
+        fundamentalsCache.set(sym, parsed);
+        return { sym, parsed };
+      }),
+    );
+
+    for (const item of settled) {
+      if (item.status === "fulfilled" && item.value) {
+        out[item.value.sym] = item.value.parsed;
+      }
+    }
+  }
+
+  return out;
 }

@@ -840,7 +840,7 @@ export function OpportunityInspectorCard({
                 {opp.riskRewardRatio.toFixed(1)}R
               </div>
               <div className="font-sans text-[9.5px] text-[var(--text-muted)]">
-                Beta {opp.proThesis.beta.toFixed(2)}
+                {opp.proThesis.beta !== null ? `Beta ${opp.proThesis.beta.toFixed(2)}` : `DD52 −${opp.drawdownFrom52wHighPct.toFixed(1)}%`}
               </div>
             </div>
           </div>
@@ -848,34 +848,35 @@ export function OpportunityInspectorCard({
           {/* Valuación & Fundamentales */}
           <div className="mt-3 flex items-center justify-between text-[10px]">
             <span className="font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-              Valuación &amp; Fundamentales
-            </span>
-            <span className="font-medium text-[var(--text-secondary)]">
-              {opp.proThesis.valuationLabel}
+              {opp.proThesis.fundamentalsSource
+                ? `Fundamentales (${opp.proThesis.fundamentalsSource})`
+                : "Métricas de Mercado (Velas reales)"}
             </span>
           </div>
 
-          {opp.proThesis.forwardPeEst !== null ? (
+          {opp.proThesis.fundamentalsSource &&
+          (opp.proThesis.forwardPe !== null ||
+            opp.proThesis.trailingPe !== null ||
+            opp.proThesis.evEbitda !== null ||
+            opp.proThesis.operatingMarginPct !== null ||
+            opp.proThesis.earningsGrowthPct !== null ||
+            opp.proThesis.roePct !== null) ? (
             <div className="mt-1.5 grid grid-cols-3 gap-1.5 font-mono text-[10.5px] tabular-nums">
               <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 py-1.5">
-                <div className="font-sans text-[9.5px] text-[var(--text-muted)]">Fwd P/E est.</div>
+                <div className="font-sans text-[9.5px] text-[var(--text-muted)]">Fwd P/E</div>
                 <div className="mt-0.5 font-semibold text-[var(--text-primary)]">
-                  {opp.proThesis.forwardPeEst.toFixed(1)}x
+                  {opp.proThesis.forwardPe !== null ? `${opp.proThesis.forwardPe.toFixed(1)}x` : "—"}
                 </div>
-                {opp.proThesis.peDiscountVs5yPct !== null && (
-                  <div className={`text-[9.5px] ${opp.proThesis.peDiscountVs5yPct <= 0 ? "text-[var(--positive)]" : "text-[var(--warning)]"}`}>
-                    {opp.proThesis.peDiscountVs5yPct >= 0 ? "+" : ""}
-                    {opp.proThesis.peDiscountVs5yPct.toFixed(0)}% vs 5A
+                {opp.proThesis.trailingPe !== null && (
+                  <div className="font-sans text-[9.5px] text-[var(--text-muted)]">
+                    TTM: {opp.proThesis.trailingPe.toFixed(1)}x
                   </div>
                 )}
               </div>
               <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 py-1.5">
                 <div className="font-sans text-[9.5px] text-[var(--text-muted)]">EV / EBITDA</div>
                 <div className="mt-0.5 font-semibold text-[var(--text-primary)]">
-                  {opp.proThesis.evEbitdaEst !== null ? `${opp.proThesis.evEbitdaEst.toFixed(1)}x` : "N/A"}
-                </div>
-                <div className="font-sans text-[9.5px] text-[var(--text-muted)]">
-                  P/E 5A: {opp.proThesis.pe5yAvg?.toFixed(1) ?? "—"}x
+                  {opp.proThesis.evEbitda !== null ? `${opp.proThesis.evEbitda.toFixed(1)}x` : "—"}
                 </div>
               </div>
               <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 py-1.5">
@@ -885,50 +886,25 @@ export function OpportunityInspectorCard({
                 </div>
               </div>
               <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 py-1.5">
-                <div className="font-sans text-[9.5px] text-[var(--text-muted)]">Crec. EPS</div>
-                <div className={`mt-0.5 font-semibold ${(opp.proThesis.epsGrowthPct ?? 0) >= 0 ? "text-[var(--positive)]" : "text-[var(--negative)]"}`}>
-                  {opp.proThesis.epsGrowthPct !== null
-                    ? `${opp.proThesis.epsGrowthPct >= 0 ? "+" : ""}${opp.proThesis.epsGrowthPct.toFixed(1)}%`
+                <div className="font-sans text-[9.5px] text-[var(--text-muted)]">Crec. Gan.</div>
+                <div className={`mt-0.5 font-semibold ${(opp.proThesis.earningsGrowthPct ?? 0) >= 0 ? "text-[var(--positive)]" : "text-[var(--negative)]"}`}>
+                  {opp.proThesis.earningsGrowthPct !== null
+                    ? `${opp.proThesis.earningsGrowthPct >= 0 ? "+" : ""}${opp.proThesis.earningsGrowthPct.toFixed(1)}%`
                     : "—"}
                 </div>
               </div>
               <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 py-1.5">
                 <div className="font-sans text-[9.5px] text-[var(--text-muted)]">ROE</div>
                 <div className="mt-0.5 font-semibold text-[var(--text-primary)]">
-                  {opp.proThesis.roePct !== null ? `${opp.proThesis.roePct.toFixed(0)}%` : "—"}
+                  {opp.proThesis.roePct !== null ? `${opp.proThesis.roePct.toFixed(1)}%` : "—"}
                 </div>
               </div>
               <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 py-1.5">
                 <div className="font-sans text-[9.5px] text-[var(--text-muted)]">Div. Yield</div>
                 <div className="mt-0.5 font-semibold text-[var(--text-primary)]">
-                  {opp.dividendYieldPct.toFixed(2)}%
-                </div>
-              </div>
-            </div>
-          ) : opp.proThesis.bondYtmPct !== undefined ? (
-            <div className="mt-1.5 grid grid-cols-2 gap-1.5 font-mono text-[10.5px] tabular-nums">
-              <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1.5">
-                <div className="font-sans text-[9.5px] text-[var(--text-muted)]">YTM estimado</div>
-                <div className="mt-0.5 font-semibold text-[var(--positive)]">
-                  {opp.proThesis.bondYtmPct.toFixed(2)}%
-                </div>
-              </div>
-              <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1.5">
-                <div className="font-sans text-[9.5px] text-[var(--text-muted)]">Duración efectiva</div>
-                <div className="mt-0.5 font-semibold text-[var(--text-primary)]">
-                  {(opp.proThesis.bondDurationYrs ?? 0).toFixed(1)} años
-                </div>
-              </div>
-              <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1.5">
-                <div className="font-sans text-[9.5px] text-[var(--text-muted)]">Beta</div>
-                <div className="mt-0.5 font-semibold text-[var(--text-primary)]">
-                  {opp.proThesis.beta.toFixed(2)}
-                </div>
-              </div>
-              <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1.5">
-                <div className="font-sans text-[9.5px] text-[var(--text-muted)]">Volatilidad anual</div>
-                <div className="mt-0.5 font-semibold text-[var(--text-primary)]">
-                  {opp.annualizedVolPct.toFixed(1)}%
+                  {opp.proThesis.dividendYieldPct !== null
+                    ? `${opp.proThesis.dividendYieldPct.toFixed(2)}%`
+                    : "—"}
                 </div>
               </div>
             </div>
@@ -941,15 +917,16 @@ export function OpportunityInspectorCard({
                 </div>
               </div>
               <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1.5">
-                <div className="font-sans text-[9.5px] text-[var(--text-muted)]">Beta</div>
-                <div className="mt-0.5 font-semibold text-[var(--text-primary)]">
-                  {opp.proThesis.beta.toFixed(2)}
-                </div>
-              </div>
-              <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1.5">
                 <div className="font-sans text-[9.5px] text-[var(--text-muted)]">Drawdown 52s</div>
                 <div className="mt-0.5 font-semibold text-[var(--text-primary)]">
                   −{opp.drawdownFrom52wHighPct.toFixed(1)}%
+                </div>
+              </div>
+              <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1.5">
+                <div className="font-sans text-[9.5px] text-[var(--text-muted)]">Retorno 60d</div>
+                <div className={`mt-0.5 font-semibold ${opp.ret60dPct >= 0 ? "text-[var(--positive)]" : "text-[var(--negative)]"}`}>
+                  {opp.ret60dPct >= 0 ? "+" : ""}
+                  {opp.ret60dPct.toFixed(1)}%
                 </div>
               </div>
               <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1.5">

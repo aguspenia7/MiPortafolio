@@ -172,6 +172,70 @@ export function formatArs(amount: number, decimals = 0): string {
   })}`;
 }
 
+export function formatUsdExact(amount: number, decimals = 2): string {
+  const safe = Number.isFinite(amount) ? Math.abs(amount) : 0;
+  return `US$ ${safe.toLocaleString("en-US", {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  })}`;
+}
+
+export interface SimulationArsSummary {
+  cclStart: number;
+  cclEnd: number;
+  cclChangePct: number;
+  startUsd: number;
+  endUsd: number;
+  startArs: number;
+  endArs: number;
+  usdReturnPct: number;
+  arsReturnPct: number;
+}
+
+/**
+ * Single source of truth for ARS & USD simulation returns so every card, banner,
+ * and chart agrees to the exact peso and exact percentage with zero drift.
+ */
+export function computeSimulationArsSummary(params: {
+  startUsd: number;
+  endUsd: number;
+  fromDate: string;
+  toDate: string;
+  macro: ArgentinaMacroData;
+  isYearToDate?: boolean;
+  monthlyDeposits?: Array<{ month: string; depositedUsd: number }>;
+}): SimulationArsSummary {
+  const { startUsd, endUsd, fromDate, toDate, macro, isYearToDate, monthlyDeposits } = params;
+  const fallbackCcl = macro.live.ccl > 0 ? macro.live.ccl : 1750;
+  const cclStart = findCclForDate(macro.cclHistory, fromDate, fallbackCcl);
+  const cclEnd = isYearToDate ? fallbackCcl : findCclForDate(macro.cclHistory, toDate, fallbackCcl);
+
+  let startArs = startUsd * cclStart;
+  if (monthlyDeposits && monthlyDeposits.length > 0) {
+    startArs = monthlyDeposits.reduce((sum, dep) => {
+      const depCcl = findCclForDate(macro.cclHistory, `${dep.month}-01`, fallbackCcl);
+      return sum + dep.depositedUsd * depCcl;
+    }, 0);
+  }
+
+  const endArs = endUsd * cclEnd;
+  const usdReturnPct = startUsd > 0 ? ((endUsd - startUsd) / startUsd) * 100 : 0;
+  const arsReturnPct = startArs > 0 ? ((endArs - startArs) / startArs) * 100 : 0;
+  const cclChangePct = cclStart > 0 ? ((cclEnd - cclStart) / cclStart) * 100 : 0;
+
+  return {
+    cclStart,
+    cclEnd,
+    cclChangePct,
+    startUsd,
+    endUsd,
+    startArs,
+    endArs,
+    usdReturnPct,
+    arsReturnPct,
+  };
+}
+
 export function findCclForDate(
   cclHistory: Array<{ date: string; sell: number }>,
   dateStr: string,

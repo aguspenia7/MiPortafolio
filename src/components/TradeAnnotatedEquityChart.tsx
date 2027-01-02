@@ -14,6 +14,13 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import {
+  ArgentinaMacroData,
+  CurrencyMode,
+  findCclForDate,
+  formatArs,
+  formatUsdExact,
+} from "@/lib/argentina/cedears";
 import type {
   SimulatedChartEvent,
   SimulatedPortfolioTrade,
@@ -306,6 +313,8 @@ interface TradeAnnotatedEquityChartProps {
   selectedTradeKey?: string | null;
   simpleMode?: boolean;
   proMode?: boolean;
+  currencyMode?: CurrencyMode;
+  argMacro?: ArgentinaMacroData | null;
   onSelectTrade?: (tradeKey: string, trade: SimulatedPortfolioTrade) => void;
 }
 
@@ -320,8 +329,11 @@ export function TradeAnnotatedEquityChart({
   selectedTradeKey = null,
   simpleMode = false,
   proMode = false,
+  currencyMode = "USD",
+  argMacro = null,
   onSelectTrade,
 }: TradeAnnotatedEquityChartProps) {
+  const isArs = currencyMode === "ARS" && argMacro !== null;
   const [zoomRange, setZoomRange] = useState<[number, number] | null>(null);
   const [dragStartDate, setDragStartDate] = useState<string | null>(null);
   const [dragEndDate, setDragEndDate] = useState<string | null>(null);
@@ -381,19 +393,57 @@ export function TradeAnnotatedEquityChart({
     return () => el.removeEventListener("wheel", handleWheel);
   }, [equityCurve.length, minWindow]);
 
+  // Enrich full curve with exact real daily CCL so ARS values match Year Cards to the exact peso
+  const enrichedCurve = useMemo(() => {
+    const fallbackCcl = argMacro?.live.ccl && argMacro.live.ccl > 0 ? argMacro.live.ccl : 1;
+    let prevContribUsd = 0;
+    let cumContribArs = 0;
+    return equityCurve.map((pt, idx) => {
+      const isLastYtd = isYearToDate && idx === equityCurve.length - 1;
+      const dayCcl = isArs && argMacro
+        ? isLastYtd
+          ? fallbackCcl
+          : findCclForDate(argMacro.cclHistory, pt.date, fallbackCcl)
+        : 1;
+
+      const curContribUsd = pt.contributedUsd ?? 0;
+      let plotContributed: number | undefined;
+      if (curContribUsd > 0) {
+        if (isArs) {
+          const deltaUsd = Math.max(0, curContribUsd - prevContribUsd);
+          if (idx === 0 || deltaUsd > 0) {
+            cumContribArs += (idx === 0 ? curContribUsd : deltaUsd) * dayCcl;
+          }
+          plotContributed = cumContribArs;
+        } else {
+          plotContributed = curContribUsd;
+        }
+        prevContribUsd = curContribUsd;
+      }
+
+      return {
+        ...pt,
+        dayCcl,
+        plotStrategyEquity: isArs ? pt.strategyEquity * dayCcl : pt.strategyEquity,
+        plotBuyAndHoldEquity: isArs ? pt.buyAndHoldEquity * dayCcl : pt.buyAndHoldEquity,
+        plotContributed,
+      };
+    });
+  }, [equityCurve, isArs, argMacro, isYearToDate]);
+
   const visibleCurve = useMemo(() => {
-    if (!zoomRange || equityCurve.length < 4) return equityCurve;
-    const s = Math.max(0, Math.min(equityCurve.length - 2, zoomRange[0]));
-    const e = Math.max(s + 1, Math.min(equityCurve.length - 1, zoomRange[1]));
-    return equityCurve.slice(s, e + 1);
-  }, [equityCurve, zoomRange]);
+    if (!zoomRange || enrichedCurve.length < 4) return enrichedCurve;
+    const s = Math.max(0, Math.min(enrichedCurve.length - 2, zoomRange[0]));
+    const e = Math.max(s + 1, Math.min(enrichedCurve.length - 1, zoomRange[1]));
+    return enrichedCurve.slice(s, e + 1);
+  }, [enrichedCurve, zoomRange]);
 
   const hasContributedLine = useMemo(
     () => visibleCurve.some((p) => (p.contributedUsd ?? 0) > 0),
     [visibleCurve],
   );
 
-  const { events, totalBuys, totalSells, eventsByDate } = useMemo(
+  const { events: rawEvents, totalBuys, totalSells, eventsByDate } = useMemo(
     () =>
       buildChartTradeEvents({
         equityCurve: visibleCurve,
@@ -405,6 +455,14 @@ export function TradeAnnotatedEquityChart({
       }),
     [visibleCurve, trades, chartEvents, isYearToDate, symbolFilter, zoomRange],
   );
+
+  const events = useMemo(() => {
+    if (!isArs) return rawEvents;
+    return rawEvents.map((ev) => {
+      const pt = visibleCurve[ev.curveIdx];
+      return pt ? { ...ev, equity: pt.plotStrategyEquity } : ev;
+    });
+  }, [rawEvents, isArs, visibleCurve]);
 
   const isZoomed = zoomRange !== null;
 
@@ -636,31 +694,48 @@ export function TradeAnnotatedEquityChart({
               axisLine={false}
               domain={["auto", "auto"]}
               padding={{ top: 28, bottom: 28 }}
-              tickFormatter={(v: number) => `$${(v / 1000).toFixed(1)}k`}
-              width={50}
+              tickFormatter={(v: number) =>
+                isArs
+                  ? v >= 1_000_000
+                    ? `$${(v / 1_000_000).toFixed(1)}M`
+                    : `$${(v / 1000).toFixed(0)}k`
+                  : `US$${(v / 1000).toFixed(1)}k`
+              }
+              width={isArs ? 62 : 66}
             />
             <Tooltip
               content={({ active, payload }) => {
                 if (!active || !payload?.length) return null;
-                const pt = payload[0].payload as SimulationEquityPoint;
+                const pt = payload[0].payload as typeof visibleCurve[number];
                 const dayEvents = eventsByDate.get(pt.date) ?? [];
                 if (simpleMode) {
                   return (
-                    <div className="max-w-[240px] rounded-xl border border-[var(--border-strong)] bg-[var(--bg-card)] px-3 py-2.5 text-[11px] shadow-lg">
+                    <div className="max-w-[270px] rounded-xl border border-[var(--border-strong)] bg-[var(--bg-card)] px-3 py-2.5 text-[11px] shadow-lg">
                       <div className="font-mono text-[10px] text-[var(--text-muted)]">
                         {pt.date}
                       </div>
                       <div className="mt-1 flex items-baseline justify-between gap-3">
                         <span className="text-[var(--text-secondary)]">Tu cartera</span>
-                        <span className="font-mono text-xs font-bold text-[var(--text-primary)]">
-                          {fmtUsd(pt.strategyEquity)}
+                        <span className="text-right font-mono text-xs font-bold text-[var(--text-primary)]">
+                          {isArs ? (
+                            <>
+                              {formatArs(pt.plotStrategyEquity)}
+                              <span className="block text-[10px] font-medium text-[var(--text-muted)]">
+                                ({formatUsdExact(pt.strategyEquity)})
+                              </span>
+                            </>
+                          ) : (
+                            formatUsdExact(pt.strategyEquity)
+                          )}
                         </span>
                       </div>
                       {pt.contributedUsd !== undefined && pt.contributedUsd > 0 && (
-                        <div className="mt-0.5 flex items-baseline justify-between gap-3">
+                        <div className="mt-1 flex items-baseline justify-between gap-3">
                           <span className="text-[var(--text-muted)]">Aportaste</span>
-                          <span className="font-mono text-[11px] font-medium text-[var(--text-secondary)]">
-                            {fmtUsd(pt.contributedUsd)}
+                          <span className="text-right font-mono text-[11px] font-medium text-[var(--text-secondary)]">
+                            {isArs && pt.plotContributed !== undefined
+                              ? `${formatArs(pt.plotContributed)} (${formatUsdExact(pt.contributedUsd, 0)})`
+                              : formatUsdExact(pt.contributedUsd, 0)}
                           </span>
                         </div>
                       )}
@@ -708,19 +783,29 @@ export function TradeAnnotatedEquityChart({
                   );
                 }
                 return (
-                  <div className={`${proMode ? "max-w-[340px]" : "max-w-[270px]"} rounded-lg border border-[var(--border-strong)] bg-[var(--bg-card)] px-3 py-2 font-mono text-[11px] shadow-lg`}>
+                  <div className={`${proMode ? "max-w-[350px]" : "max-w-[290px]"} rounded-lg border border-[var(--border-strong)] bg-[var(--bg-card)] px-3 py-2 font-mono text-[11px] shadow-lg`}>
                     <div className="text-[10px] text-[var(--text-muted)]">
                       {pt.date}
+                      {isArs ? ` · CCL $${pt.dayCcl.toLocaleString("es-AR", { maximumFractionDigits: 0 })}` : ""}
                     </div>
                     <div className="mt-1 font-semibold text-[var(--text-primary)]">
-                      Cartera: {fmtUsd(pt.strategyEquity)}
+                      Cartera:{" "}
+                      {isArs
+                        ? `${formatArs(pt.plotStrategyEquity)} (${formatUsdExact(pt.strategyEquity)})`
+                        : formatUsdExact(pt.strategyEquity)}
                     </div>
                     <div className="text-[var(--text-secondary)]">
-                      Buy &amp; Hold: {fmtUsd(pt.buyAndHoldEquity)}
+                      Buy &amp; Hold:{" "}
+                      {isArs
+                        ? `${formatArs(pt.plotBuyAndHoldEquity)} (${formatUsdExact(pt.buyAndHoldEquity)})`
+                        : formatUsdExact(pt.buyAndHoldEquity)}
                     </div>
                     {pt.contributedUsd !== undefined && pt.contributedUsd > 0 && (
                       <div className="text-[var(--text-muted)]">
-                        Aportado: {fmtUsd(pt.contributedUsd)}
+                        Aportado:{" "}
+                        {isArs && pt.plotContributed !== undefined
+                          ? `${formatArs(pt.plotContributed)} (${formatUsdExact(pt.contributedUsd, 0)})`
+                          : formatUsdExact(pt.contributedUsd, 0)}
                       </div>
                     )}
                     <div className="mt-0.5 text-[var(--text-muted)]">
@@ -762,7 +847,7 @@ export function TradeAnnotatedEquityChart({
                                     {isBuy ? "COMPRA" : "VENTA"}
                                   </span>
                                   <span className="font-mono text-[10.5px] font-semibold text-[var(--text-primary)]">
-                                    {ev.symbol} @ ${ev.price.toFixed(2)}
+                                    {ev.symbol} @ US$ {ev.price.toFixed(2)}
                                   </span>
                                 </div>
                                 {!isBuy && ev.pnlPct !== undefined && (
@@ -815,8 +900,8 @@ export function TradeAnnotatedEquityChart({
             <Legend wrapperStyle={{ fontSize: "11px" }} />
             <Line
               type="monotone"
-              dataKey="strategyEquity"
-              name={simpleMode ? "Tu dinero" : strategyLabel}
+              dataKey="plotStrategyEquity"
+              name={simpleMode ? (isArs ? "Tu dinero (ARS)" : "Tu dinero (USD)") : strategyLabel}
               stroke={simpleMode ? "var(--positive)" : "var(--brand-accent)"}
               strokeWidth={simpleMode ? 2.5 : 2}
               dot={false}
@@ -825,7 +910,7 @@ export function TradeAnnotatedEquityChart({
             {!simpleMode && (
               <Line
                 type="monotone"
-                dataKey="buyAndHoldEquity"
+                dataKey="plotBuyAndHoldEquity"
                 name="Buy & Hold"
                 stroke="var(--chart-benchmark)"
                 strokeWidth={1.5}
@@ -837,7 +922,7 @@ export function TradeAnnotatedEquityChart({
             {hasContributedLine && (
               <Line
                 type="stepAfter"
-                dataKey="contributedUsd"
+                dataKey="plotContributed"
                 name={simpleMode ? "Lo que aportaste" : "Capital aportado"}
                 stroke="#f59e0b"
                 strokeWidth={1.3}

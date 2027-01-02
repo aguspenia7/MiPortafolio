@@ -16,6 +16,7 @@ import {
   ArgentinaMacroData,
   CurrencyMode,
   formatArs,
+  formatUsdExact,
   getCedearSpec,
 } from "@/lib/argentina/cedears";
 import {
@@ -430,12 +431,15 @@ export function DividendCalculatorPanel({
                 ? formatArs(calc.annualNetUsd * ccl)
                 : fmtUsd2(calc.annualNetUsd)}
             </div>
-            <div className="mt-1.5 text-xs text-[var(--text-secondary)]">
+            <div className="mt-1.5 font-mono text-xs text-[var(--text-secondary)]">
+              {isArs
+                ? `(${formatUsdExact(calc.annualNetUsd, 0)}/año) · `
+                : ""}
               Si reinvertís 10 años:{" "}
               <strong className="font-mono font-semibold text-[var(--positive)]">
                 {isArs
-                  ? `${formatArs((year10?.annualDivWithDrip ?? 0) * ccl)}/año`
-                  : `${fmtUsd(year10?.annualDivWithDrip ?? 0)}/año`}
+                  ? `${formatArs((year10?.annualDivWithDrip ?? 0) * ccl)}/año (${formatUsdExact(year10?.annualDivWithDrip ?? 0, 0)})`
+                  : `${formatUsdExact(year10?.annualDivWithDrip ?? 0, 0)}/año`}
               </strong>
             </div>
           </div>
@@ -618,6 +622,11 @@ export function DividendCalculatorPanel({
                     {isArs
                       ? `${formatArs(a.monthlyNetUsd * ccl)}/mes`
                       : `${fmtUsd2(a.monthlyNetUsd)}/mes`}
+                    {isArs && (
+                      <span className="ml-1.5 text-[11px] font-medium text-[var(--text-secondary)]">
+                        ({formatUsdExact(a.monthlyNetUsd)}/mes)
+                      </span>
+                    )}
                   </div>
                 </div>
               );

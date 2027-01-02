@@ -4,6 +4,7 @@ import {
   computeArsPerformance,
   computeCedearPriceArs,
   computeCumulativeInflationPct,
+  computeSimulationArsSummary,
   getCedearSpec,
   isPortfolioCedearFriendly,
 } from "@/lib/argentina/cedears";
@@ -99,5 +100,57 @@ describe("Argentina CEDEARs parity & inflation math", () => {
         expect(getCedearSpec(h.symbol)).not.toBeNull();
       }
     }
+  });
+
+  it("computes consistent ARS/USD simulation summaries matching exact historical CCL dates", () => {
+    const macro: ArgentinaMacroData = {
+      live: { ccl: 1751, mep: 1668, oficial: 1650, blue: 1720, updatedAt: "2026-12-31T00:00:00Z" },
+      annualMacro: {},
+      cclHistory: [
+        { date: "2026-01-01", sell: 1523.3 },
+        { date: "2026-02-01", sell: 1600.0 },
+        { date: "2026-12-31", sell: 1751.0 },
+      ],
+      inflationMonthly: [],
+      fallback: false,
+    };
+
+    const lump = computeSimulationArsSummary({
+      startUsd: 10000,
+      endUsd: 11312.97,
+      fromDate: "2026-01-02",
+      toDate: "2026-12-31",
+      macro,
+    });
+    expect(lump.startArs).toBeCloseTo(15_233_000, 0);
+    expect(lump.endArs).toBeCloseTo(19_809_010, -1);
+    expect(lump.usdReturnPct).toBeCloseTo(13.13, 1);
+    expect(lump.arsReturnPct).toBeCloseTo(30.04, 1);
+
+    // Loss case stays honestly negative in USD even if CCL rose
+    const loss = computeSimulationArsSummary({
+      startUsd: 10000,
+      endUsd: 9000,
+      fromDate: "2026-01-02",
+      toDate: "2026-12-31",
+      macro,
+    });
+    expect(loss.usdReturnPct).toBeCloseTo(-10, 1);
+    expect(loss.endArs).toBeCloseTo(15_759_000, 0);
+
+    // Monthly deposits weighted by each deposit month's CCL
+    const dca = computeSimulationArsSummary({
+      startUsd: 200,
+      endUsd: 220,
+      fromDate: "2026-01-02",
+      toDate: "2026-12-31",
+      macro,
+      monthlyDeposits: [
+        { month: "2026-01", depositedUsd: 100 },
+        { month: "2026-02", depositedUsd: 100 },
+      ],
+    });
+    expect(dca.startArs).toBeCloseTo(100 * 1523.3 + 100 * 1600, 0);
+    expect(dca.endArs).toBeCloseTo(220 * 1751, 0);
   });
 });
