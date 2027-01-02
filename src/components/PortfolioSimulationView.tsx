@@ -6,9 +6,6 @@ import {
   Area,
   AreaChart,
   CartesianGrid,
-  Legend,
-  Line,
-  LineChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -21,6 +18,7 @@ import {
 } from "@/lib/argentina/cedears";
 import type { PortfolioSimulationResult } from "@/lib/portfolio/simulator";
 import { AssetLogo } from "./AssetLogo";
+import { TradeAnnotatedEquityChart } from "./TradeAnnotatedEquityChart";
 
 interface PortfolioSimulationViewProps {
   simulation: PortfolioSimulationResult | null;
@@ -201,69 +199,13 @@ export function PortfolioSimulationView({
           </span>
         </div>
 
-        <div className="h-[290px] w-full">
-          <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={equityCurve}>
-              <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" vertical={false} />
-              <XAxis
-                dataKey="date"
-                stroke="var(--text-muted)"
-                fontSize={11}
-                tickLine={false}
-                axisLine={false}
-                minTickGap={56}
-              />
-              <YAxis
-                stroke="var(--text-muted)"
-                fontSize={11}
-                tickLine={false}
-                axisLine={false}
-                domain={["auto", "auto"]}
-                tickFormatter={(v: number) => `$${(v / 1000).toFixed(1)}k`}
-                width={52}
-              />
-              <Tooltip
-                content={({ active, payload }) => {
-                  if (!active || !payload?.length) return null;
-                  const pt = payload[0].payload as typeof equityCurve[number];
-                  return (
-                    <div className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg-card)] px-3 py-2 font-mono text-[11px] shadow-md">
-                      <div className="text-[10px] text-[var(--text-muted)]">{pt.date}</div>
-                      <div className="mt-1 font-semibold text-[var(--text-primary)]">
-                        Estrategia: {fmtUsd(pt.strategyEquity)}
-                      </div>
-                      <div className="text-[var(--text-secondary)]">
-                        Buy &amp; Hold: {fmtUsd(pt.buyAndHoldEquity)}
-                      </div>
-                      <div className="mt-0.5 text-[var(--text-muted)]">
-                        Liquidez: {pt.cashPct.toFixed(1)}%
-                      </div>
-                    </div>
-                  );
-                }}
-              />
-              <Legend wrapperStyle={{ fontSize: "11px" }} />
-              <Line
-                type="monotone"
-                dataKey="strategyEquity"
-                name="Estrategia MiPortafolio"
-                stroke="var(--brand-accent)"
-                strokeWidth={2}
-                dot={false}
-                isAnimationActive={false}
-              />
-              <Line
-                type="monotone"
-                dataKey="buyAndHoldEquity"
-                name="Buy & Hold"
-                stroke="var(--chart-benchmark)"
-                strokeWidth={1.5}
-                strokeDasharray="4 4"
-                dot={false}
-                isAnimationActive={false}
-              />
-            </LineChart>
-          </ResponsiveContainer>
+        <div className="w-full">
+          <TradeAnnotatedEquityChart
+            equityCurve={equityCurve}
+            trades={trades}
+            strategyLabel="Estrategia MiPortafolio"
+            height={305}
+          />
         </div>
       </div>
 

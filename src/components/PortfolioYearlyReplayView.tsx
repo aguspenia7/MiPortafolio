@@ -1,16 +1,12 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, ShieldCheck, TrendingDown, TrendingUp } from "lucide-react";
 import {
   Area,
   AreaChart,
   CartesianGrid,
-  Legend,
-  Line,
-  LineChart,
   ResponsiveContainer,
-  Tooltip,
   XAxis,
   YAxis,
 } from "recharts";
@@ -23,6 +19,11 @@ import {
 import type { AnnualBacktestReport } from "@/lib/portfolio/simulator";
 import type { ExperienceLevel } from "@/lib/ui/experience";
 import { AssetLogo } from "./AssetLogo";
+import {
+  TradeAnnotatedEquityChart,
+  getTradeExitReasonLabel,
+  makeTradeKey,
+} from "./TradeAnnotatedEquityChart";
 
 interface PortfolioYearlyReplayViewProps {
   reports: AnnualBacktestReport[];
@@ -70,8 +71,16 @@ export function PortfolioYearlyReplayView({
 }: PortfolioYearlyReplayViewProps) {
   const [symbolFilter, setSymbolFilter] = useState<string>("ALL");
   const [outcomeFilter, setOutcomeFilter] = useState<TradeOutcomeFilter>("ALL");
+  const [selectedTradeKey, setSelectedTradeKey] = useState<string | null>(null);
+  const rowRefs = useRef<Record<string, HTMLTableRowElement | null>>({});
   const isSimple = experienceLevel === "BEGINNER";
   const isArs = currencyMode === "ARS" && argMacro !== null;
+
+  useEffect(() => {
+    if (!selectedTradeKey) return;
+    const el = rowRefs.current[selectedTradeKey];
+    if (el) el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }, [selectedTradeKey]);
 
   const activeReport =
     reports.find((r) => r.year === selectedYear) ?? reports[0] ?? null;
@@ -86,9 +95,9 @@ export function PortfolioYearlyReplayView({
   const filteredTrades = useMemo(() => {
     if (!activeReport) return [];
     return activeReport.simulation.trades
-      .slice()
-      .sort((a, b) => a.entryDate.localeCompare(b.entryDate))
-      .filter((t) => {
+      .map((trade, idx) => ({ trade, key: makeTradeKey(trade, idx) }))
+      .sort((a, b) => a.trade.entryDate.localeCompare(b.trade.entryDate))
+      .filter(({ trade: t }) => {
         if (symbolFilter !== "ALL" && t.symbol !== symbolFilter) return false;
         if (outcomeFilter === "WON" && t.pnlUsd < 0) return false;
         if (outcomeFilter === "LOST" && t.pnlUsd >= 0) return false;
@@ -144,6 +153,7 @@ export function PortfolioYearlyReplayView({
                 onSelectYear(rep.year);
                 setSymbolFilter("ALL");
                 setOutcomeFilter("ALL");
+                setSelectedTradeKey(null);
               }}
               className={`rounded-xl border p-5 text-left transition ${
                 isActive
@@ -338,69 +348,19 @@ export function PortfolioYearlyReplayView({
           </span>
         </div>
 
-        <div className="h-[260px] w-full">
-          <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={sim.equityCurve}>
-              <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" vertical={false} />
-              <XAxis
-                dataKey="date"
-                stroke="var(--text-muted)"
-                fontSize={11}
-                tickLine={false}
-                axisLine={false}
-                minTickGap={48}
-              />
-              <YAxis
-                stroke="var(--text-muted)"
-                fontSize={11}
-                tickLine={false}
-                axisLine={false}
-                domain={["auto", "auto"]}
-                tickFormatter={(v: number) => `$${(v / 1000).toFixed(1)}k`}
-                width={50}
-              />
-              <Tooltip
-                content={({ active, payload }) => {
-                  if (!active || !payload?.length) return null;
-                  const pt = payload[0].payload as typeof sim.equityCurve[number];
-                  return (
-                    <div className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg-card)] px-3 py-2 font-mono text-[11px] shadow-md">
-                      <div className="text-[10px] text-[var(--text-muted)]">{pt.date}</div>
-                      <div className="mt-1 font-semibold text-[var(--text-primary)]">
-                        Cartera: {fmtUsd(pt.strategyEquity)}
-                      </div>
-                      <div className="text-[var(--text-secondary)]">
-                        Buy &amp; Hold: {fmtUsd(pt.buyAndHoldEquity)}
-                      </div>
-                      <div className="mt-0.5 text-[var(--text-muted)]">
-                        Liquidez: {pt.cashPct.toFixed(0)}% ({pt.openPositions} abiertas)
-                      </div>
-                    </div>
-                  );
-                }}
-              />
-              <Legend wrapperStyle={{ fontSize: "11px" }} />
-              <Line
-                type="monotone"
-                dataKey="strategyEquity"
-                name={`Siguiendo oportunidades ${activeReport.year}`}
-                stroke="var(--brand-accent)"
-                strokeWidth={2}
-                dot={false}
-                isAnimationActive={false}
-              />
-              <Line
-                type="monotone"
-                dataKey="buyAndHoldEquity"
-                name="Buy & Hold"
-                stroke="var(--chart-benchmark)"
-                strokeWidth={1.5}
-                strokeDasharray="4 4"
-                dot={false}
-                isAnimationActive={false}
-              />
-            </LineChart>
-          </ResponsiveContainer>
+        <div className="w-full">
+          <TradeAnnotatedEquityChart
+            equityCurve={sim.equityCurve}
+            trades={sim.trades}
+            strategyLabel={`Siguiendo oportunidades ${activeReport.year}`}
+            height={295}
+            isYearToDate={activeReport.isYearToDate}
+            symbolFilter={symbolFilter}
+            selectedTradeKey={selectedTradeKey}
+            onSelectTrade={(key) =>
+              setSelectedTradeKey((prev) => (prev === key ? null : key))
+            }
+          />
         </div>
 
         {/* Mini Liquidity % strip — Intermedio & Pro */}
@@ -558,16 +518,31 @@ export function PortfolioYearlyReplayView({
                   <th className="px-3 py-2.5">Compra (prom.)</th>
                   <th className="px-3 py-2.5">Venta / Valuación</th>
                   <th className="px-3 py-2.5 text-right">Invertido</th>
-                  {!isSimple && <th className="px-3 py-2.5">Motivo de compra</th>}
-                  <th className="px-3 py-2.5">Estado</th>
+                  <th className="px-3 py-2.5">Por qué (compra y salida)</th>
                   <th className="px-5 py-2.5 text-right">Resultado</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border-subtle)] font-mono text-[11px]">
-                {filteredTrades.map((t, idx) => {
+                {filteredTrades.map(({ trade: t, key }) => {
                   const win = t.pnlUsd >= 0;
+                  const isHeld =
+                    t.exitReason === "YEAR_END" || t.exitReason === "END_OF_DATA";
+                  const isSelected = selectedTradeKey === key;
                   return (
-                    <tr key={`${t.symbol}-${t.entryDate}-${idx}`} className="hover:bg-[var(--bg-hover)]">
+                    <tr
+                      key={key}
+                      ref={(el) => {
+                        rowRefs.current[key] = el;
+                      }}
+                      onClick={() =>
+                        setSelectedTradeKey((prev) => (prev === key ? null : key))
+                      }
+                      className={`cursor-pointer transition ${
+                        isSelected
+                          ? "bg-[var(--brand-accent-soft)]"
+                          : "hover:bg-[var(--bg-hover)]"
+                      }`}
+                    >
                       <td className="px-5 py-3 font-semibold text-[var(--text-primary)]">
                         <span className="inline-flex items-center gap-2">
                           <AssetLogo symbol={t.symbol} size="xs" />
@@ -576,31 +551,38 @@ export function PortfolioYearlyReplayView({
                       </td>
                       <td className="px-3 py-3 text-[var(--text-secondary)]">
                         <div>{t.entryDate}</div>
-                        <div className="text-[10px] text-[var(--text-muted)]">
+                        <div className="text-[10px] font-semibold text-[#10b981]">
                           ${t.entryPrice.toFixed(2)}
                         </div>
                       </td>
                       <td className="px-3 py-3 text-[var(--text-secondary)]">
-                        <div>{t.exitDate}</div>
-                        <div className="text-[10px] text-[var(--text-muted)]">
+                        <div>{isHeld && activeReport.isYearToDate ? "Hoy" : t.exitDate}</div>
+                        <div
+                          className={`text-[10px] font-semibold ${
+                            isHeld ? "text-[var(--text-muted)]" : "text-[#ef4444]"
+                          }`}
+                        >
                           ${t.exitPrice.toFixed(2)} · {t.holdingDays}d
                         </div>
                       </td>
                       <td className="px-3 py-3 text-right text-[var(--text-secondary)]">
                         {fmtUsd(t.investedUsd)}
                       </td>
-                      {!isSimple && (
-                        <td className="px-3 py-3 font-sans text-[11px] text-[var(--text-secondary)]">
-                          <div className="max-w-[200px] truncate" title={t.entryReason}>
-                            {t.entryReason}
-                          </div>
-                        </td>
-                      )}
-                      <td className="px-3 py-3 font-sans text-[11px] text-[var(--text-muted)]">
-                        {(t.exitReason === "YEAR_END" || t.exitReason === "END_OF_DATA") &&
-                        activeReport.isYearToDate
-                          ? "En cartera hoy"
-                          : (EXIT_REASON_LABEL[t.exitReason] ?? t.exitReason)}
+                      <td className="px-3 py-3 font-sans text-[11px] leading-snug text-[var(--text-secondary)]">
+                        <div className="max-w-[260px] text-[var(--text-primary)]">
+                          <span className="font-semibold text-[#10b981]">C:</span>{" "}
+                          {t.entryReason}
+                        </div>
+                        <div className="mt-0.5 text-[10.5px] text-[var(--text-muted)]">
+                          <span
+                            className={`font-semibold ${
+                              isHeld ? "text-[var(--text-secondary)]" : "text-[#ef4444]"
+                            }`}
+                          >
+                            {isHeld ? "Estado:" : "V:"}
+                          </span>{" "}
+                          {getTradeExitReasonLabel(t.exitReason, activeReport.isYearToDate)}
+                        </div>
                       </td>
                       <td
                         className={`px-5 py-3 text-right font-semibold ${

@@ -52,6 +52,10 @@ import {
 } from "./PortfolioOpportunitiesView";
 import { PortfolioSimulationView } from "./PortfolioSimulationView";
 import { PortfolioYearlyReplayView } from "./PortfolioYearlyReplayView";
+import {
+  PortfolioOperationsList,
+  TradeAnnotatedEquityChart,
+} from "./TradeAnnotatedEquityChart";
 
 interface PaperPortfolioPanelProps {
   portfolio: PaperPortfolioState | null;
@@ -164,6 +168,8 @@ export function PaperPortfolioPanel({
   const [simulation, setSimulation] = useState<PortfolioSimulationResult | null>(null);
   const [annualReports, setAnnualReports] = useState<AnnualBacktestReport[]>([]);
   const [selectedSymbol, setSelectedSymbol] = useState<string | null>(null);
+  const [simSymbolFilter, setSimSymbolFilter] = useState<string>("ALL");
+  const [selectedSimTradeKey, setSelectedSimTradeKey] = useState<string | null>(null);
   const isSimple = experienceLevel === "BEGINNER";
   const isArs = currencyMode === "ARS" && argMacro !== null;
   const ccl = argMacro?.live.ccl ?? 0;
@@ -632,84 +638,26 @@ export function PaperPortfolioPanel({
                 </div>
               </div>
 
-              <div className="mt-4 h-[230px] w-full">
+              <div className="mt-4 w-full">
                 {studyLoading && !simulation ? (
-                  <div className="flex h-full items-center justify-center gap-2 text-xs text-[var(--text-muted)]">
+                  <div className="flex h-[260px] items-center justify-center gap-2 text-xs text-[var(--text-muted)]">
                     <Loader2 className="h-4 w-4 animate-spin" />
                     Calculando curva histórica...
                   </div>
                 ) : simulation && simulation.equityCurve.length > 0 ? (
-                  <ResponsiveContainer width="100%" height="100%">
-                    <LineChart data={simulation.equityCurve}>
-                      <CartesianGrid
-                        strokeDasharray="3 3"
-                        stroke="var(--chart-grid)"
-                        vertical={false}
-                      />
-                      <XAxis
-                        dataKey="date"
-                        stroke="var(--text-muted)"
-                        fontSize={11}
-                        tickLine={false}
-                        axisLine={false}
-                        minTickGap={56}
-                      />
-                      <YAxis
-                        stroke="var(--text-muted)"
-                        fontSize={11}
-                        tickLine={false}
-                        axisLine={false}
-                        domain={["auto", "auto"]}
-                        tickFormatter={(v: number) => `$${(v / 1000).toFixed(1)}k`}
-                        width={48}
-                      />
-                      <Tooltip
-                        content={({ active, payload }) => {
-                          if (!active || !payload?.length) return null;
-                          const pt = payload[0]
-                            .payload as typeof simulation.equityCurve[number];
-                          return (
-                            <div className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg-card)] px-3 py-2 font-mono text-[11px] shadow-md">
-                              <div className="text-[10px] text-[var(--text-muted)]">
-                                {pt.date}
-                              </div>
-                              <div className="mt-1 font-semibold text-[var(--text-primary)]">
-                                Estrategia: {fmtUsd(pt.strategyEquity)}
-                              </div>
-                              <div className="text-[var(--text-secondary)]">
-                                Buy &amp; Hold: {fmtUsd(pt.buyAndHoldEquity)}
-                              </div>
-                              <div className="mt-0.5 text-[var(--text-muted)]">
-                                Liquidez: {pt.cashPct.toFixed(0)}%
-                              </div>
-                            </div>
-                          );
-                        }}
-                      />
-                      <Legend wrapperStyle={{ fontSize: "11px" }} />
-                      <Line
-                        type="monotone"
-                        dataKey="strategyEquity"
-                        name="Estrategia MiPortafolio"
-                        stroke="var(--brand-accent)"
-                        strokeWidth={2}
-                        dot={false}
-                        isAnimationActive={false}
-                      />
-                      <Line
-                        type="monotone"
-                        dataKey="buyAndHoldEquity"
-                        name="Buy & Hold"
-                        stroke="var(--chart-benchmark)"
-                        strokeWidth={1.5}
-                        strokeDasharray="4 4"
-                        dot={false}
-                        isAnimationActive={false}
-                      />
-                    </LineChart>
-                  </ResponsiveContainer>
+                  <TradeAnnotatedEquityChart
+                    equityCurve={simulation.equityCurve}
+                    trades={simulation.trades}
+                    strategyLabel="Estrategia MiPortafolio"
+                    height={270}
+                    symbolFilter={simSymbolFilter}
+                    selectedTradeKey={selectedSimTradeKey}
+                    onSelectTrade={(key) =>
+                      setSelectedSimTradeKey((prev) => (prev === key ? null : key))
+                    }
+                  />
                 ) : (
-                  <div className="flex h-full items-center justify-center text-xs text-[var(--text-muted)]">
+                  <div className="flex h-[230px] items-center justify-center text-xs text-[var(--text-muted)]">
                     Sin datos de simulación disponibles.
                   </div>
                 )}
@@ -745,6 +693,21 @@ export function PaperPortfolioPanel({
                     </>
                   )}
                 </div>
+              )}
+
+              {simulation && simulation.trades.length > 0 && (
+                <PortfolioOperationsList
+                  trades={simulation.trades}
+                  symbolFilter={simSymbolFilter}
+                  selectedTradeKey={selectedSimTradeKey}
+                  onChangeSymbolFilter={(sym) => {
+                    setSimSymbolFilter(sym);
+                    setSelectedSimTradeKey(null);
+                  }}
+                  onSelectTrade={(key) =>
+                    setSelectedSimTradeKey((prev) => (prev === key ? null : key))
+                  }
+                />
               )}
             </section>
 
