@@ -370,6 +370,7 @@ export function PortfolioYearlyReplayView({
           <TradeAnnotatedEquityChart
             equityCurve={sim.equityCurve}
             trades={sim.trades}
+            chartEvents={sim.chartEvents}
             strategyLabel={`Siguiendo oportunidades ${activeReport.year}`}
             height={295}
             isYearToDate={activeReport.isYearToDate}

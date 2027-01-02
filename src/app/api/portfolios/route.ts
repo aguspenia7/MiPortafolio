@@ -59,6 +59,7 @@ const createPortfolioSchema = z.object({
     .min(1, "Seleccioná al menos 1 activo.")
     .max(25, "Máximo 25 activos por cartera."),
   initialBalance: z.coerce.number().min(100).max(10_000_000).default(10000),
+  monthlyContributionUsd: z.coerce.number().min(0).max(100_000).default(0),
   maxLeverage: z.coerce.number().int().min(1).max(10).optional(),
   allowShorts: z.boolean().optional(),
   allocationPct: z.coerce.number().min(5).max(50).optional(),
@@ -103,6 +104,7 @@ export async function POST(req: NextRequest) {
       minCashReservePct: parsed.data.minCashReservePct,
       symbols: parsed.data.symbols,
       initialBalance: parsed.data.initialBalance,
+      monthlyContributionUsd: parsed.data.monthlyContributionUsd,
       maxLeverage: parsed.data.maxLeverage ?? 1,
       allowShorts: parsed.data.allowShorts ?? false,
       allocationPct: parsed.data.allocationPct,
@@ -124,6 +126,7 @@ export async function POST(req: NextRequest) {
         investorStrategy: parsed.data.investorStrategy as InvestorStrategyId,
         riskProfile: parsed.data.riskProfile as RiskProfile,
         initialCapital: created.initialBalance,
+        monthlyContributionUsd: parsed.data.monthlyContributionUsd,
         minCashReservePct: created.minCashReservePct,
         allocationPct: created.allocationPct,
         maxOpenPositions: created.maxOpenPositions,

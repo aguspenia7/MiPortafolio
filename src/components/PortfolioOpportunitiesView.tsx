@@ -105,7 +105,7 @@ export function OpportunityTable({
   argMacro = null,
   onSelectSymbol,
   onUpdateSymbols,
-  onBuyAsset,
+  onBuyAsset: _onBuyAsset,
 }: OpportunityTableProps) {
   const isSimple = experienceLevel === "BEGINNER";
   const isArs = currencyMode === "ARS" && argMacro !== null;
@@ -113,7 +113,6 @@ export function OpportunityTable({
   const [tickerInput, setTickerInput] = useState("");
   const [editing, setEditing] = useState(false);
   const [updatingSymbols, setUpdatingSymbols] = useState(false);
-  const [buyingSymbol, setBuyingSymbol] = useState<string | null>(null);
 
   const openBySymbol = new Map(
     portfolio.openPositions.map((p) => [p.symbol.toUpperCase(), p]),
@@ -251,7 +250,6 @@ export function OpportunityTable({
                 const statusLabel = isSimple ? SIMPLE_STATUS_LABEL[opp.status] : st.shortLabel;
                 const isSelected = selectedSymbol?.toUpperCase() === opp.symbol.toUpperCase();
                 const inPortfolio = openBySymbol.has(opp.symbol.toUpperCase());
-                const isBuying = buyingSymbol === opp.symbol;
                 const cedear = isArs ? getCedearSpec(opp.symbol) : null;
                 const cedearPxArs =
                   cedear && ccl > 0 ? computeCedearPriceArs(opp.currentPrice, ccl, cedear.ratio) : null;
@@ -362,35 +360,16 @@ export function OpportunityTable({
                     </td>
 
                     <td className="px-5 py-3.5 text-right">
-                      {opp.status === "BUY_NOW" && !inPortfolio ? (
-                        <button
-                          type="button"
-                          disabled={isBuying}
-                          onClick={async (e) => {
-                            e.stopPropagation();
-                            setBuyingSymbol(opp.symbol);
-                            try {
-                              await onBuyAsset(opp);
-                            } finally {
-                              setBuyingSymbol(null);
-                            }
-                          }}
-                          className="inline-flex h-8 items-center justify-center rounded-lg bg-[var(--cta-bg)] px-3 text-[11px] font-semibold text-[var(--cta-text)] transition hover:bg-[var(--cta-hover)] disabled:opacity-50"
-                        >
-                          {isBuying ? "..." : "Comprar"}
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onSelectSymbol(opp.symbol);
-                          }}
-                          className="inline-flex h-8 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-[11px] font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)]"
-                        >
-                          Ver plan
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onSelectSymbol(opp.symbol);
+                        }}
+                        className="inline-flex h-8 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-[11px] font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)]"
+                      >
+                        {inPortfolio ? "En cartera" : "Ver detalle"}
+                      </button>
                     </td>
                   </tr>
                 );
@@ -743,75 +722,43 @@ export function OpportunityInspectorCard({
         </div>
       )}
 
-      {/* Action Buttons (Buy & Hold: allow accumulating MORE into held stocks!) */}
-      <div className="mt-5 space-y-2">
-        {openPos ? (
-          <>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={async () => {
-                setBusy(true);
-                try {
-                  await onBuyAsset(opp);
-                } finally {
-                  setBusy(false);
-                }
-              }}
-              className="flex h-10 w-full items-center justify-center rounded-lg bg-[var(--cta-bg)] text-xs font-semibold text-[var(--cta-text)] transition hover:bg-[var(--cta-hover)] disabled:opacity-50"
-            >
-              {busy ? "Comprando..." : `Acumular más ${opp.symbol}`}
-            </button>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={async () => {
-                  setBusy(true);
-                  try {
-                    await onSellPosition(openPos.id, 50);
-                  } finally {
-                    setBusy(false);
-                  }
-                }}
-                className="h-9 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-xs font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)] disabled:opacity-50"
-              >
-                Vender 50%
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={async () => {
-                  setBusy(true);
-                  try {
-                    await onSellPosition(openPos.id, 100);
-                  } finally {
-                    setBusy(false);
-                  }
-                }}
-                className="h-9 rounded-lg border border-[var(--negative)]/30 bg-[var(--negative-soft)] text-xs font-medium text-[var(--negative)] transition hover:opacity-90 disabled:opacity-50"
-              >
-                Vender todo
-              </button>
-            </div>
-          </>
-        ) : (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={async () => {
-              setBusy(true);
-              try {
-                await onBuyAsset(opp);
-              } finally {
-                setBusy(false);
-              }
-            }}
-            className="flex h-10 w-full items-center justify-center rounded-lg bg-[var(--cta-bg)] text-xs font-semibold text-[var(--cta-text)] transition hover:bg-[var(--cta-hover)] disabled:opacity-50"
-          >
-            {busy ? "Ejecutando..." : `Comprar ${opp.symbol}`}
-          </button>
-        )}
+      {/* App-Managed Autonomous Signal Status (read-only — no manual buy/sell) */}
+      <div className="mt-5 space-y-2.5">
+        <div
+          className={`rounded-lg border p-3.5 text-xs ${
+            openPos
+              ? "border-[var(--brand-accent)]/30 bg-[var(--brand-accent-soft)]"
+              : opp.status === "BUY_NOW"
+                ? "border-emerald-500/30 bg-[var(--positive-soft)]"
+                : opp.status === "AVOID_DOWNTREND"
+                  ? "border-[var(--negative)]/25 bg-[var(--negative-soft)]"
+                  : "border-[var(--border-subtle)] bg-[var(--bg-subtle)]"
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold text-[var(--text-primary)]">
+              {openPos
+                ? "En cartera · Seguimiento automático"
+                : opp.status === "BUY_NOW"
+                  ? "Señal de compra activa"
+                  : opp.status === "AVOID_DOWNTREND"
+                    ? "Descartada por tendencia"
+                    : "En observación · Esperando precio"}
+            </span>
+            <span className="rounded bg-[var(--bg-card)]/70 px-1.5 py-0.5 text-[9.5px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+              Auto
+            </span>
+          </div>
+          <p className="mt-1.5 text-[11px] leading-relaxed text-[var(--text-secondary)]">
+            {openPos
+              ? `Comprada en $${openPos.entryPrice.toFixed(2)} (${openPos.unrealizedPnlPct >= 0 ? "+" : ""}${openPos.unrealizedPnlPct.toFixed(1)}%). MiPortafolio mantiene esta posición y solo rotará automáticamente si surge una oportunidad superior.`
+              : opp.status === "BUY_NOW"
+                ? "MiPortafolio prioriza esta acción en su próxima compra automática o al ingresar tu aporte mensual."
+                : opp.status === "AVOID_DOWNTREND"
+                  ? "La app mantiene la liquidez protegida fuera de este activo hasta confirmar recuperación estructural."
+                  : `La app todavía no compra: espera una entrada más favorable cerca de ${fmtAssetPx(opp.targetBuyPrice)}.`}
+          </p>
+        </div>
 
         {!isSimple && (
           <button

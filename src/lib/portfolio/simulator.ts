@@ -123,6 +123,19 @@ export interface SimulatedPortfolioTrade {
     | "END_OF_DATA";
 }
 
+export interface SimulatedChartEvent {
+  id: string;
+  symbol: string;
+  side: "BUY" | "SELL";
+  date: string;
+  price: number;
+  amountUsd: number;
+  reason: string;
+  isAddition?: boolean;
+  pnlUsd?: number;
+  pnlPct?: number;
+}
+
 export interface SimulatedAssetBreakdown {
   symbol: string;
   assetClass: AssetClass;
@@ -178,6 +191,7 @@ export interface PortfolioSimulationResult {
   finalOpenPositions: SimulatedOpenPositionSnapshot[];
   equityCurve: SimulationEquityPoint[];
   trades: SimulatedPortfolioTrade[];
+  chartEvents: SimulatedChartEvent[];
   perAssetStats: SimulatedAssetBreakdown[];
 }
 
@@ -413,6 +427,7 @@ export function simulatePortfolioOpportunities(
       finalOpenPositions: [],
       equityCurve: [],
       trades: [],
+      chartEvents: [],
       perAssetStats: [],
     };
   }
@@ -518,6 +533,8 @@ export function simulatePortfolioOpportunities(
   let totalDividendUsd = 0;
 
   const trades: SimulatedPortfolioTrade[] = [];
+  const chartEvents: SimulatedChartEvent[] = [];
+  let chartEventSeq = 0;
   const curve: SimulationEquityPoint[] = [];
   const monthlyPlanHistory: MonthlyContributionAction[] = [];
   let activeMonthKey = timeline.length > 0 ? dateStr(timeline[0]).slice(0, 7) : "";
@@ -591,6 +608,17 @@ export function simulatePortfolioOpportunities(
       });
     }
     const existing = openMap.get(asset.symbol);
+    chartEventSeq += 1;
+    chartEvents.push({
+      id: `evt-${chartEventSeq}`,
+      symbol: asset.symbol,
+      side: "BUY",
+      date: dateStr(dayTs),
+      price: round2(price),
+      amountUsd: round2(allocUsd),
+      reason,
+      isAddition: Boolean(existing),
+    });
     if (!existing) {
       openMap.set(asset.symbol, {
         symbol: asset.symbol,
@@ -662,6 +690,19 @@ export function simulatePortfolioOpportunities(
       daySoldProceedsUsd += netProceeds;
       daySoldSymbols.push(pos.symbol);
       if (cash > dayPeakCashUsd) dayPeakCashUsd = cash;
+      const soldPnlPct = costPortion > 0 ? round2((netPnl / costPortion) * 100) : 0;
+      chartEventSeq += 1;
+      chartEvents.push({
+        id: `evt-${chartEventSeq}`,
+        symbol: pos.symbol,
+        side: "SELL",
+        date: dateStr(dayTs),
+        price: round2(exitPrice),
+        amountUsd: round2(netProceeds),
+        reason: exitReason,
+        pnlUsd: round2(netPnl),
+        pnlPct: soldPnlPct,
+      });
     }
 
     const holdingDays = Math.max(1, Math.round((dayTs - pos.entryTime) / 86_400));
@@ -937,10 +978,10 @@ export function simulatePortfolioOpportunities(
             const weightPct =
               currentEquity > 0 ? (markPositionValue(existing) / currentEquity) * 100 : 0;
             return (
-              existing.tranches < 3 &&
+              existing.tranches < (isMonthlyMode ? 24 : 3) &&
               daysSinceLastBuy >= 15 &&
               weightPct < maxAssetCapPct &&
-              (lastKnownClose.get(asset.symbol) ?? 0) <= existing.avgEntryPrice * 0.98
+              (lastKnownClose.get(asset.symbol) ?? 0) <= existing.avgEntryPrice * (isMonthlyMode ? 1.03 : 0.98)
             );
           }
           // New leader on a real dip can enter if we have room
@@ -985,7 +1026,7 @@ export function simulatePortfolioOpportunities(
         }
       }
 
-      // (B) CALM CORE BUILD: fill top `coreHoldingsCount` leaders up to Core budget (~70%-88%), 1 entry every 2 trading days
+      // (B) CALM CORE BUILD / MONTHLY DEPOSIT DEPLOYMENT
       if (!deployedDipToday && cash > reserveFloorUsd + minOrderUsd && d - lastCoreBuyDayIdx >= 2) {
         const availableCoreCash = Math.max(0, cash - reserveFloorUsd);
 
@@ -995,13 +1036,71 @@ export function simulatePortfolioOpportunities(
           .slice(0, coreHoldingsCount);
 
         // Fallback if very early in a bear/flat market and too few meet score>=58: still deploy calm leaders (RSI<=68)
-        if (coreLeaders.length === 0 && openMap.size === 0) {
+        if (coreLeaders.length === 0 && (openMap.size === 0 || isMonthlyMode)) {
           coreLeaders = evaluatedPool
             .filter((x) => x.rsi <= 68 && !soldToday.has(x.asset.symbol))
             .slice(0, coreHoldingsCount);
         }
 
-        if (coreLeaders.length > 0) {
+        if (isMonthlyMode && coreLeaders.length > 0) {
+          // In Monthly DCA mode, actively deploy fresh monthly deposits into the best healthy leader
+          // without blocking small deposits behind lump-sum `3% of equity` thresholds!
+          const monthlyPick = coreLeaders
+            .filter((x) => {
+              const existing = openMap.get(x.asset.symbol);
+              const isAltInConservative =
+                isConservative &&
+                hasEquityBucket &&
+                (x.asset.assetClass === "CRYPTO" || x.asset.assetClass === "COMMODITY");
+              const capPct = isAltInConservative ? 12 : hardSingleMaxPct;
+              const heldUsd = existing ? markPositionValue(existing) : 0;
+              const weightPct = currentEquity > 0 ? (heldUsd / currentEquity) * 100 : 0;
+              const daysSinceLastBuy = existing ? (dayTs - existing.lastBuyTime) / 86_400 : 999;
+              return weightPct < capPct && daysSinceLastBuy >= 10 && x.rsi <= 68;
+            })
+            .sort((a, b) => {
+              // Favor best combination of entry price + quality score, lightly preferring newer/smaller holdings
+              const aHeld = openMap.has(a.asset.symbol) ? 1 : 0;
+              const bHeld = openMap.has(b.asset.symbol) ? 1 : 0;
+              const aScore = a.ev.pillars.entryPriceScore * 0.55 + a.ev.compounderScore * 0.45 + (aHeld === 0 ? 12 : 0);
+              const bScore = b.ev.pillars.entryPriceScore * 0.55 + b.ev.compounderScore * 0.45 + (bHeld === 0 ? 12 : 0);
+              return bScore - aScore;
+            })[0];
+
+          if (monthlyPick) {
+            const isAltInConservative =
+              isConservative &&
+              hasEquityBucket &&
+              (monthlyPick.asset.assetClass === "CRYPTO" || monthlyPick.asset.assetClass === "COMMODITY");
+            const capPct = isAltInConservative ? 12 : hardSingleMaxPct;
+            const existing = openMap.get(monthlyPick.asset.symbol);
+            const heldUsd = existing ? markPositionValue(existing) : 0;
+            const roomUsd = Math.max(0, currentEquity * (capPct / 100) - heldUsd);
+            const stepUsd = Math.min(
+              availableCoreCash,
+              roomUsd,
+              Math.max(monthlyContributionUsd, currentEquity * 0.14),
+            );
+            const allocUsd = round2(stepUsd);
+            if (allocUsd >= minOrderUsd) {
+              const px = lastKnownClose.get(monthlyPick.asset.symbol) ?? 0;
+              const rawPx = lastKnownRawClose.get(monthlyPick.asset.symbol) ?? px;
+              const reason = existing
+                ? `Aporte mensual · Acumulación (Score ${monthlyPick.ev.compounderScore}/100)`
+                : `Aporte mensual · Oportunidad (Score ${monthlyPick.ev.compounderScore}/100)`;
+              buyIntoPosition(
+                monthlyPick.asset,
+                dayTs,
+                px,
+                rawPx,
+                allocUsd,
+                reason,
+                monthlyPick.ev.compounderScore,
+              );
+              lastCoreBuyDayIdx = d;
+            }
+          }
+        } else if (coreLeaders.length > 0) {
           // Real institutional asset-class bucket weights (e.g. 60/30/10 on Dalio/Conservative mixed)
           const targetSharesPct = computeCoreTargetWeights(
             coreLeaders,
@@ -1369,6 +1468,7 @@ export function simulatePortfolioOpportunities(
     finalOpenPositions,
     equityCurve: downsampleCurve(curve, 260),
     trades: trades.slice(-250).reverse(),
+    chartEvents: chartEvents.slice(-300),
     perAssetStats,
   };
 }

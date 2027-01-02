@@ -615,6 +615,11 @@ describe("Multi-year causal portfolio simulator", () => {
     expect(sim.equityCurve.every((p) => (p.contributedUsd ?? 0) >= 100)).toBe(true);
     expect(sim.strategy.totalTrades).toBeGreaterThan(0);
 
+    // Monthly deposits must actually trigger multiple buys across the year (not stall after month 2)
+    const buyEvents = sim.chartEvents.filter((e) => e.side === "BUY");
+    expect(buyEvents.length).toBeGreaterThanOrEqual(4);
+    expect(sim.monthlyPlanHistory.filter((m) => m.action === "BUY").length).toBeGreaterThanOrEqual(4);
+
     // Every day records an intraday peak >= closing cash %
     expect(sim.equityCurve.every((p) => (p.intradayPeakCashPct ?? 0) >= p.cashPct)).toBe(true);
 

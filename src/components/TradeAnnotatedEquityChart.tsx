@@ -15,6 +15,7 @@ import {
   YAxis,
 } from "recharts";
 import type {
+  SimulatedChartEvent,
   SimulatedPortfolioTrade,
   SimulationEquityPoint,
 } from "@/lib/portfolio/simulator";
@@ -108,6 +109,7 @@ function findNearestCurveIndex(
 export function buildChartTradeEvents(params: {
   equityCurve: SimulationEquityPoint[];
   trades: SimulatedPortfolioTrade[];
+  chartEvents?: SimulatedChartEvent[];
   isYearToDate?: boolean;
   symbolFilter?: string;
   maxMarkers?: number;
@@ -120,12 +122,13 @@ export function buildChartTradeEvents(params: {
   const {
     equityCurve,
     trades,
+    chartEvents,
     isYearToDate = false,
     symbolFilter = "ALL",
-    maxMarkers = 28,
+    maxMarkers = 36,
   } = params;
 
-  if (equityCurve.length === 0 || trades.length === 0) {
+  if (equityCurve.length === 0 || (trades.length === 0 && (!chartEvents || chartEvents.length === 0))) {
     return { events: [], totalBuys: 0, totalSells: 0, eventsByDate: new Map() };
   }
 
@@ -133,51 +136,114 @@ export function buildChartTradeEvents(params: {
   let totalBuys = 0;
   let totalSells = 0;
 
-  trades.forEach((t, idx) => {
-    if (symbolFilter !== "ALL" && t.symbol !== symbolFilter) return;
-    const key = makeTradeKey(t, idx);
+  if (chartEvents && chartEvents.length > 0) {
+    // Map each symbol to its primary trade entry so clicking any logo highlights its row below
+    const keyBySymbol = new Map<string, { key: string; trade: SimulatedPortfolioTrade }>();
+    trades.forEach((t, idx) => {
+      if (!keyBySymbol.has(t.symbol)) {
+        keyBySymbol.set(t.symbol, { key: makeTradeKey(t, idx), trade: t });
+      }
+    });
 
-    const buyIdx = findNearestCurveIndex(equityCurve, t.entryDate);
-    if (buyIdx >= 0) {
-      totalBuys += 1;
+    const minDate = equityCurve[0].date;
+    const maxDate = equityCurve[equityCurve.length - 1].date;
+
+    for (const ce of chartEvents) {
+      if (symbolFilter !== "ALL" && ce.symbol !== symbolFilter) continue;
+      if (ce.date < minDate || ce.date > maxDate) continue;
+      const idx = findNearestCurveIndex(equityCurve, ce.date);
+      if (idx < 0) continue;
+
+      const matched = keyBySymbol.get(ce.symbol);
+      const fallbackTrade: SimulatedPortfolioTrade = matched?.trade ?? {
+        symbol: ce.symbol,
+        assetClass: "STOCK",
+        entryDate: ce.date,
+        exitDate: ce.date,
+        entryPrice: ce.price,
+        exitPrice: ce.price,
+        investedUsd: ce.amountUsd,
+        pnlUsd: ce.pnlUsd ?? 0,
+        pnlPct: ce.pnlPct ?? 0,
+        dividendUsd: 0,
+        dividendPct: 0,
+        holdingDays: 1,
+        entryReason: ce.reason,
+        exitReason: "YEAR_END",
+      };
+
+      const isBuy = ce.side === "BUY";
+      if (isBuy) totalBuys += 1;
+      else totalSells += 1;
+
       raw.push({
-        id: `${key}|BUY`,
-        tradeKey: key,
-        symbol: t.symbol,
-        side: "BUY",
-        date: equityCurve[buyIdx].date,
-        equity: equityCurve[buyIdx].strategyEquity,
-        price: t.entryPrice,
-        reason: t.entryReason,
-        trade: t,
-        curveIdx: buyIdx,
-        stackOffsetPx: -26,
+        id: ce.id,
+        tradeKey: matched?.key ?? `${ce.symbol}|${ce.date}`,
+        symbol: ce.symbol,
+        side: ce.side,
+        date: equityCurve[idx].date,
+        equity: equityCurve[idx].strategyEquity,
+        price: ce.price,
+        reason: isBuy
+          ? ce.reason
+          : getTradeExitReasonLabel(
+              ce.reason as SimulatedPortfolioTrade["exitReason"],
+              isYearToDate,
+            ),
+        pnlUsd: ce.pnlUsd,
+        pnlPct: ce.pnlPct,
+        trade: fallbackTrade,
+        curveIdx: idx,
+        stackOffsetPx: isBuy ? -26 : 26,
       });
     }
+  } else {
+    trades.forEach((t, idx) => {
+      if (symbolFilter !== "ALL" && t.symbol !== symbolFilter) return;
+      const key = makeTradeKey(t, idx);
 
-    const isRealSale = t.exitReason !== "YEAR_END" && t.exitReason !== "END_OF_DATA";
-    if (isRealSale) {
-      const sellIdx = findNearestCurveIndex(equityCurve, t.exitDate);
-      if (sellIdx >= 0) {
-        totalSells += 1;
+      const buyIdx = findNearestCurveIndex(equityCurve, t.entryDate);
+      if (buyIdx >= 0) {
+        totalBuys += 1;
         raw.push({
-          id: `${key}|SELL`,
+          id: `${key}|BUY`,
           tradeKey: key,
           symbol: t.symbol,
-          side: "SELL",
-          date: equityCurve[sellIdx].date,
-          equity: equityCurve[sellIdx].strategyEquity,
-          price: t.exitPrice,
-          reason: getTradeExitReasonLabel(t.exitReason, isYearToDate),
-          pnlUsd: t.pnlUsd,
-          pnlPct: t.pnlPct,
+          side: "BUY",
+          date: equityCurve[buyIdx].date,
+          equity: equityCurve[buyIdx].strategyEquity,
+          price: t.entryPrice,
+          reason: t.entryReason,
           trade: t,
-          curveIdx: sellIdx,
-          stackOffsetPx: 26,
+          curveIdx: buyIdx,
+          stackOffsetPx: -26,
         });
       }
-    }
-  });
+
+      const isRealSale = t.exitReason !== "YEAR_END" && t.exitReason !== "END_OF_DATA";
+      if (isRealSale) {
+        const sellIdx = findNearestCurveIndex(equityCurve, t.exitDate);
+        if (sellIdx >= 0) {
+          totalSells += 1;
+          raw.push({
+            id: `${key}|SELL`,
+            tradeKey: key,
+            symbol: t.symbol,
+            side: "SELL",
+            date: equityCurve[sellIdx].date,
+            equity: equityCurve[sellIdx].strategyEquity,
+            price: t.exitPrice,
+            reason: getTradeExitReasonLabel(t.exitReason, isYearToDate),
+            pnlUsd: t.pnlUsd,
+            pnlPct: t.pnlPct,
+            trade: t,
+            curveIdx: sellIdx,
+            stackOffsetPx: 26,
+          });
+        }
+      }
+    });
+  }
 
   // Always populate tooltip lookup with ALL events even if markers are capped
   const eventsByDate = new Map<string, ChartTradeEvent[]>();
@@ -226,6 +292,7 @@ export function buildChartTradeEvents(params: {
 interface TradeAnnotatedEquityChartProps {
   equityCurve: SimulationEquityPoint[];
   trades: SimulatedPortfolioTrade[];
+  chartEvents?: SimulatedChartEvent[];
   strategyLabel: string;
   height?: number;
   isYearToDate?: boolean;
@@ -237,6 +304,7 @@ interface TradeAnnotatedEquityChartProps {
 export function TradeAnnotatedEquityChart({
   equityCurve,
   trades,
+  chartEvents,
   strategyLabel,
   height = 280,
   isYearToDate = false,
@@ -248,6 +316,7 @@ export function TradeAnnotatedEquityChart({
   const [dragStartDate, setDragStartDate] = useState<string | null>(null);
   const [dragEndDate, setDragEndDate] = useState<string | null>(null);
   const [hoveredEventId, setHoveredEventId] = useState<string | null>(null);
+  const chartWrapRef = useRef<HTMLDivElement | null>(null);
 
   // Reset zoom if underlying dataset changes substantially (e.g. switched portfolio or 1A/2A/3A)
   const curveSignature = `${equityCurve[0]?.date ?? ""}|${equityCurve[equityCurve.length - 1]?.date ?? ""}|${equityCurve.length}`;
@@ -256,6 +325,51 @@ export function TradeAnnotatedEquityChart({
     setDragStartDate(null);
     setDragEndDate(null);
   }, [curveSignature]);
+
+  const minWindow = Math.min(12, Math.max(4, equityCurve.length));
+
+  // TradingView-style mouse-wheel zoom centered on cursor position
+  useEffect(() => {
+    const el = chartWrapRef.current;
+    if (!el || equityCurve.length <= minWindow) return;
+
+    const handleWheel = (e: WheelEvent) => {
+      if (Math.abs(e.deltaY) < 2) return;
+      e.preventDefault();
+      e.stopPropagation();
+
+      const rect = el.getBoundingClientRect();
+      const rawRatio = rect.width > 0 ? (e.clientX - rect.left) / rect.width : 0.5;
+      const anchor = Math.max(0.05, Math.min(0.95, rawRatio));
+
+      setZoomRange((prev) => {
+        const curStart = prev ? prev[0] : 0;
+        const curEnd = prev ? prev[1] : equityCurve.length - 1;
+        const curSpan = curEnd - curStart + 1;
+        const factor = e.deltaY < 0 ? 0.78 : 1.28;
+        const nextSpan = Math.max(
+          minWindow,
+          Math.min(equityCurve.length, Math.round(curSpan * factor)),
+        );
+        if (nextSpan >= equityCurve.length) return null;
+
+        const anchorIdx = curStart + Math.round(curSpan * anchor);
+        let nextStart = anchorIdx - Math.round(nextSpan * anchor);
+        let nextEnd = nextStart + nextSpan - 1;
+        if (nextStart < 0) {
+          nextStart = 0;
+          nextEnd = nextSpan - 1;
+        } else if (nextEnd >= equityCurve.length) {
+          nextEnd = equityCurve.length - 1;
+          nextStart = Math.max(0, nextEnd - nextSpan + 1);
+        }
+        return [nextStart, nextEnd];
+      });
+    };
+
+    el.addEventListener("wheel", handleWheel, { passive: false });
+    return () => el.removeEventListener("wheel", handleWheel);
+  }, [equityCurve.length, minWindow]);
 
   const visibleCurve = useMemo(() => {
     if (!zoomRange || equityCurve.length < 4) return equityCurve;
@@ -274,15 +388,15 @@ export function TradeAnnotatedEquityChart({
       buildChartTradeEvents({
         equityCurve: visibleCurve,
         trades,
+        chartEvents,
         isYearToDate,
         symbolFilter,
-        maxMarkers: zoomRange ? 40 : 28,
+        maxMarkers: zoomRange ? 60 : 36,
       }),
-    [visibleCurve, trades, isYearToDate, symbolFilter, zoomRange],
+    [visibleCurve, trades, chartEvents, isYearToDate, symbolFilter, zoomRange],
   );
 
   const isZoomed = zoomRange !== null;
-  const minWindow = Math.min(12, Math.max(4, equityCurve.length));
 
   const applyZoom = (nextStart: number, nextEnd: number) => {
     if (equityCurve.length <= minWindow) return;
@@ -453,8 +567,8 @@ export function TradeAnnotatedEquityChart({
       <div className="mb-1.5 flex items-center justify-between text-[10px] text-[var(--text-muted)]">
         <span>
           {isZoomed
-            ? `Zoom: ${visibleCurve[0]?.date} → ${visibleCurve[visibleCurve.length - 1]?.date}`
-            : "Arrastrá sobre el gráfico para hacer zoom en cualquier tramo"}
+            ? `Zoom: ${visibleCurve[0]?.date} → ${visibleCurve[visibleCurve.length - 1]?.date} (usá la ruedita para alejar)`
+            : "Usá la ruedita del mouse o arrastrá sobre el gráfico para hacer zoom (tipo TradingView)"}
         </span>
         <span className="hidden sm:inline">
           {capped
@@ -463,7 +577,7 @@ export function TradeAnnotatedEquityChart({
         </span>
       </div>
 
-      <div style={{ height }} className="w-full cursor-crosshair">
+      <div ref={chartWrapRef} style={{ height }} className="w-full cursor-crosshair">
         <ResponsiveContainer width="100%" height="100%">
           <LineChart
             data={visibleCurve}

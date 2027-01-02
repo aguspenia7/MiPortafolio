@@ -158,6 +158,7 @@ export interface PaperPortfolioState {
     lastDecisionSummary: string | null;
     initialBalance: number;
     cashBalance: number;
+    monthlyContributionUsd: number;
     autoFollowEnabled: boolean;
     allocationPct: number;
     maxOpenPositions: number;
@@ -252,6 +253,7 @@ export interface PortfolioLeaderboardCard {
   riskProfile: string;
   investorStrategy: string;
   minCashReservePct: number;
+  monthlyContributionUsd: number;
   isPreset: boolean;
   symbols: string[];
   allowShorts: boolean;
@@ -1205,6 +1207,7 @@ export async function syncPaperPortfolio(options: {
       lastDecisionSummary: account.lastDecisionSummary,
       initialBalance: account.initialBalance,
       cashBalance: account.cashBalance,
+      monthlyContributionUsd: account.monthlyContributionUsd ?? 0,
       autoFollowEnabled: account.autoFollowEnabled,
       allocationPct: account.allocationPct,
       maxOpenPositions: account.maxOpenPositions,
@@ -1490,6 +1493,7 @@ export async function syncAllPortfolios(
       riskProfile: acc.riskProfile,
       investorStrategy: acc.investorStrategy,
       minCashReservePct: acc.minCashReservePct,
+      monthlyContributionUsd: acc.monthlyContributionUsd ?? 0,
       isPreset: acc.isPreset,
       symbols: parseSymbolsJson(acc.symbolsJson),
       allowShorts: acc.allowShorts,
@@ -1603,6 +1607,7 @@ export interface CreateCustomPortfolioInput {
   minCashReservePct?: number;
   symbols: string[];
   initialBalance?: number;
+  monthlyContributionUsd?: number;
   maxLeverage?: number;
   allowShorts?: boolean;
   allocationPct?: number;
@@ -1623,6 +1628,7 @@ export async function createCustomPortfolio(input: CreateCustomPortfolioInput) {
   }
 
   const initialBalance = input.initialBalance ?? 10000;
+  const monthlyContributionUsd = Math.max(0, Number(input.monthlyContributionUsd) || 0);
   const id = `custom-${randomUUID().slice(0, 8)}`;
   const currentYear = new Date().getUTCFullYear();
   const minCashReservePct =
@@ -1652,6 +1658,7 @@ export async function createCustomPortfolio(input: CreateCustomPortfolioInput) {
       yearStartEquity: initialBalance,
       initialBalance,
       cashBalance: initialBalance,
+      monthlyContributionUsd,
       autoFollowEnabled: true,
       allocationPct: input.allocationPct ?? Math.min(20, Math.max(10, Math.floor(80 / Math.min(cleanSymbols.length, 5)))),
       maxOpenPositions: input.maxOpenPositions ?? Math.min(5, Math.max(2, cleanSymbols.length)),

@@ -149,6 +149,7 @@ model PaperAccount {
   lastDecisionSummary String?
   initialBalance      Float                   @default(10000)
   cashBalance         Float                   @default(10000)
+  monthlyContributionUsd Float                @default(0)
   autoFollowEnabled   Boolean                 @default(true)
   allocationPct       Float                   @default(10)
   maxOpenPositions    Int                     @default(5)

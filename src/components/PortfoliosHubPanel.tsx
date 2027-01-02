@@ -550,10 +550,10 @@ export function PortfoliosHubPanel({
                 Todas ({allFiltered.length})
               </TabLink>
               <TabLink active={tab === "CEDEARS"} onClick={() => setTab("CEDEARS")}>
-                Para Argentina
+                Argentina &amp; CEDEARs
               </TabLink>
               <TabLink active={tab === "CONSERVATIVE"} onClick={() => setTab("CONSERVATIVE")}>
-                Tranquilas
+                Conservadoras
               </TabLink>
               <TabLink active={tab === "GROWTH"} onClick={() => setTab("GROWTH")}>
                 Crecimiento

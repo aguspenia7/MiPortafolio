@@ -216,6 +216,7 @@ export function PortfolioSimulationView({
           <TradeAnnotatedEquityChart
             equityCurve={equityCurve}
             trades={trades}
+            chartEvents={simulation.chartEvents}
             strategyLabel="Estrategia MiPortafolio"
             height={305}
           />

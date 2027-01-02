@@ -3,11 +3,14 @@
 import React, { useCallback, useEffect, useState } from "react";
 import {
   ArrowLeft,
+  CalendarClock,
   Download,
   Loader2,
   RefreshCw,
   RotateCcw,
   Settings2,
+  ShieldCheck,
+  Wallet,
 } from "lucide-react";
 import {
   Area,
@@ -192,9 +195,21 @@ export function PaperPortfolioPanel({
   }, [initialFocusYear, onConsumeFocusYear]);
 
   const accountId = portfolio?.account.id ?? "";
+  const accountMonthlyCfg = portfolio?.account.monthlyContributionUsd ?? 0;
   const symbolsKey = portfolio?.account.symbols.join(",") ?? "";
   const strategyKey = portfolio?.account.investorStrategy ?? "";
   const reserveKey = portfolio?.account.minCashReservePct ?? 25;
+
+  // Sync funding mode whenever user switches to a portfolio configured with monthly contributions
+  useEffect(() => {
+    if (!accountId) return;
+    if (accountMonthlyCfg > 0) {
+      setFundingMode("MONTHLY");
+      setMonthlyUsd(accountMonthlyCfg);
+    } else {
+      setFundingMode("LUMP_SUM");
+    }
+  }, [accountId, accountMonthlyCfg]);
 
   const fetchStudy = useCallback(
     async (targetId: string, yearsVal: 1 | 2 | 3, monthlyVal = 0) => {
@@ -563,6 +578,115 @@ export function PaperPortfolioPanel({
         </SubTab>
       </div>
 
+      {/* Prominent Funding Mode Banner (Capital inicial único vs Aporte mensual) */}
+      {(subTab === "PLAN" || subTab === "ANNUAL") && (
+        <div className="space-y-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 shadow-[0_1px_2px_rgba(11,13,16,0.03)]">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <button
+              type="button"
+              onClick={() => setFundingMode("LUMP_SUM")}
+              className={`flex items-start gap-3 rounded-xl border p-3.5 text-left transition ${
+                fundingMode === "LUMP_SUM"
+                  ? "border-[var(--text-primary)] bg-[var(--bg-subtle)] shadow-sm"
+                  : "border-[var(--border-subtle)] bg-[var(--bg-card)] hover:border-[var(--border-strong)]"
+              }`}
+            >
+              <div
+                className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
+                  fundingMode === "LUMP_SUM"
+                    ? "bg-[var(--cta-bg)] text-[var(--cta-text)]"
+                    : "bg-[var(--bg-subtle)] text-[var(--text-muted)]"
+                }`}
+              >
+                <Wallet className="h-4 w-4" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-[var(--text-primary)]">
+                  Capital inicial único
+                </div>
+                <div className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
+                  Entrando con{" "}
+                  {isArs && ccl > 0
+                    ? `${formatArs(account.initialBalance * ccl)} (US$ ${account.initialBalance.toLocaleString("en-US")})`
+                    : `US$ ${account.initialBalance.toLocaleString("en-US")}`}{" "}
+                  al inicio del período.
+                </div>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setFundingMode("MONTHLY")}
+              className={`flex items-start gap-3 rounded-xl border p-3.5 text-left transition ${
+                fundingMode === "MONTHLY"
+                  ? "border-[var(--positive)] bg-[var(--positive-soft)] shadow-sm"
+                  : "border-[var(--border-subtle)] bg-[var(--bg-card)] hover:border-[var(--border-strong)]"
+              }`}
+            >
+              <div
+                className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
+                  fundingMode === "MONTHLY"
+                    ? "bg-[var(--positive)] text-white"
+                    : "bg-[var(--bg-subtle)] text-[var(--text-muted)]"
+                }`}
+              >
+                <CalendarClock className="h-4 w-4" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-semibold text-[var(--text-primary)]">
+                    Aporte mensual (DCA)
+                  </span>
+                  <span className="rounded-full bg-[var(--positive-soft)] px-2 py-0.5 text-[9.5px] font-semibold text-[var(--positive)]">
+                    Recomendado
+                  </span>
+                </div>
+                <div className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
+                  Sumá liquidez cada mes (ej. US$ {monthlyUsd}/mes) y seguí las compras automáticas de la app.
+                </div>
+              </div>
+            </button>
+          </div>
+
+          {fundingMode === "MONTHLY" && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3.5 py-2.5 text-xs">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-semibold text-[var(--text-primary)]">
+                  Aporte mensual (USD):
+                </span>
+                {[50, 100, 200, 500, 1000].map((amt) => (
+                  <button
+                    key={amt}
+                    type="button"
+                    onClick={() => setMonthlyUsd(amt)}
+                    className={`rounded-md border px-2.5 py-1 font-mono text-[11px] font-semibold transition ${
+                      monthlyUsd === amt
+                        ? "border-[var(--text-primary)] bg-[var(--bg-card)] text-[var(--text-primary)] shadow-sm"
+                        : "border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    ${amt}
+                  </button>
+                ))}
+                <input
+                  type="number"
+                  min={20}
+                  max={100000}
+                  value={monthlyUsd}
+                  onChange={(e) => setMonthlyUsd(Math.max(20, Number(e.target.value) || 0))}
+                  className="h-7 w-20 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 font-mono text-[11px] text-[var(--text-primary)] outline-none"
+                />
+              </div>
+              {isArs && ccl > 0 && (
+                <span className="font-mono text-[11px] font-medium text-[var(--text-secondary)]">
+                  ≈ {formatArs(monthlyUsd * ccl)}/mes al CCL
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Main 2-Column Workspace (Mockup C light / Mockup B carbon dark) */}
       {subTab === "PLAN" && (
         <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
@@ -647,32 +771,6 @@ export function PaperPortfolioPanel({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  {/* Lump Sum vs Monthly DCA toggle */}
-                  <div className="flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-0.5 text-[11px]">
-                    <button
-                      type="button"
-                      onClick={() => setFundingMode("LUMP_SUM")}
-                      className={`rounded-md px-2.5 py-1 font-semibold transition ${
-                        fundingMode === "LUMP_SUM"
-                          ? "bg-[var(--bg-card)] text-[var(--text-primary)] shadow-sm"
-                          : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                      }`}
-                    >
-                      Capital único
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setFundingMode("MONTHLY")}
-                      className={`rounded-md px-2.5 py-1 font-semibold transition ${
-                        fundingMode === "MONTHLY"
-                          ? "bg-[var(--bg-card)] text-[var(--text-primary)] shadow-sm"
-                          : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                      }`}
-                    >
-                      Por mes
-                    </button>
-                  </div>
-
                   <div className="flex rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-0.5">
                   {([1, 2, 3] as const).map((y) => (
                     <button
@@ -693,44 +791,6 @@ export function PaperPortfolioPanel({
                 </div>
               </div>
 
-              {/* Monthly DCA amount controls */}
-              {fundingMode === "MONTHLY" && (
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-3 py-2 text-xs">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[11px] font-medium text-[var(--text-secondary)]">
-                      Aporte mensual (USD):
-                    </span>
-                    {[50, 100, 200, 500].map((amt) => (
-                      <button
-                        key={amt}
-                        type="button"
-                        onClick={() => setMonthlyUsd(amt)}
-                        className={`rounded-md border px-2 py-0.5 font-mono text-[11px] font-semibold transition ${
-                          monthlyUsd === amt
-                            ? "border-[var(--text-primary)] bg-[var(--bg-card)] text-[var(--text-primary)]"
-                            : "border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                        }`}
-                      >
-                        ${amt}
-                      </button>
-                    ))}
-                    <input
-                      type="number"
-                      min={20}
-                      max={100000}
-                      value={monthlyUsd}
-                      onChange={(e) => setMonthlyUsd(Math.max(20, Number(e.target.value) || 0))}
-                      className="h-7 w-20 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 font-mono text-[11px] text-[var(--text-primary)] outline-none"
-                    />
-                  </div>
-                  {isArs && ccl > 0 && (
-                    <span className="font-mono text-[10.5px] text-[var(--text-muted)]">
-                      ≈ {formatArs(monthlyUsd * ccl)}/mes al CCL
-                    </span>
-                  )}
-                </div>
-              )}
-
               <div className="mt-4 w-full">
                 {studyLoading && !simulation ? (
                   <div className="flex h-[260px] items-center justify-center gap-2 text-xs text-[var(--text-muted)]">
@@ -741,6 +801,7 @@ export function PaperPortfolioPanel({
                   <TradeAnnotatedEquityChart
                     equityCurve={simulation.equityCurve}
                     trades={simulation.trades}
+                    chartEvents={simulation.chartEvents}
                     strategyLabel="Estrategia MiPortafolio"
                     height={270}
                     symbolFilter={simSymbolFilter}
@@ -1121,24 +1182,10 @@ export function PaperPortfolioPanel({
                           </div>
                         </div>
 
-                        <div className="flex gap-1.5">
-                          <button
-                            type="button"
-                            disabled={closingKey === `${p.id}:50`}
-                            onClick={() => void handleClose(p.id, 50)}
-                            className="h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-2.5 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--border-strong)]"
-                          >
-                            Vender 50%
-                          </button>
-                          <button
-                            type="button"
-                            disabled={closingKey === `${p.id}:100`}
-                            onClick={() => void handleClose(p.id, 100)}
-                            className="h-8 rounded-lg border border-[var(--negative)]/30 bg-[var(--negative-soft)] px-2.5 text-[11px] font-medium text-[var(--negative)]"
-                          >
-                            Vender todo
-                          </button>
-                        </div>
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-subtle)] px-2.5 py-1 text-[10.5px] font-medium text-[var(--text-secondary)]">
+                          <ShieldCheck className="h-3 w-3 text-[var(--positive)]" />
+                          Gestionada por la app
+                        </span>
                       </div>
                     </div>
                   );

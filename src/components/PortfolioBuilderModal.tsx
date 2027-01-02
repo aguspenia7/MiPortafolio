@@ -70,6 +70,8 @@ export function PortfolioBuilderModal({
   const [investorStrategy, setInvestorStrategy] =
     useState<InvestorStrategyId>("BUFFETT_VALUE");
   const [initialBalance, setInitialBalance] = useState(10000);
+  const [fundingMode, setFundingMode] = useState<"LUMP_SUM" | "MONTHLY">("LUMP_SUM");
+  const [monthlyContributionUsd, setMonthlyContributionUsd] = useState(100);
   const [minCashReservePct, setMinCashReservePct] = useState(25);
   const [submitting, setSubmitting] = useState(false);
   const [finishing, setFinishing] = useState(false);
@@ -195,7 +197,14 @@ export function PortfolioBuilderModal({
           symbols,
           investorStrategy,
           riskProfile,
-          initialCapital: Math.max(100, Number(initialBalance) || 10000),
+          initialCapital:
+            fundingMode === "MONTHLY"
+              ? Math.max(20, Number(monthlyContributionUsd) || 100)
+              : Math.max(100, Number(initialBalance) || 10000),
+          monthlyContributionUsd:
+            fundingMode === "MONTHLY"
+              ? Math.max(20, Number(monthlyContributionUsd) || 100)
+              : 0,
           minCashReservePct,
           allocationPct: def.allocationPct,
           maxOpenPositions: Math.min(def.maxOpenPositions, Math.max(1, symbols.length)),
@@ -240,7 +249,14 @@ export function PortfolioBuilderModal({
           investorStrategy,
           minCashReservePct,
           symbols,
-          initialBalance: Math.max(100, Number(initialBalance) || 10000),
+          initialBalance:
+            fundingMode === "MONTHLY"
+              ? Math.max(20, Number(monthlyContributionUsd) || 100)
+              : Math.max(100, Number(initialBalance) || 10000),
+          monthlyContributionUsd:
+            fundingMode === "MONTHLY"
+              ? Math.max(20, Number(monthlyContributionUsd) || 100)
+              : 0,
           maxLeverage: 1,
           allowShorts: false,
           allocationPct: def.allocationPct,
@@ -664,6 +680,47 @@ export function PortfolioBuilderModal({
               3. Capital, liquidez mínima y simulación previa
             </span>
 
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setFundingMode("LUMP_SUM");
+                  setPreviewStudy(null);
+                }}
+                className={`rounded-lg border p-3 text-left transition ${
+                  fundingMode === "LUMP_SUM"
+                    ? "border-[var(--text-primary)] bg-[var(--bg-subtle)]"
+                    : "border-[var(--border-subtle)] bg-[var(--bg-card)] hover:border-[var(--border-strong)]"
+                }`}
+              >
+                <div className="text-xs font-semibold text-[var(--text-primary)]">
+                  Capital inicial único
+                </div>
+                <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
+                  Empezás con un monto inicial fijo (ej. US$ 10,000).
+                </p>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setFundingMode("MONTHLY");
+                  setPreviewStudy(null);
+                }}
+                className={`rounded-lg border p-3 text-left transition ${
+                  fundingMode === "MONTHLY"
+                    ? "border-[var(--positive)] bg-[var(--positive-soft)]"
+                    : "border-[var(--border-subtle)] bg-[var(--bg-card)] hover:border-[var(--border-strong)]"
+                }`}
+              >
+                <div className="text-xs font-semibold text-[var(--text-primary)]">
+                  Aporte mensual (DCA)
+                </div>
+                <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
+                  Sumás liquidez cada mes (ej. US$ 100/mes) siguiendo la app.
+                </p>
+              </button>
+            </div>
+
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <label className="sm:col-span-2">
                 <span className="mb-1 block text-[11px] text-[var(--text-muted)]">
@@ -678,24 +735,67 @@ export function PortfolioBuilderModal({
                 />
               </label>
 
-              <label>
-                <span className="mb-1 block text-[11px] text-[var(--text-muted)]">
-                  Capital inicial (USD)
-                </span>
-                <input
-                  type="number"
-                  min={100}
-                  max={10000000}
-                  value={initialBalance}
-                  onChange={(e) => setInitialBalance(Number(e.target.value))}
-                  className="h-10 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 font-mono text-xs text-[var(--text-primary)] outline-none focus:border-[var(--border-strong)]"
-                />
-                {isArs && ccl > 0 && (
-                  <span className="mt-1 block font-mono text-[10px] text-[var(--text-muted)]">
-                    ≈ {formatArs((Number(initialBalance) || 0) * ccl)} al CCL
+              {fundingMode === "LUMP_SUM" ? (
+                <label>
+                  <span className="mb-1 block text-[11px] text-[var(--text-muted)]">
+                    Capital inicial (USD)
                   </span>
-                )}
-              </label>
+                  <input
+                    type="number"
+                    min={100}
+                    max={10000000}
+                    value={initialBalance}
+                    onChange={(e) => setInitialBalance(Number(e.target.value))}
+                    className="h-10 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 font-mono text-xs text-[var(--text-primary)] outline-none focus:border-[var(--border-strong)]"
+                  />
+                  {isArs && ccl > 0 && (
+                    <span className="mt-1 block font-mono text-[10px] text-[var(--text-muted)]">
+                      ≈ {formatArs((Number(initialBalance) || 0) * ccl)} al CCL
+                    </span>
+                  )}
+                </label>
+              ) : (
+                <label>
+                  <span className="mb-1 block text-[11px] text-[var(--text-muted)]">
+                    Aporte mensual (USD/mes)
+                  </span>
+                  <input
+                    type="number"
+                    min={20}
+                    max={100000}
+                    value={monthlyContributionUsd}
+                    onChange={(e) => {
+                      setMonthlyContributionUsd(Number(e.target.value));
+                      setPreviewStudy(null);
+                    }}
+                    className="h-10 w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 font-mono text-xs text-[var(--text-primary)] outline-none focus:border-[var(--border-strong)]"
+                  />
+                  <div className="mt-1.5 flex flex-wrap gap-1">
+                    {[50, 100, 200, 500].map((amt) => (
+                      <button
+                        key={amt}
+                        type="button"
+                        onClick={() => {
+                          setMonthlyContributionUsd(amt);
+                          setPreviewStudy(null);
+                        }}
+                        className={`rounded border px-1.5 py-0.5 font-mono text-[9.5px] font-semibold ${
+                          monthlyContributionUsd === amt
+                            ? "border-[var(--text-primary)] bg-[var(--bg-subtle)] text-[var(--text-primary)]"
+                            : "border-[var(--border-subtle)] text-[var(--text-muted)]"
+                        }`}
+                      >
+                        ${amt}
+                      </button>
+                    ))}
+                  </div>
+                  {isArs && ccl > 0 && (
+                    <span className="mt-1 block font-mono text-[10px] text-[var(--text-muted)]">
+                      ≈ {formatArs((Number(monthlyContributionUsd) || 0) * ccl)}/mes al CCL
+                    </span>
+                  )}
+                </label>
+              )}
             </div>
 
             <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-4">
